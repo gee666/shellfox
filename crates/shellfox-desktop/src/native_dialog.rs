@@ -12,12 +12,25 @@ pub(crate) fn confirm(message: &str, accept: &str, cancel: &str) -> Option<bool>
     os::confirm(message, accept, cancel)
 }
 
+/// The answer to a question with two actions and a cancel.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Choice {
+    First,
+    Second,
+    Cancel,
+}
+/// Asks to take `first` (the default) or `second`, or `cancel`. None if no
+/// dialog could be shown.
+pub(crate) fn choose(message: &str, first: &str, second: &str, cancel: &str) -> Option<Choice> {
+    os::choose(message, first, second, cancel)
+}
+
 #[cfg(windows)]
 mod os {
     use windows::{
         Win32::UI::WindowsAndMessaging::{
-            IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO,
-            MESSAGEBOX_STYLE, MessageBoxW,
+            IDCANCEL, IDNO, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO,
+            MB_YESNOCANCEL, MESSAGEBOX_STYLE, MessageBoxW,
         },
         core::HSTRING,
     };
@@ -47,6 +60,22 @@ mod os {
                 MB_YESNO | MB_ICONWARNING,
             ) == IDYES,
         )
+    }
+    /// Yes, No and Cancel stand for the three labels, which the text names.
+    pub fn choose(message: &str, first: &str, second: &str, cancel: &str) -> Option<super::Choice> {
+        let text = format!(
+            "{message}
+
+Yes: {first}
+No: {second}
+Cancel: {cancel}"
+        );
+        match show(&text, MB_YESNOCANCEL | MB_ICONWARNING) {
+            IDYES => Some(super::Choice::First),
+            IDNO => Some(super::Choice::Second),
+            IDCANCEL => Some(super::Choice::Cancel),
+            _ => None,
+        }
     }
 }
 
@@ -128,6 +157,82 @@ mod os {
             command("xmessage", ["-center", "-buttons", &buttons, message]),
         ])
     }
+    /// Exit code and stdout of a dialog tool, None if it does not run.
+    fn output(mut command: Command) -> Option<(i32, String)> {
+        let output = command
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()?;
+        let code = output.status.code()?;
+        Some((
+            code,
+            String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        ))
+    }
+    /// Each tool answers its own way; Escape or closing is always Cancel.
+    pub fn choose(message: &str, first: &str, second: &str, cancel: &str) -> Option<super::Choice> {
+        use super::Choice;
+        let zenity = command(
+            "zenity",
+            [
+                "--question",
+                "--title=Shellfox",
+                "--no-markup",
+                "--icon-name=dialog-warning",
+                &format!("--ok-label={first}"),
+                &format!("--cancel-label={cancel}"),
+                &format!("--extra-button={second}"),
+                "--text",
+                message,
+            ],
+        );
+        if let Some((code, printed)) = output(zenity) {
+            return Some(match code {
+                0 => Choice::First,
+                1 if printed == second => Choice::Second,
+                _ => Choice::Cancel,
+            });
+        }
+        let kdialog = command(
+            "kdialog",
+            [
+                "--title",
+                "Shellfox",
+                "--yes-label",
+                first,
+                "--no-label",
+                second,
+                "--cancel-label",
+                cancel,
+                "--warningyesnocancel",
+                message,
+            ],
+        );
+        if let Some((code, _)) = output(kdialog) {
+            return Some(match code {
+                0 => Choice::First,
+                1 => Choice::Second,
+                _ => Choice::Cancel,
+            });
+        }
+        let label = |text: &str| text.replace([',', ':'], " ");
+        let buttons = format!(
+            "{}:10,{}:11,{}:12",
+            label(first),
+            label(second),
+            label(cancel)
+        );
+        let (code, _) = output(command(
+            "xmessage",
+            ["-center", "-buttons", &buttons, message],
+        ))?;
+        Some(match code {
+            10 => Choice::First,
+            11 => Choice::Second,
+            _ => Choice::Cancel,
+        })
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -168,5 +273,23 @@ mod os {
         // Cancel ends the script with an error; anything else unexpected too.
         let answer = String::from_utf8_lossy(&output.stdout);
         Some(output.status.success() && answer.trim() == accept)
+    }
+    pub fn choose(message: &str, first: &str, second: &str, cancel: &str) -> Option<super::Choice> {
+        let output = osascript(
+            &[
+                "on run argv",
+                "set answer to display alert \"Shellfox\" message (item 1 of argv) as warning buttons {item 4 of argv, item 3 of argv, item 2 of argv} default button 3 cancel button 1",
+                "return button returned of answer",
+                "end run",
+            ],
+            &[message, first, second, cancel],
+        )?;
+        let answer = String::from_utf8_lossy(&output.stdout);
+        Some(match answer.trim() {
+            _ if !output.status.success() => super::Choice::Cancel,
+            text if text == first => super::Choice::First,
+            text if text == second => super::Choice::Second,
+            _ => super::Choice::Cancel,
+        })
     }
 }

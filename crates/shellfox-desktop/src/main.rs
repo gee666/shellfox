@@ -12,6 +12,7 @@ mod chrome;
 mod cli_launcher;
 mod composition;
 mod crash_notice;
+mod data_repair;
 mod desktop_errors;
 mod desktop_geometry;
 mod desktop_windows;
@@ -309,7 +310,7 @@ fn run_graphics(
                             chrome.install(cx);
                         }
                     }
-                    Ok(app_startup::Ready::Forwarded) => {
+                    Ok(app_startup::Ready::Forwarded | app_startup::Ready::Declined) => {
                         app_exit::quit(cx);
                         return;
                     }

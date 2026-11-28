@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 use shellfox_service::{
     desktop_launch::{DesktopLaunchReply, DesktopLaunchRequest, LaunchOwnerFence, LaunchRouteInfo},
     local::{LocalBootstrap, LocalClient, OtherBuildRunning},
+    startup_error::{RepairAction, StartupError},
 };
 use std::{
     ffi::OsString,
@@ -44,7 +45,30 @@ pub(crate) struct HostRoute {
 }
 /// Becomes known once the host answers. Windows wait on it before attaching.
 #[derive(Clone)]
-pub(crate) struct Route(watch::Receiver<Option<Result<HostRoute, String>>>);
+pub(crate) struct Route(watch::Receiver<Option<Result<HostRoute, StartFailure>>>);
+/// A failed host start as every waiting window sees it, typed cause kept.
+#[derive(Clone)]
+struct StartFailure {
+    text: String,
+    startup: Option<StartupError>,
+    declined: bool,
+}
+impl StartFailure {
+    fn new(error: &anyhow::Error) -> Self {
+        Self {
+            text: format!("{error:#}"),
+            startup: StartupError::find(error).cloned(),
+            declined: error.is::<crate::data_repair::Declined>(),
+        }
+    }
+    fn error(self) -> anyhow::Error {
+        match (self.declined, self.startup) {
+            (true, _) => crate::data_repair::Declined.into(),
+            (false, Some(startup)) => anyhow::Error::new(startup).context(self.text),
+            (false, None) => anyhow::Error::msg(self.text),
+        }
+    }
+}
 impl Route {
     pub fn known(route: HostRoute) -> Self {
         Self(watch::channel(Some(Ok(route))).1)
@@ -58,7 +82,7 @@ impl Route {
         known
             .clone()
             .context("Host route missing")?
-            .map_err(anyhow::Error::msg)
+            .map_err(StartFailure::error)
     }
 }
 
@@ -95,11 +119,13 @@ const WINDOW_HOST_WAIT: Duration = Duration::from_secs(10);
 
 /// Starts a host on its own thread, so the UI can initialize meanwhile. A host
 /// started by a concurrent launch wins the directory lock; ours then exits and
-/// the route names the winner.
+/// the route names the winner. With `ask`, a data folder refused for
+/// unexpected items is repaired as the user chooses and the start resumes.
 pub(crate) fn start_in_background(
     relaunch_args: Vec<OsString>,
     application_args: Vec<OsString>,
     config: HostEndpointConfig,
+    ask: bool,
 ) -> Result<Route> {
     let (sender, route) = watch::channel(None);
     std::thread::Builder::new()
@@ -116,11 +142,12 @@ pub(crate) fn start_in_background(
                     &relaunch_args,
                     &application_args,
                     &config,
+                    ask,
                 )?;
                 let _ = runtime.block_on(client.disconnect());
                 anyhow::Ok(HostRoute { info, started })
             })();
-            let _ = sender.send(Some(found.map_err(|error| format!("{error:#}"))));
+            let _ = sender.send(Some(found.map_err(|error| StartFailure::new(&error))));
         })?;
     Ok(Route(route))
 }
@@ -131,19 +158,40 @@ fn start_and_discover(
     relaunch_args: &[OsString],
     application_args: &[OsString],
     config: &HostEndpointConfig,
+    ask: bool,
 ) -> Result<(LocalClient, LaunchRouteInfo, bool)> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut deadline = Instant::now() + Duration::from_secs(30);
+    let mut repair = None;
     loop {
         // A host that lost the directory to a concurrent launch's host exits:
         // that host answers soon, or a stopping one releases the directory.
         let soon = (Instant::now() + Duration::from_secs(3)).min(deadline);
-        let (started, patience, failed) =
-            match start(executable, relaunch_args, application_args, config) {
-                Ok(()) => (true, deadline, None),
-                Err(StartError::Permanent(error)) => return Err(error),
-                Err(StartError::Exited) => (false, soon, None),
-                Err(StartError::Failed(error)) => (false, soon, Some(error)),
-            };
+        let (started, patience, failed) = match start(
+            executable,
+            relaunch_args,
+            application_args,
+            config,
+            repair.take(),
+        ) {
+            Ok(()) => (true, deadline, None),
+            Err(StartError::Permanent(error)) => return Err(error),
+            Err(StartError::Exited) => (false, soon, None),
+            Err(StartError::Failed(error)) => {
+                // The refusal comes before the host takes the directory,
+                // so no concurrent host can be the reason for it.
+                repair = if ask {
+                    crate::data_repair::ask(&error)?
+                } else {
+                    None
+                };
+                if repair.is_some() {
+                    // The user's time at the dialog is not start time.
+                    deadline = Instant::now() + Duration::from_secs(30);
+                    continue;
+                }
+                (false, soon, Some(error))
+            }
+        };
         loop {
             match runtime.block_on(discover(config)) {
                 Ok((client, route)) => return Ok((client, route, started)),
@@ -209,6 +257,7 @@ fn start(
     relaunch_args: &[OsString],
     application_args: &[OsString],
     config: &HostEndpointConfig,
+    repair: Option<RepairAction>,
 ) -> Result<(), StartError> {
     let cli = cli_beside(executable).map_err(StartError::Permanent)?;
     let mut arguments = vec![
@@ -223,6 +272,9 @@ fn start(
     ]);
     arguments.extend(["--helper".into(), config.helper.clone().into_os_string()]);
     arguments.extend(["--helper-sha256".into(), hex(&config.helper_sha256).into()]);
+    if let Some(action) = repair {
+        arguments.push(format!("{}={}", RepairAction::FLAG, action.name()).into());
+    }
     arguments.extend(application_args.iter().cloned());
     let output = match platform::scope(&cli, &arguments) {
         Some(mut command) => spawn(&mut command).ok().flatten(),
@@ -238,9 +290,17 @@ fn start(
     if output == LocalBootstrap::DESKTOP_HOST_READY {
         return Ok(());
     }
-    Err(StartError::Failed(anyhow::anyhow!(
-        "The Shellfox host did not start: {output}"
-    )))
+    Err(StartError::Failed(failed(&output, &config.data_dir)))
+}
+
+/// The host's typed startup line, or an older host's plain text as `Internal`.
+fn failed(output: &str, data_dir: &Path) -> anyhow::Error {
+    StartupError::from_line(output)
+        .unwrap_or_else(|| StartupError::Internal {
+            detail: output.chars().take(1000).collect(),
+            logs: shellfox_service::crash_report::logs_dir(data_dir),
+        })
+        .into()
 }
 
 /// Returns the host's first stdout line, or None if it printed nothing.
@@ -389,7 +449,13 @@ fn cli_beside(executable: &Path) -> Result<PathBuf> {
     [directory.join("bin").join(name), directory.join(name)]
         .into_iter()
         .find(|path| path.is_file())
-        .with_context(|| format!("{name} is missing beside {}", executable.display()))
+        .ok_or_else(|| {
+            StartupError::InstallBroken {
+                path: directory.join(name),
+                detail: "the Shellfox command line tool is missing".into(),
+            }
+            .into()
+        })
 }
 
 fn hex(bytes: &[u8]) -> String {

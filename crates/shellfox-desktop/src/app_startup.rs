@@ -77,6 +77,7 @@ pub(crate) fn prepare(options: &Options) -> Result<Startup> {
             options.relaunch_args.clone(),
             options.application_args.clone(),
             config.clone(),
+            !options.ui_acceptance,
         )?;
         let host = AppHost::attached(config.clone(), route, true)?;
         return Ok(Startup::Graphical(Some(Prestarted { config, host })));
@@ -230,6 +231,8 @@ pub(crate) enum Ready {
     Attach(Option<Box<crate::startup_chrome::StartupChrome>>),
     /// A concurrent launch's UI owns the host it started.
     Forwarded,
+    /// The user chose Quit at the data folder question; no host runs.
+    Declined,
 }
 /// Waits for the host before any window opens, then reads the window chrome.
 pub(crate) fn ready(
@@ -240,7 +243,13 @@ pub(crate) fn ready(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let route = runtime.block_on(host.route())?;
+    let route = match runtime.block_on(host.route()) {
+        Err(error) if error.is::<crate::data_repair::Declined>() => {
+            host.host_ended();
+            return Ok(Ready::Declined);
+        }
+        route => route?,
+    };
     if !route.started {
         // A concurrent launch's host answered instead of ours: it is ours only
         // if it is the one this UI is meant to own.

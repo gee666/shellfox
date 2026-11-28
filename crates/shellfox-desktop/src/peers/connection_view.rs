@@ -34,7 +34,16 @@ impl Root {
             format!("Approve this machine in Shellfox on {}.", state.hostname)
         } else {
             state.error.clone().unwrap_or_else(|| {
-                "Its terminals are owned by that machine. Reconnect to check their state.".into()
+                // Reachable, wanted, and silent: its host is not running or
+                // failed to start, and says why on that machine.
+                if state.online && state.remembered && state.phase == Phase::Disconnected {
+                    format!(
+                        "Shellfox does not answer on {}. Start it there; if it cannot start, it shows why and what to do.",
+                        state.hostname
+                    )
+                } else {
+                    "Its terminals are owned by that machine. Reconnect to check their state.".into()
+                }
             })
         };
         let target = peer.clone();

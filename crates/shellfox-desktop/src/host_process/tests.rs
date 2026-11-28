@@ -46,7 +46,7 @@ fn missing_cli_fails_at_once_and_names_the_cli() {
         .build()
         .unwrap();
     let began = Instant::now();
-    let Err(error) = start_and_discover(&runtime, &executable, &[], &[], &config) else {
+    let Err(error) = start_and_discover(&runtime, &executable, &[], &[], &config, false) else {
         panic!("a host started without its CLI");
     };
     assert!(
@@ -58,7 +58,35 @@ fn missing_cli_fails_at_once_and_names_the_cli() {
         format!("{error:#}").contains("shellfox-cli"),
         "unclear error: {error:#}"
     );
+    assert_eq!(
+        StartupError::find(&error).map(StartupError::code),
+        Some("INSTALL_BROKEN")
+    );
     assert!(!config.data_dir.exists());
+}
+
+#[test]
+fn the_host_line_is_parsed_back_into_its_typed_error() {
+    let typed = StartupError::DataDirUnexpectedItems {
+        root: "/d".into(),
+        items: vec!["notes.txt".into()],
+    };
+    let error = failed(&typed.to_line(), Path::new("/d"));
+    assert_eq!(StartupError::find(&error), Some(&typed));
+    let older = failed("The data folder is broken", Path::new("/d"));
+    assert!(matches!(
+        StartupError::find(&older),
+        Some(StartupError::Internal { detail, .. }) if detail == "The data folder is broken"
+    ));
+}
+
+#[test]
+fn every_waiting_window_sees_the_typed_failure_or_the_quit() {
+    let typed = StartupError::OtherVersionRunning;
+    let error = StartFailure::new(&anyhow::Error::new(typed.clone())).error();
+    assert_eq!(StartupError::find(&error), Some(&typed));
+    let quit = StartFailure::new(&crate::data_repair::Declined.into()).error();
+    assert!(quit.is::<crate::data_repair::Declined>());
 }
 
 /// Cleanup asks this from inside its runtime after a failed start.
