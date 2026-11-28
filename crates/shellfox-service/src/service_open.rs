@@ -14,7 +14,7 @@ impl Service {
         remove_legacy_terminal_homes(directory);
         let activity = activity::service::ServiceActivity::new()?;
         let retention = retention::Retention::new(activity.now_ms()?);
-        Ok(Self {
+        let mut service = Self {
             host: Host::open(directory)?,
             terminals: HashMap::new(),
             directory: directory.to_owned(),
@@ -28,6 +28,7 @@ impl Service {
             power: power::service::ServicePower::for_data_dir(directory),
             activity,
             retention,
+            uploads: Default::default(),
             ownership_lost: shellfox_protocol::CancellationToken::new(),
             stopping: false,
             metadata_closing: false,
@@ -46,7 +47,9 @@ impl Service {
             exit_failures: Default::default(),
             _root_lifetime: None,
             started_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        })
+        };
+        service.open_existing_uploads();
+        Ok(service)
     }
     /// Retains the original producer chain through SQLite close, including
     /// transfer of the entire Service into deferred cleanup. No VFS claim.

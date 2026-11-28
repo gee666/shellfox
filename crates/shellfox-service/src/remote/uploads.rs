@@ -5,7 +5,7 @@ use super::*;
 use shellfox_files as files;
 use shellfox_remote::terminal_upload::{
     BeginUpload, LocalUploadPath, TerminalUploadIdentity, TransferActor, UploadActor, UploadChunk,
-    UploadEnvironment, UploadIdentity, UploadInbox, UploadLimits,
+    UploadEnvironment, UploadIdentity, UploadInbox,
 };
 use uuid::Uuid;
 
@@ -46,18 +46,9 @@ impl RemoteService<'_> {
     ) -> Result<serde_json::Value, AppError> {
         let (tab, generation, epoch) = target(&command)
             .ok_or_else(|| failure(ErrorCode::Internal, "Not a terminal upload operation."))?;
-        let mut inbox = match self.state.uploads.take() {
-            Some(inbox) => inbox,
-            None => UploadInbox::open(
-                self.service
-                    .directory
-                    .join(crate::security::UPLOADS_DIRECTORY),
-                UploadLimits::default(),
-            )
-            .map_err(|_| storage_failed())?,
-        };
+        let mut inbox = self.service.take_uploads().ok_or_else(storage_failed)?;
         let result = self.upload_step(&mut inbox, actor, command, (tab, generation, epoch));
-        self.state.uploads = Some(inbox);
+        self.service.put_uploads(inbox);
         result
     }
 

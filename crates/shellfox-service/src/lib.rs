@@ -51,6 +51,7 @@ pub fn dispatch_supervisor_entry() -> anyhow::Result<Option<u32>> {
 mod stop_admission_tests;
 pub mod system;
 mod tab_stats;
+mod terminal_uploads;
 mod terminals;
 #[cfg(test)]
 mod tests;
@@ -115,6 +116,7 @@ pub struct Service {
     power: power::service::ServicePower,
     activity: activity::service::ServiceActivity,
     retention: retention::Retention,
+    uploads: terminal_uploads::TerminalUploads,
     ownership_lost: shellfox_protocol::CancellationToken,
     stopping: bool,
     metadata_closing: bool,
