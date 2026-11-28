@@ -1,5 +1,6 @@
 //! A refused host start names its cause, prints the exact repair, exits 3,
-//! and starts once the repair flag is given.
+//! and starts once the repair flag is given. The desktop host exits 3 only for
+//! a typed failure before ready.
 #[path = "../../test_dev_helper.rs"]
 mod dev_helper;
 mod support;
@@ -115,5 +116,54 @@ fn unexpected_items_are_named_and_the_repair_flag_resumes_the_start() -> Result<
         .context("no moved-aside folder")?;
     ensure!(std::fs::read(aside.path().join("notes.txt"))? == b"mine");
     ensure!(!root.data.join("notes.txt").exists());
+    Ok(())
+}
+
+/// The desktop host's one line before ready: exit 3 for a typed refusal,
+/// 1 for a failure that has no typed cause.
+#[test]
+fn the_desktop_host_exits_3_only_for_a_typed_start_failure() -> Result<()> {
+    let root = Root::new()?;
+    std::fs::write(root.data.join("notes.txt"), b"mine")?;
+    let ui = root.scratch.path().join("ui");
+    let desktop_host = |ui: &Path| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        command
+            .arg("--desktop-host")
+            .arg(ui)
+            .arg("0")
+            .arg("--data-dir")
+            .arg(&root.data)
+            .arg("--helper")
+            .arg(&root.helper)
+            .args(["--helper-sha256", &root.digest])
+            .current_dir(root.scratch.path())
+            .stdin(Stdio::piped())
+            .stderr(Stdio::null());
+        command.output()
+    };
+    let refused = desktop_host(&ui)?;
+    let line = String::from_utf8_lossy(&refused.stdout);
+    ensure!(
+        refused.status.code() == Some(3),
+        "exit {:?}",
+        refused.status
+    );
+    ensure!(
+        line.starts_with("shellfox-startup-error {\"code\":\"DATA_DIR_UNEXPECTED_ITEMS\""),
+        "{line}"
+    );
+    // A relative UI path fails before the host starts, with no typed cause.
+    let invalid = desktop_host(Path::new("ui"))?;
+    let line = String::from_utf8_lossy(&invalid.stdout);
+    ensure!(
+        invalid.status.code() == Some(1),
+        "exit {:?}",
+        invalid.status
+    );
+    ensure!(
+        line.starts_with("shellfox-startup-error {\"code\":\"INTERNAL\""),
+        "{line}"
+    );
     Ok(())
 }

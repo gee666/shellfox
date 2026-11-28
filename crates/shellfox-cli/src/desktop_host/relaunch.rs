@@ -1,6 +1,7 @@
 //! How often the host brings a crashed UI back. A GPU driver reset or a
 //! crash mid-work must not leave the user without a window, but a UI that
-//! crashes at every start must not loop forever.
+//! crashes at every start must not loop forever. A UI lost with its login
+//! session is not brought back.
 use std::{
     collections::VecDeque,
     time::{Duration, Instant},
@@ -31,9 +32,37 @@ impl Relaunches {
     }
 }
 
+/// What the host does once its UI ended without the quit byte.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum AfterUi {
+    /// Logout or display loss: stop as 0.9.x did, shells included.
+    Stop,
+    Relaunch,
+    /// The host is stopping anyway.
+    Nothing,
+}
+pub(super) fn after_ui(session_ended: bool, routes_launches: impl FnOnce() -> bool) -> AfterUi {
+    if session_ended {
+        AfterUi::Stop
+    } else if routes_launches() {
+        AfterUi::Relaunch
+    } else {
+        AfterUi::Nothing
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_lost_ui_is_relaunched_unless_its_session_ended() {
+        assert_eq!(
+            after_ui(true, || panic!("an ended session never relaunches")),
+            AfterUi::Stop
+        );
+        assert_eq!(after_ui(false, || true), AfterUi::Relaunch);
+        assert_eq!(after_ui(false, || false), AfterUi::Nothing);
+    }
     #[test]
     fn three_relaunches_per_five_minutes_with_growing_waits() {
         let start = Instant::now();

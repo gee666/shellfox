@@ -15,6 +15,7 @@
 //! 0.9.x and its shells. Later UIs attach on their own.
 mod notice;
 mod relaunch;
+use relaunch::{after_ui, AfterUi};
 
 use anyhow::{ensure, Context, Result};
 use shellfox_service::{
@@ -31,16 +32,22 @@ use std::{
 };
 
 pub fn run(arguments: &[OsString]) -> i32 {
-    match serve(arguments) {
-        Ok(()) => 0,
-        Err(error) => {
-            eprintln!("Shellfox desktop host ended: {error:#}");
-            let data = data_dir(arguments).unwrap_or_default();
-            let startup = StartupError::of(&error, shellfox_service::crash_report::logs_dir(&data));
-            // The UI shows this line; a closed pipe only means it is gone.
-            let _ = writeln!(std::io::stdout(), "{}", startup.to_line());
-            StartupError::EXIT_CODE
-        }
+    let announced = std::cell::Cell::new(false);
+    let Err(error) = serve(arguments, &announced) else {
+        return 0;
+    };
+    eprintln!("Shellfox desktop host ended: {error:#}");
+    // The UI read its one line already: an ordinary failure, not a start.
+    if announced.get() {
+        return 1;
+    }
+    let data = data_dir(arguments).unwrap_or_default();
+    let startup = StartupError::of(&error, shellfox_service::crash_report::logs_dir(&data));
+    // The UI shows this line; a closed pipe only means it is gone.
+    let _ = writeln!(std::io::stdout(), "{}", startup.to_line());
+    match StartupError::find(&error) {
+        Some(_) => StartupError::EXIT_CODE,
+        None => 1,
     }
 }
 
@@ -75,7 +82,8 @@ fn plan(arguments: &[OsString]) -> Result<Plan> {
     })
 }
 
-fn serve(arguments: &[OsString]) -> Result<()> {
+/// `announced` turns true once the readiness line is out.
+fn serve(arguments: &[OsString], announced: &std::cell::Cell<bool>) -> Result<()> {
     let Plan {
         ui,
         relaunch,
@@ -120,6 +128,7 @@ fn serve(arguments: &[OsString]) -> Result<()> {
             let mut stdout = std::io::stdout();
             let _ = writeln!(stdout, "{}", LocalBootstrap::DESKTOP_HOST_READY);
             let _ = stdout.flush();
+            announced.set(true);
             let _ = ready.send(());
         },
     )
@@ -204,25 +213,6 @@ fn ui_quit(mut pipe: impl Read) -> bool {
             Ok(0) | Err(_) => return quit,
             Ok(_) => quit |= byte[0] == LocalBootstrap::DESKTOP_HOST_QUIT,
         }
-    }
-}
-
-/// What the host does once its UI ended without the quit byte.
-#[derive(Debug, PartialEq, Eq)]
-enum AfterUi {
-    /// Logout or display loss: stop as 0.9.x did, shells included.
-    Stop,
-    Relaunch,
-    /// The host is stopping anyway.
-    Nothing,
-}
-fn after_ui(session_ended: bool, routes_launches: impl FnOnce() -> bool) -> AfterUi {
-    if session_ended {
-        AfterUi::Stop
-    } else if routes_launches() {
-        AfterUi::Relaunch
-    } else {
-        AfterUi::Nothing
     }
 }
 
@@ -334,14 +324,5 @@ mod tests {
         assert!(ui_quit(&b"xqq"[..]));
         assert!(!ui_quit(&b""[..]));
         assert!(!ui_quit(&b"x"[..]));
-    }
-    #[test]
-    fn a_lost_ui_is_relaunched_unless_its_session_ended() {
-        assert_eq!(
-            after_ui(true, || panic!("an ended session never relaunches")),
-            AfterUi::Stop
-        );
-        assert_eq!(after_ui(false, || true), AfterUi::Relaunch);
-        assert_eq!(after_ui(false, || false), AfterUi::Nothing);
     }
 }
