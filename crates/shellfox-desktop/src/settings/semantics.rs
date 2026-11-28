@@ -251,6 +251,7 @@ impl SettingsPanel {
             Action::SelectCategory(category) if label.is_empty() => category.label().into(),
             Action::SelectCategory(_) => label.into(),
             Action::ToggleUpdates => "Automatic updates".into(),
+            Action::UploadRetention(_) => format!("Delete terminal uploads after {label}"),
             Action::Accent(color) => format!("Use {color}"),
             Action::Background(color) => format!("Use background {color}"),
             Action::ChooseColor(kind) => match kind {

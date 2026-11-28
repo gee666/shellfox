@@ -155,6 +155,7 @@ fn merge(target: &mut SettingsPatch, patch: SettingsPatch) {
         history_page_size,
         session_settle_hours,
         session_delete_hours,
+        upload_delete_hours,
         auto_update,
         terminal_env
     );
@@ -175,6 +176,7 @@ fn preserve_external(
         history_page_size,
         session_settle_hours,
         session_delete_hours,
+        upload_delete_hours,
         auto_update,
         terminal_env
     );

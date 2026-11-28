@@ -4,6 +4,8 @@ pub(super) enum Action {
     CloseSettings,
     SelectCategory(Category),
     ToggleUpdates,
+    /// Hours finished terminal uploads are kept; 0 keeps them.
+    UploadRetention(u32),
     Accent(String),
     Background(String),
     ChooseColor(api::ColorKind),
@@ -251,6 +253,13 @@ impl SettingsPanel {
                     );
                 }
             }
+            Action::UploadRetention(hours) => self.stage(
+                SettingsPatch {
+                    upload_delete_hours: Some(hours),
+                    ..Default::default()
+                },
+                cx,
+            ),
             Action::Accent(color) => self.stage(
                 SettingsPatch {
                     accent_color: Some(color),

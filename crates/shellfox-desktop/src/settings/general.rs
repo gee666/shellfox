@@ -147,7 +147,8 @@ impl SettingsPanel {
                             .mb_0(),
                     ),
             )
-            .child(history);
+            .child(history)
+            .child(self.upload_retention(settings.upload_delete_hours, cx));
         if let Some(error) = &self.auxiliary_error {
             page = page.child(controls::error(error.clone()));
         }

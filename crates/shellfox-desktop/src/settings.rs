@@ -64,6 +64,7 @@ mod ssh_form;
 mod ssh_page;
 mod state;
 mod terminals;
+mod upload_retention;
 pub use api::SettingsServices;
 use forms::{Forms, Input};
 

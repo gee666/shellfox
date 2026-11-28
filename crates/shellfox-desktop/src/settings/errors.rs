@@ -4,6 +4,7 @@ pub(super) enum Field {
     History,
     Settle,
     Delete,
+    Uploads,
     Shell,
     Accent,
     Background,
@@ -17,6 +18,8 @@ impl Field {
             Self::Settle
         } else if patch.session_delete_hours.is_some() {
             Self::Delete
+        } else if patch.upload_delete_hours.is_some() {
+            Self::Uploads
         } else if patch.terminal_profile_id.is_some() {
             Self::Shell
         } else if patch.accent_color.is_some() {
@@ -37,9 +40,12 @@ impl Field {
     }
     fn category(self) -> Category {
         match self {
-            Self::History | Self::Settle | Self::Delete | Self::Accent | Self::Background => {
-                Category::General
-            }
+            Self::History
+            | Self::Settle
+            | Self::Delete
+            | Self::Uploads
+            | Self::Accent
+            | Self::Background => Category::General,
             Self::Shell => Category::Terminals,
             Self::Agents => Category::Agents,
         }
