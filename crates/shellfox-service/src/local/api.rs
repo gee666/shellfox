@@ -192,6 +192,10 @@ impl LocalBootstrap {
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
         }
+        // A stop the user, a signal or a service manager asked for before
+        // ready ends the start cleanly; it is not a failed start.
+        let requested = ready.take().is_some() && bootstrap.boot.server.orderly.is_cancelled();
+        let result = result.or_else(|error| if requested { Ok(()) } else { Err(error) });
         if clean.get() {
             return result;
         }

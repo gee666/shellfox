@@ -143,25 +143,41 @@ pub fn host_ready() {
 /// `host run` ended. A failed first start of an update rolls back, unless
 /// the error has an in-place fix that the previous version would hit too.
 pub fn host_run_result(result: Result<i32>) -> Result<i32> {
-    if let Err(error) = &result {
-        if let Some((anchor, state)) = unproven() {
-            eprintln!("{}", failed_start(&anchor, &state, error));
+    if let Some((anchor, state)) = unproven() {
+        if let Some(notice) = ended(&anchor, &state, &result) {
+            eprintln!("{notice}");
         }
     }
     result
 }
 
+/// A run of the unproven version that ended before ready, with its notice.
+fn ended(anchor: &Path, state: &State, result: &Result<i32>) -> Option<String> {
+    match result {
+        // Ctrl+C, a signal or a service stop before ready, like Quit.
+        Ok(_) => {
+            explained(anchor, state);
+            None
+        }
+        Err(error) => Some(failed_start(anchor, state, error)),
+    }
+}
+
+/// The run ended in a way it explained or was asked to, not silently.
+fn explained(anchor: &Path, state: &State) {
+    let _ = save(
+        anchor,
+        &State {
+            attempts: 0,
+            ..state.clone()
+        },
+    );
+}
+
 fn failed_start(anchor: &Path, state: &State, error: &anyhow::Error) -> String {
     let reason = match StartupError::find(error) {
         Some(typed) if typed.recoverable() => {
-            // Explained, so not a silent failure.
-            let _ = save(
-                anchor,
-                &State {
-                    attempts: 0,
-                    ..state.clone()
-                },
-            );
+            explained(anchor, state);
             return format!(
                 "Shellfox {} stays selected: fix the problem above and start the host again.",
                 state.to

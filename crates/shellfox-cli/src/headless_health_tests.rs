@@ -128,3 +128,16 @@ fn an_explained_failure_resets_the_silent_count() {
     failed_start(&anchor, &load(&anchor).unwrap(), &error);
     assert_eq!(load(&anchor).unwrap().attempts, 0);
 }
+
+#[test]
+fn a_requested_stop_before_ready_resets_the_silent_count() {
+    let (_temp, anchor, state) = updated();
+    counted(&anchor, state, || Ok(())).unwrap();
+    let state = load(&anchor).unwrap();
+    assert_eq!(state.attempts, 1);
+    // Ctrl+C, SIGTERM or a service stop before ready ends `host run` with Ok.
+    assert_eq!(ended(&anchor, &state, &Ok(0)), None);
+    let saved = load(&anchor).unwrap();
+    assert_eq!((saved.phase, saved.attempts), (Phase::Installing, 0));
+    assert!(anchor.join(POINTER).exists());
+}
