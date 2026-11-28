@@ -1,6 +1,6 @@
 use super::*;
 use crate::client::mutations::{MAX_BYTES, MAX_INTENTS};
-fn write(h: &Harness, view: &NativeView, bytes: &[u8]) -> (i32, u64) {
+pub(super) fn write(h: &Harness, view: &NativeView, bytes: &[u8]) -> (i32, u64) {
     let mut operation = 99;
     let status = unsafe {
         sfm_client_terminal_write(
@@ -27,12 +27,12 @@ fn write_hint(h: &Harness, view: &NativeView, bytes: &[u8], hint: u8) -> (i32, u
     };
     (status, operation)
 }
-fn resize(h: &Harness, view: &NativeView) -> (i32, u64) {
+pub(super) fn resize(h: &Harness, view: &NativeView) -> (i32, u64) {
     let mut operation = 99;
     let status = unsafe { sfm_client_terminal_resize(h.handle, view.0, 90, 30, &mut operation) };
     (status, operation)
 }
-fn written(h: &Harness, request: &NativeRequest) {
+pub(super) fn written(h: &Harness, request: &NativeRequest) {
     assert_eq!(
         h.complete(request, br#"{"ok":true,"value":{"written":true}}"#),
         0
@@ -206,7 +206,7 @@ fn control_revocation_fences_active_and_queued_mutations_before_any_more_dispatc
     assert!(h.mock.requests.is_empty());
     assert_eq!(write(&h, &view, b"stale"), (STALE, 0));
 }
-fn reattach(h: &mut Harness, view: &NativeView) {
+pub(super) fn reattach(h: &mut Harness, view: &NativeView) {
     assert_eq!(
         h.operation(json!({"method":"attachTerminal","payload":{"tabId":TAB}}))
             .0,
@@ -261,55 +261,6 @@ fn lost_control_asks_js_to_reattach_and_input_resumes_after_it() {
     reattach(&mut h, &view);
     assert_eq!(write(&h, &view, b"after").0, 0);
     assert_eq!(h.request().body["payload"]["data"], "after");
-}
-fn refuse_resize(h: &mut Harness, request: &NativeRequest, code: &str) {
-    let reply = json!({"ok":false,"error":{"code":code,"message":"refused","retryable":false}});
-    assert_eq!(h.complete(request, reply.to_string().as_bytes()), 0);
-}
-#[test]
-fn a_refused_resize_keeps_typing_and_is_never_sent_again() {
-    let mut h = Harness::new();
-    h.connect();
-    let view = NativeView::attach(&mut h);
-    assert_eq!(resize(&h, &view).0, 0);
-    let first = h.request();
-    refuse_resize(&mut h, &first, "NATIVE_UNAVAILABLE");
-    assert!(h.event().get("reattach").is_none());
-    assert_eq!(write(&h, &view, b"typed").0, 0);
-    let typed = h.request();
-    assert_eq!(typed.body["payload"]["data"], "typed");
-    written(&h, &typed);
-    thread::sleep(Duration::from_millis(1500));
-    h.dispatch();
-    assert!(
-        h.mock.requests.is_empty(),
-        "the refused size was sent again"
-    );
-    // The next layout change sends its size.
-    let mut operation = 0;
-    assert_eq!(
-        unsafe { sfm_client_terminal_resize(h.handle, view.0, 100, 40, &mut operation) },
-        0
-    );
-    assert_eq!(h.request().body["payload"]["rows"], 40);
-}
-#[test]
-fn a_host_that_always_loses_resizes_reattaches_only_once() {
-    let mut h = Harness::new();
-    h.connect();
-    let view = NativeView::attach(&mut h);
-    assert_eq!(resize(&h, &view).0, 0);
-    let first = h.request();
-    refuse_resize(&mut h, &first, "TARGET_LOST");
-    assert_eq!(h.event()["reattach"][0]["tabId"], TAB);
-    reattach(&mut h, &view);
-    assert_eq!(resize(&h, &view).0, 0);
-    let again = h.request();
-    refuse_resize(&mut h, &again, "TARGET_LOST");
-    let event = h.event();
-    assert!(event.get("reattach").is_none(), "no reattach loop: {event}");
-    assert_eq!(write(&h, &view, b"still typing").0, 0);
-    assert_eq!(h.request().body["payload"]["data"], "still typing");
 }
 #[test]
 fn uncertain_mutation_is_never_retried_and_cancels_successors() {

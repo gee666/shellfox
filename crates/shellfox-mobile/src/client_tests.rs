@@ -22,6 +22,8 @@ mod mutation_order;
 mod native_terminal;
 #[path = "client_tests_geometry.rs"]
 mod recovery_geometry;
+#[path = "client_tests_resize.rs"]
+mod refused_resize;
 #[path = "client_tests_settlement.rs"]
 mod settlement_tokens;
 #[path = "client_tests_uploads.rs"]

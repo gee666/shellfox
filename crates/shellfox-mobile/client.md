@@ -194,8 +194,10 @@ input bytes, including the active request. BUSY leaves the operation ID zero.
 Native must hold and retry an unaccepted critical release before accepting later
 input. An accepted mutation is never retried. A write the host refuses with
 an ordinary error (validation, rate, not ready) drops only that input, as 0.9.15
-did. A resize the host refuses is dropped too and never sent again; the next
-layout change sends the current size. A lost control or terminal, or an
+did. A resize the host refuses is never retried on a timer. It goes once more
+when the host next sends output from that terminal, which shows it running,
+unless a newer size came first; a fresh attachment's fit also sends the
+current size. A lost control or terminal, or an
 uncertain result, fences the lane and cancels its successors; the completion event then carries a
 `reattach` list, and JS reattaches as for a reattach poll event. The fresh
 attachment opens a new lane and its fit sends the current size again. Control

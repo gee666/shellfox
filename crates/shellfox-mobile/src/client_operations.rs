@@ -153,7 +153,15 @@ pub(super) fn poll(mobile: Arc<Mobile>) -> Result<u64> {
         reservations::POLL_RESERVE,
         |mobile| async move {
             match mobile.client.poll().await.map_err(client_error)? {
-                Reply::Success(value) => terminal::events(&mobile, value),
+                Reply::Success(value) => {
+                    let (events, resizes) = terminal::events(&mobile, value)?;
+                    for size in resizes {
+                        let command = RemoteCommand::ResizeTerminal(size);
+                        let origin = CompletionOrigin::NativeInternal;
+                        let _ = super::mutations::enqueue(mobile.clone(), command, origin);
+                    }
+                    Ok(events)
+                }
                 Reply::Failure(error) => json(Reply::<PollResponse>::Failure(error)),
             }
         },

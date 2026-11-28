@@ -216,7 +216,12 @@ pub(super) fn poll_ready(mobile: &Mobile) -> Result<()> {
     }
     Ok(())
 }
-pub(super) fn events(mobile: &Mobile, response: PollResponse) -> Result<serde_json::Value> {
+/// The coarse events for JavaScript, and refused sizes to send again now that
+/// the host's output shows their terminals running.
+pub(super) fn events(
+    mobile: &Mobile,
+    response: PollResponse,
+) -> Result<(serde_json::Value, Vec<ResizeTerminal>)> {
     let connection = mobile.client.state().connection_id;
     let mut s = mobile.state.lock().map_err(|_| PANIC)?;
     if s.closed {
@@ -224,6 +229,7 @@ pub(super) fn events(mobile: &Mobile, response: PollResponse) -> Result<serde_js
     }
     ensure_current(&s)?;
     let mut coarse = Vec::new();
+    let mut resizes = Vec::new();
     for event in response.events {
         match event {
             HostEvent::Changed { event } => {
@@ -283,6 +289,9 @@ pub(super) fn events(mobile: &Mobile, response: PollResponse) -> Result<serde_js
                     EventDisposition::Deliver => {}
                 }
                 if let TerminalEvent::Data { sequence, data, .. } = event {
+                    if let Some((cols, rows)) = b.lane.take_refused_size() {
+                        resizes.extend(cursor.resize(cols, rows, connection).ok());
+                    }
                     b.pending.push_back((sequence, data.into_bytes()));
                     flush(b)?;
                 } else {
@@ -291,7 +300,10 @@ pub(super) fn events(mobile: &Mobile, response: PollResponse) -> Result<serde_js
             }
         }
     }
-    Ok(serde_json::json!({"ok":true,"value":{"events":coarse}}))
+    Ok((
+        serde_json::json!({"ok":true,"value":{"events":coarse}}),
+        resizes,
+    ))
 }
 pub(super) fn consumed(mobile: &Mobile, terminal: u64) -> Result<AcknowledgeTerminal> {
     let connection = mobile.client.state().connection_id;

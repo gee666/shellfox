@@ -26,6 +26,9 @@ pub(super) struct MutationLane {
     /// A lost resize reattached once. Until a resize succeeds, another loss
     /// only drops it: a host that always refuses must not loop reattaches.
     resize_reattached: bool,
+    /// The latest size the host refused. It goes once more when the host next
+    /// sends output from this terminal, which shows the terminal running.
+    refused_size: Option<(u16, u16)>,
 }
 impl Default for MutationLane {
     fn default() -> Self {
@@ -39,6 +42,7 @@ impl Default for MutationLane {
             reattach: false,
             asked: false,
             resize_reattached: false,
+            refused_size: None,
         }
     }
 }
@@ -55,6 +59,10 @@ impl MutationLane {
     /// An attach finished. If it failed, the next refused input asks again.
     pub fn attach_finished(&mut self) {
         self.asked = false;
+    }
+    /// The refused size to send now that the host shows the terminal running.
+    pub fn take_refused_size(&mut self) -> Option<(u16, u16)> {
+        self.refused_size.take()
     }
     pub fn fence(&mut self) {
         self.serial = self.serial.saturating_add(1);
@@ -78,6 +86,8 @@ impl MutationLane {
         self.failed = false;
         self.reattach = false;
         self.asked = false;
+        // The fresh attachment's fit sends the current size.
+        self.refused_size = None;
         Ok(())
     }
 }
@@ -221,6 +231,10 @@ fn admit(mobile: Arc<Mobile>, command: RemoteCommand, origin: CompletionOrigin) 
         let b = s.bindings.get_mut(&tab).ok_or(STALE)?;
         let (reply, receive) = oneshot::channel();
         b.lane.bytes += bytes;
+        // A newer size supersedes one the host refused.
+        if matches!(command, RemoteCommand::ResizeTerminal(_)) {
+            b.lane.refused_size = None;
+        }
         b.lane.queue.push_back(Intent {
             operation: operation.clone(),
             command,
@@ -297,7 +311,10 @@ async fn drain(mobile: Arc<Mobile>, tab: TabId, serial: u64) {
         };
         let owner = mobile.clone();
         let operation = intent.operation.clone();
-        let resize = matches!(intent.command, RemoteCommand::ResizeTerminal(_));
+        let resize = match &intent.command {
+            RemoteCommand::ResizeTerminal(v) => Some((v.cols, v.rows)),
+            _ => None,
+        };
         let result = if operation.cancel.is_cancelled() {
             Err(CANCELLED)
         } else {
@@ -325,9 +342,9 @@ async fn drain(mobile: Arc<Mobile>, tab: TabId, serial: u64) {
                 if b.lane.serial == serial {
                     b.lane.active = None;
                     b.lane.bytes -= intent.bytes;
-                    // A refused size is not sent again: the next layout change
-                    // sends the current one.
-                    if resize {
+                    // A refused size is never retried on a timer. It goes once
+                    // more on the host's next output, unless a newer size came.
+                    if let Some(size) = resize {
                         match outcome {
                             Outcome::Done => b.lane.resize_reattached = false,
                             Outcome::Lost if !b.lane.resize_reattached => {
@@ -335,6 +352,11 @@ async fn drain(mobile: Arc<Mobile>, tab: TabId, serial: u64) {
                             }
                             _ => outcome = Outcome::Rejected,
                         }
+                        let newer = b.lane.queue.iter().any(|waiting| {
+                            matches!(waiting.command, RemoteCommand::ResizeTerminal(_))
+                        });
+                        b.lane.refused_size =
+                            (outcome == Outcome::Rejected && !newer).then_some(size);
                     }
                     if outcome == Outcome::Lost {
                         // The host no longer takes input from this attachment, or
