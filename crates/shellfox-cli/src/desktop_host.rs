@@ -3,7 +3,8 @@
 //!
 //! `shellfox-cli --desktop-host UI_EXE N RELAUNCH_ARG... HOST_ARG...`
 //!
-//! stdout carries one line: the readiness marker or the startup error. stdin is
+//! stdout carries one line: the readiness marker or the startup error as
+//! `StartupError::to_line`, which the UI parses back. stdin is
 //! a pipe from the UI that started this host. The UI writes the quit byte before
 //! it stops the host and on any other deliberate exit; EOF without it means the
 //! UI died, and the host starts it again with the N relaunch arguments, unless
@@ -20,6 +21,7 @@ use anyhow::{ensure, Context, Result};
 use shellfox_service::{
     desktop_launch::{DesktopLaunchReply, DesktopLaunchRequest},
     local::{LocalBootstrap, LocalClient},
+    startup_error::StartupError,
 };
 use std::{
     ffi::OsString,
@@ -33,11 +35,20 @@ pub fn run(arguments: &[OsString]) -> i32 {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("Shellfox desktop host ended: {error:#}");
+            let logs =
+                shellfox_service::crash_report::logs_dir(&data_dir(arguments).unwrap_or_default());
+            let startup = StartupError::of(&error, logs);
             // The UI shows this line; a closed pipe only means it is gone.
-            let _ = writeln!(std::io::stdout(), "{error:#}");
-            1
+            let _ = writeln!(std::io::stdout(), "{}", startup.to_line());
+            StartupError::EXIT_CODE
         }
     }
+}
+
+/// The `--data-dir` of the host arguments, for an error before they parse.
+fn data_dir(arguments: &[OsString]) -> Option<PathBuf> {
+    let at = arguments.iter().position(|word| word == "--data-dir")?;
+    arguments.get(at + 1).map(PathBuf::from)
 }
 
 struct Plan {
@@ -99,6 +110,10 @@ fn serve(arguments: &[OsString]) -> Result<()> {
     };
     let (ready, serving_now) = std::sync::mpsc::channel();
     watch_ui(ui, relaunch, serving, serving_now, started);
+    // The UI asked the user before it passed the repair flag.
+    if let Some(action) = args.repair {
+        crate::startup_repair::apply(&args.data_dir, action)?;
+    }
     LocalBootstrap::serve_foreground(
         &args.data_dir,
         &args.helper,

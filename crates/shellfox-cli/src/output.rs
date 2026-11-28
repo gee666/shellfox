@@ -1,6 +1,7 @@
 //! Output policy: the 0.9.x CLI contract (`{"ok":true,"value":...}` with
 //! `--json`, readable text otherwise), or raw JSON for development operator commands.
 use serde::Serialize;
+use shellfox_service::startup_error::StartupError;
 use std::{
     borrow::Cow,
     fmt,
@@ -92,6 +93,16 @@ struct Failure<'a> {
     code: &'a str,
     message: &'a str,
     retryable: bool,
+    /// The typed host startup failure, with its facts and recovery.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    startup: Option<Startup<'a>>,
+}
+#[derive(Serialize)]
+struct Startup<'a> {
+    #[serde(flatten)]
+    error: &'a StartupError,
+    recovery: shellfox_service::startup_error::Recovery,
+    recoverable: bool,
 }
 
 /// One `--json` record, terminal-safe and line-safe like 0.9's `encode`.
@@ -136,8 +147,13 @@ pub fn print_text(text: &str) -> anyhow::Result<()> {
     Ok(output.flush()?)
 }
 
-/// Returns the process exit code: 2 for invalid arguments, 1 for failures.
+/// Returns the process exit code: 2 for invalid arguments, 3 for a typed host
+/// startup failure, 1 for other failures.
 pub fn print_error(error: &anyhow::Error) -> i32 {
+    if let Some(startup) = StartupError::find(error) {
+        print_startup(startup);
+        return StartupError::EXIT_CODE;
+    }
     let host = error
         .downcast_ref::<shellfox_service::local::LocalRequestFailure>()
         .map(|failure| CliError::from_app(failure.error.clone()));
@@ -150,6 +166,7 @@ pub fn print_error(error: &anyhow::Error) -> i32 {
                 code,
                 message: &message,
                 retryable: known.is_some_and(|e| e.retryable),
+                startup: None,
             };
             let record = Record::<()>::Error { ok: false, error };
             println!("{}", json_line(&record).unwrap_or_default());
@@ -165,6 +182,45 @@ pub fn print_error(error: &anyhow::Error) -> i32 {
         2
     } else {
         1
+    }
+}
+
+fn print_startup(error: &StartupError) {
+    match mode() {
+        Mode::Json => {
+            let message = error.to_string();
+            let failure = Failure {
+                code: error.code(),
+                message: &message,
+                retryable: false,
+                startup: Some(Startup {
+                    error,
+                    recovery: error.recovery(),
+                    recoverable: error.recoverable(),
+                }),
+            };
+            let record = Record::<()>::Error {
+                ok: false,
+                error: failure,
+            };
+            println!("{}", json_line(&record).unwrap_or_default());
+        }
+        Mode::Human => eprintln!(
+            "{}{}",
+            crate::human_text::Style(crate::human_text::color(false)).red("Shellfox: "),
+            crate::startup_repair::human(error)
+                .lines()
+                .map(crate::human_text::escape)
+                .collect::<Vec<_>>()
+                .join(
+                    "
+"
+                )
+        ),
+        Mode::Raw => {
+            eprintln!("shellfox-cli: {}", crate::startup_repair::human(error));
+            eprintln!("{}", error.to_line());
+        }
     }
 }
 
@@ -187,8 +243,27 @@ mod tests {
             code: "VALIDATION",
             message: "\u{2066}x",
             retryable: false,
+            startup: None,
         };
         let line = json_line(&Record::<()>::Error { ok: false, error }).unwrap();
         assert!(line.contains(r"\u2066x") && !line.contains('\u{2066}'));
+    }
+    #[test]
+    fn a_startup_failure_record_carries_its_facts() {
+        let startup = StartupError::HostAlreadyRunning { root: "/d".into() };
+        let error = Failure {
+            code: startup.code(),
+            message: "m",
+            retryable: false,
+            startup: Some(Startup {
+                error: &startup,
+                recovery: startup.recovery(),
+                recoverable: startup.recoverable(),
+            }),
+        };
+        assert_eq!(
+            json_line(&Record::<()>::Error { ok: false, error }).unwrap(),
+            r#"{"ok":false,"error":{"code":"HOST_ALREADY_RUNNING","message":"m","retryable":false,"startup":{"code":"HOST_ALREADY_RUNNING","root":"/d","recovery":"stop-other-host","recoverable":true}}}"#
+        );
     }
 }

@@ -325,7 +325,7 @@ fn host_run(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    crate::commands::serve(args, &runtime, || {
+    crate::commands::serve(args, &runtime, !json, || {
         crate::headless_health::host_ready();
         let status = serde_json::json!({
             "mode": "headless", "pid": std::process::id(), "startedAt": started,

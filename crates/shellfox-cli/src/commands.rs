@@ -8,22 +8,47 @@ use shellfox_core::Snapshot;
 use shellfox_service::{
     local::{self, LocalClient},
     local_api::{LocalApiRequest, LocalApiResponse},
+    startup_error::StartupError,
 };
 
 /// The host owner stays on this thread, outside block_on, like the desktop host.
-pub fn serve(args: Args, runtime: &tokio::runtime::Runtime, ready: impl FnOnce()) -> Result<i32> {
-    let remote = args
-        .application
-        .remote_options(std::env::current_exe()?, false)?;
-    local::LocalBootstrap::serve_foreground(
-        &args.data_dir,
-        &args.helper,
-        args.helper_sha256,
-        remote,
-        runtime,
-        ready,
-    )?;
-    Ok(0)
+/// A root refused for unexpected items is repaired as agreed, by flag or on a
+/// terminal prompt, and the start resumes in this process.
+pub fn serve(
+    args: Args,
+    runtime: &tokio::runtime::Runtime,
+    interactive: bool,
+    ready: impl FnOnce(),
+) -> Result<i32> {
+    let mut ready = Some(ready);
+    let mut repair = args.repair;
+    loop {
+        if let Some(action) = repair.take() {
+            crate::startup_repair::apply(&args.data_dir, action)?;
+        }
+        let remote = args
+            .application
+            .remote_options(std::env::current_exe()?, false)?;
+        let served = local::LocalBootstrap::serve_foreground(
+            &args.data_dir,
+            &args.helper,
+            args.helper_sha256,
+            remote,
+            runtime,
+            || {
+                if let Some(ready) = ready.take() {
+                    ready();
+                }
+            },
+        );
+        let Err(error) = served else { return Ok(0) };
+        repair = StartupError::find(&error)
+            .filter(|_| interactive)
+            .and_then(crate::startup_repair::ask);
+        if repair.is_none() {
+            return Err(error);
+        }
+    }
 }
 
 pub async fn run(args: Args) -> Result<i32> {

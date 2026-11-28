@@ -45,6 +45,7 @@ mod session_view;
 mod ssh;
 #[cfg(test)]
 mod startup_dispatch_tests;
+mod startup_repair;
 mod terminal_text;
 mod time_text;
 mod vt_bytes;

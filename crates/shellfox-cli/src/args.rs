@@ -3,6 +3,7 @@ use shellfox_core::{
     validation, AddTab, CreateSession, ProfileId, SessionId, SettingsPatch, TabId,
 };
 use shellfox_service::local_api::{LocalApiRequest, SettingsRequest};
+use shellfox_service::startup_error::RepairAction;
 use std::{collections::HashMap, ffi::OsString, path::PathBuf};
 
 #[derive(Debug)]
@@ -12,6 +13,8 @@ pub struct Args {
     pub helper_sha256: [u8; 32],
     pub command: Command,
     pub application: crate::app_composition::NativeApplicationConfig,
+    /// Agreed repair of unexpected data root entries before a host starts.
+    pub repair: Option<RepairAction>,
 }
 
 #[derive(Debug)]
@@ -35,12 +38,20 @@ pub struct Selection {
     helper: Option<PathBuf>,
     helper_sha256: Option<[u8; 32]>,
     application: crate::app_composition::ApplicationArguments,
+    repair: Option<RepairAction>,
 }
 impl Selection {
     /// Consumes leading selection flags and stops at the first other word.
     pub fn parse<I: Iterator<Item = OsString>>(args: &mut std::iter::Peekable<I>) -> Result<Self> {
         let mut selection = Self::default();
-        while let Some(flag) = args.peek() {
+        loop {
+            if let Some(action) = repair_flag(args)? {
+                if selection.repair.replace(action).is_some() {
+                    bail!("Duplicate flag {}.", RepairAction::FLAG);
+                }
+                continue;
+            }
+            let Some(flag) = args.peek() else { break };
             if crate::app_composition::ApplicationArguments::is_flag(flag) {
                 let flag = args.next().context("Missing application flag")?;
                 let value = args.next().context("Application flag requires a value")?;
@@ -95,8 +106,37 @@ impl Selection {
     pub fn args(self, data_dir: PathBuf, words: &[String]) -> Result<Args> {
         let command = parse_command(words)?;
         let (helper, helper_sha256) = self.helper()?;
-        finish(data_dir, helper, helper_sha256, command, self.application)
+        let mut args = finish(data_dir, helper, helper_sha256, command, self.application)?;
+        args.repair = self.repair;
+        Ok(args)
     }
+}
+
+/// `--repair-data-dir=ACTION` or `--repair-data-dir ACTION`, consumed if next.
+fn repair_flag<I: Iterator<Item = OsString>>(
+    args: &mut std::iter::Peekable<I>,
+) -> Result<Option<RepairAction>> {
+    let Some(flag) = args.peek().and_then(|flag| flag.to_str()) else {
+        return Ok(None);
+    };
+    let value = if flag == RepairAction::FLAG {
+        args.next();
+        args.next()
+            .and_then(|value| value.into_string().ok())
+            .with_context(|| format!("{} requires move or delete.", RepairAction::FLAG))?
+    } else if let Some(value) = flag
+        .strip_prefix(RepairAction::FLAG)
+        .and_then(|rest| rest.strip_prefix('='))
+    {
+        let value = value.to_owned();
+        args.next();
+        value
+    } else {
+        return Ok(None);
+    };
+    RepairAction::parse(&value)
+        .map(Some)
+        .with_context(|| format!("{} requires move or delete.", RepairAction::FLAG))
 }
 
 /// Explicit selection plus an internal command, as the desktop host passes them.
@@ -134,6 +174,7 @@ fn finish(
         helper_sha256,
         command,
         application,
+        repair: None,
     })
 }
 
