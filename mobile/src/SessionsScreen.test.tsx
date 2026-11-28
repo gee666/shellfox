@@ -302,23 +302,23 @@ describe('compact Sessions screen', () => {
   it('keeps colliding session IDs scoped to their visible machine, ignoring section headers', () => {
     const first = machine(); const second = machine([session()], 'other-host');
     render(ui(fixture([first, second]))); visible([session()], second.peer.id);
-    expect(first.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] });
-    expect(second.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session().id] });
+    expect(first.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] }, { background: true });
+    expect(second.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session().id] }, { background: true });
     act(() => listProps?.onViewableItemsChanged({ viewableItems: [{ item: session(), index: null, isViewable: true, section: { key: second.peer.id } }] }));
-    expect(second.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] });
+    expect(second.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] }, { background: true });
   });
   it('reports only visible sessions, deduplicates busy updates, reapplies on reconnect, and clears on leave', () => {
     const host = machine([session(1), session(2)]); const model = fixture([host]); const view = render(ui(model));
     visible([session(1)]);
-    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(1).id] });
+    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(1).id] }, { background: true });
     const count = vi.mocked(host.client.request).mock.calls.length;
     view.rerender(ui({ ...model, machines: [{ ...host, busyTabIds: { irrelevant: true } }] }));
     expect(host.client.request).toHaveBeenCalledTimes(count);
     visible([session(2)]);
-    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(2).id] });
+    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(2).id] }, { background: true });
     view.rerender(ui({ ...model, machines: [{ ...host, state: { ...host.state, connectionId: 'connection-2' } }] }));
-    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(2).id] });
+    expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [session(2).id] }, { background: true });
     expect(host.client.request).toHaveBeenCalledTimes(count + 2);
-    view.unmount(); expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] });
+    view.unmount(); expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] }, { background: true });
   });
 });

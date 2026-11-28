@@ -24,13 +24,16 @@ export function HostUploadSettings({ machine, run, disabled }: {
 }) {
   const [hours, setHours] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
+  const { status, connectionId } = machine.state;
+  // Read once per connection: a card shown while offline reads after it connects.
   useEffect(() => {
-    let current = true;
-    void machine.client.getUploadDeleteHours().then(result => {
-      if (current && result.ok) setHours(result.value.hours);
+    if (status !== 'connected') return;
+    const abort = new AbortController();
+    void machine.client.getUploadDeleteHours({ background: true, signal: abort.signal }).then(result => {
+      if (!abort.signal.aborted && result.ok) setHours(result.value.hours);
     });
-    return () => { current = false; };
-  }, [machine.client]);
+    return () => abort.abort();
+  }, [machine.client, status, connectionId]);
   if (hours === null) return null;
   const save = (next: number) => run(async () => {
     const result = await machine.client.setUploadDeleteHours({ hours: next });

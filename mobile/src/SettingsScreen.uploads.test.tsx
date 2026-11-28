@@ -90,4 +90,20 @@ describe.each(['android', 'ios'])('host upload retention on %s', os => {
     await waitFor(() => expect(model.report).toHaveBeenCalledOnce());
     expect(screen.getByRole('button', { name: 'Delete terminal uploads after: 1 day' })).toBeInTheDocument();
   });
+
+  it('reads once a host connects, in the background, and abandons the read on unmount', async () => {
+    native.platform.OS = os;
+    const host = machine('late-host');
+    const read = vi.spyOn(host.client, 'getUploadDeleteHours').mockResolvedValue(success({ hours: 24 }));
+    const offline = { ...host, state: { ...host.state, status: 'reconnecting' as const, connectionId: null } };
+    setup([offline]);
+    expect(read).not.toHaveBeenCalled();
+    cleanup();
+    setup([host]);
+    expect(await screen.findByRole('button', { name: 'Delete terminal uploads after: 1 day' })).toBeInTheDocument();
+    expect(read).toHaveBeenCalledExactlyOnceWith({ background: true, signal: expect.any(AbortSignal) });
+    const signal = read.mock.calls[0]?.[0]?.signal;
+    cleanup();
+    expect(signal?.aborted).toBe(true);
+  });
 });

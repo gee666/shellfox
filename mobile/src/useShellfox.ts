@@ -5,7 +5,7 @@ import { v4 as uuid } from 'uuid';
 import type { ManagerSnapshot } from '../../src/shared/contracts';
 import type { HostClient, ClientState } from './client/host-client';
 import { createNativeClient } from './rust-client/create-client';
-import { RemoteClientError } from './client/protocol';
+import { isHostBusy, RemoteClientError } from './client/protocol';
 import { isConnectionFailure } from './connection-status';
 import { NetworkRecovery } from './network-recovery';
 import { nativeNetwork, discoverHosts, networkStatus, type NetworkPeer, type NetworkStatus } from './network';
@@ -70,13 +70,13 @@ export function useShellfox(controlURL?: string) {
       return alive.current && foreground.current && state.status === 'connected' && state.connectionId === connectionId;
     };
     const fetchSnapshot = async () => {
-      let result = await client.request('getSnapshot', {});
+      let result = await client.request('getSnapshot', {}, { background: true });
       // The host can reject a read if terminal facts change during collection.
       for (const delay of [150, 300]) {
         if (result.ok || result.error.code !== 'TARGET_LOST' || !isCurrent()) break;
         await new Promise<void>(resolve => setTimeout(resolve, delay));
         if (!isCurrent()) break;
-        result = await client.request('getSnapshot', {});
+        result = await client.request('getSnapshot', {}, { background: true });
       }
       return result;
     };
@@ -96,7 +96,8 @@ export function useShellfox(controlURL?: string) {
         ? { ...item, snapshot: result.value, snapshotConnectionId: connectionId, busyTabIds: Object.fromEntries(Object.entries(item.busyTabIds).filter(([id, busy]) => busy && tabIds.has(id))) }
         : item));
     }
-    else if (!isConnectionFailure(result.error)) report(new RemoteClientError(result.error));
+    // A busy client needs no warning: the next host change or a pull to refresh reads again.
+    else if (!isConnectionFailure(result.error) && !isHostBusy(result.error)) report(new RemoteClientError(result.error));
   }, [report]);
   const refresh = useCallback((client: HostClient): Promise<void> => {
     const connectionId = client.getState().connectionId;

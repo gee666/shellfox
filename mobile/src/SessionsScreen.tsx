@@ -13,6 +13,7 @@ import { ActionMenu, type MenuConfig } from './ActionMenu';
 import { EnvironmentEditor } from './EnvironmentEditor';
 import { ConnectionStatus } from './ConnectionStatus';
 import { isConnectionFailure } from './connection-status';
+import { isHostBusy, RemoteClientError } from './client/protocol';
 import { DirectoryPrompt, type DirectoryPromptConfig } from './DirectoryPrompt';
 import { FolderButton } from './FileTransferBar';
 import { SwipeView } from './SwipeView';
@@ -46,7 +47,7 @@ export function SessionsScreen({
       for (const [client] of interests.current) {
         if (!model.machines.some(machine => machine.client === client && machine.state.status === 'connected')) {
           interests.current.delete(client);
-          void client.request('setVisibleSessions', { sessionIds: [] }).catch(() => {});
+          void client.request('setVisibleSessions', { sessionIds: [] }, { background: true }).catch(() => {});
         }
       }
       for (const machine of model.machines) {
@@ -57,18 +58,18 @@ export function SessionsScreen({
         if (previous?.connectionId === machine.state.connectionId && previous.ids === ids) continue;
         const interest = { connectionId: machine.state.connectionId, ids };
         interests.current.set(machine.client, interest);
-        void machine.client.request('setVisibleSessions', { sessionIds }).then(result => {
-          if (!result.ok) throw new Error(result.error.message);
-        }).catch(cause => {
+        // The client sends interest in order and only the latest waiting value.
+        void machine.client.request('setVisibleSessions', { sessionIds }, { background: true }).then(result => {
+          if (result.ok) return;
           if (interests.current.get(machine.client) === interest) interests.current.delete(machine.client);
-          model.report(cause);
+          if (!isHostBusy(result.error)) model.report(new RemoteClientError(result.error));
         });
       }
     };
     syncVisibility.current();
   }, [model.machines, model.report]);
   useEffect(() => () => {
-    for (const client of interests.current.keys()) void client.request('setVisibleSessions', { sessionIds: [] }).catch(() => {});
+    for (const client of interests.current.keys()) void client.request('setVisibleSessions', { sessionIds: [] }, { background: true }).catch(() => {});
     interests.current.clear();
     syncVisibility.current = () => {};
   }, []);

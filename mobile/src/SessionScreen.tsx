@@ -91,9 +91,9 @@ export function SessionScreen({
   }, [terminalKey, model.refresh, client]);
   useEffect(() => {
     if (machine.state.status !== 'connected') return;
-    void client.request('setVisibleSessions', { sessionIds: [sessionId] });
+    void client.request('setVisibleSessions', { sessionIds: [sessionId] }, { background: true });
     return () => {
-      void client.request('setVisibleSessions', { sessionIds: [] });
+      void client.request('setVisibleSessions', { sessionIds: [] }, { background: true });
     };
   }, [client, sessionId, machine.state.status, machine.state.connectionId]);
   const run = (operation: () => Promise<void>) => {
