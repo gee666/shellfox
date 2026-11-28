@@ -1,4 +1,4 @@
-// Explicit QA entry. Real Windows disk + production RemoteClient; no enrollment or normal App import.
+// Explicit QA entry. Real Windows disk + the QA TypeScript RemoteClient; no enrollment or normal App import.
 import React, { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
