@@ -38,6 +38,8 @@ impl OutboundTransport for Transport {
 
 pub struct V1Binding {
     client: Client<Transport>,
+    port: super::attached::AttachedLocal,
+    slots: super::peer_slots::PeerSlots,
     pairing: tokio::sync::Mutex<()>,
     /// Bumped by the client after each status, permission or connection change.
     changes: Arc<tokio::sync::watch::Sender<u64>>,
@@ -98,6 +100,7 @@ impl V1Binding {
     }
 
     pub(crate) async fn v1_reply<R: Request>(&self, request: &R) -> Result<Reply<R::Response>> {
+        let _slot = self.slots.acquire(self.port.reactor()).await?;
         Ok(self.client.execute(request).await?)
     }
 
@@ -106,6 +109,7 @@ impl V1Binding {
         connection: u64,
         request: &R,
     ) -> Result<Reply<R::Response>> {
+        let _slot = self.slots.acquire(self.port.reactor()).await?;
         Ok(self
             .client
             .execute_with_connection(connection, request)
@@ -145,6 +149,8 @@ impl super::HostClient {
         })));
         V1Binding {
             client,
+            port: self.port.clone(),
+            slots: super::peer_slots::PeerSlots::new(),
             pairing: tokio::sync::Mutex::new(()),
             changes,
         }

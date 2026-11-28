@@ -6,6 +6,7 @@ mod changes;
 mod frames;
 mod launch;
 pub mod peer;
+mod peer_slots;
 pub mod peer_v1;
 mod presentation;
 #[cfg(test)]

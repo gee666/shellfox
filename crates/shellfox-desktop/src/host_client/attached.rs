@@ -14,9 +14,10 @@ use shellfox_service::{
 };
 use std::sync::{Arc, Mutex};
 
-struct RequestTask<T>(tokio::task::JoinHandle<T>);
+/// Aborts its reactor task when the awaiting future is dropped.
+pub(super) struct RequestTask<T>(pub(super) tokio::task::JoinHandle<T>);
 impl<T> RequestTask<T> {
-    async fn wait(mut self) -> std::result::Result<T, tokio::task::JoinError> {
+    pub(super) async fn wait(mut self) -> std::result::Result<T, tokio::task::JoinError> {
         (&mut self.0).await
     }
 }
@@ -95,6 +96,9 @@ pub(crate) struct AttachedLocal {
     renderer: Arc<Mutex<Option<DesktopClientToken>>>,
 }
 impl AttachedLocal {
+    pub(super) fn reactor(&self) -> &tokio::runtime::Handle {
+        &self.reactor
+    }
     pub(crate) async fn request<R>(&self, request: R) -> Result<R::Response>
     where
         R: LocalRequest + Send + Sync + 'static,
