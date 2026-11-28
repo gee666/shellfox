@@ -141,6 +141,11 @@ fn links_are_refused_with_their_path_and_deleted_only_as_links() {
     repair_root(&real, RepairAction::Delete).unwrap();
     assert!(!real.join("elsewhere").exists());
     assert_eq!(std::fs::read(target.join("file")).unwrap(), b"kept");
+    std::os::unix::fs::symlink(&target, real.join(TERMINAL_HOME_DIRECTORY)).unwrap();
+    assert!(matches!(
+        refusal(&real, true),
+        Some(StartupError::DataDirItemInvalid { item, .. }) if item == TERMINAL_HOME_DIRECTORY
+    ));
 }
 
 #[cfg(windows)]
@@ -172,4 +177,9 @@ fn junctions_are_refused_with_their_path_and_deleted_only_as_links() {
     repair_root(&real, RepairAction::Delete).unwrap();
     assert!(std::fs::symlink_metadata(real.join("elsewhere")).is_err());
     assert_eq!(std::fs::read(target.join("file")).unwrap(), b"kept");
+    junction(&real.join(TERMINAL_HOME_DIRECTORY), &target);
+    assert!(matches!(
+        refusal(&real, true),
+        Some(StartupError::DataDirItemInvalid { item, .. }) if item == TERMINAL_HOME_DIRECTORY
+    ));
 }

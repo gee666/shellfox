@@ -63,6 +63,16 @@ fn a_root_used_through_every_feature_starts_again() -> Result<()> {
         data.join("uploads"),
         Default::default(),
     )?);
+    // An earlier build's terminal homes, created without private permissions:
+    // an empty generation the start prunes, and one with history it keeps.
+    let legacy = data
+        .join("terminal-home")
+        .join(uuid::Uuid::new_v4().to_string());
+    let empty = legacy.join(uuid::Uuid::new_v4().to_string()).join("home");
+    let history = legacy.join(uuid::Uuid::new_v4().to_string()).join("home");
+    std::fs::create_dir_all(&empty)?;
+    std::fs::create_dir_all(&history)?;
+    std::fs::write(history.join(".bash_history"), b"ls\n")?;
     // What file managers leave behind.
     for litter in [".DS_Store", "Thumbs.db", "desktop.ini"] {
         std::fs::write(data.join(litter), b"os")?;
@@ -74,5 +84,7 @@ fn a_root_used_through_every_feature_starts_again() -> Result<()> {
         client.execute(LocalApiRequest::Snapshot {}).await?;
         Ok(())
     })?;
+    ensure!(!empty.exists(), "the empty legacy home was not pruned");
+    ensure!(history.join(".bash_history").is_file());
     Ok(())
 }

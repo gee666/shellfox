@@ -173,16 +173,23 @@ impl PrivateDirectory {
                     .into())
                 }
             };
+            let invalid = |error| {
+                StartupError::tag(error, |_| StartupError::DataDirItemInvalid {
+                    root: data.into(),
+                    item: name.to_string_lossy().into_owned(),
+                })
+            };
+            // An earlier build's terminal home is pruned by `Service::open_owned`
+            // and never used, so only a link is refused, whatever its permissions.
+            if name == TERMINAL_HOME_DIRECTORY {
+                reject_links(&entry.path(), true).map_err(invalid)?;
+                continue;
+            }
             // Directories were created private or verified by the shared
             // primitive. Existing directories and Go's lock are never repaired.
             self.check(&entry.path(), directory, !directory, verifier)
                 .await
-                .map_err(|error| {
-                    StartupError::tag(error, |_| StartupError::DataDirItemInvalid {
-                        root: data.into(),
-                        item: name.to_string_lossy().into_owned(),
-                    })
-                })?;
+                .map_err(invalid)?;
         }
         Ok(())
     }
