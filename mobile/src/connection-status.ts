@@ -24,3 +24,9 @@ export function connectionSummary(states: readonly Connection[], starting = fals
 export function isConnectionFailure(error: AppError): boolean {
   return ['NATIVE_UNAVAILABLE', 'AUTH_FAILED', 'APPROVAL_REQUIRED', 'ACCESS_DENIED'].includes(error.code);
 }
+/** A reachable machine whose Shellfox host does not answer: not running, or it failed to start and says why there. */
+export function hostSilentNote(hostname: string, online: boolean, state: { status: Connection; lastError: AppError | null } | undefined): string | null {
+  if (!online || !state || !['reconnecting', 'disconnected'].includes(state.status)) return null;
+  if (state.lastError && state.lastError.code !== 'NATIVE_UNAVAILABLE') return null;
+  return `Shellfox does not answer on ${hostname}. Start it there; if it cannot start, it shows why and what to do.`;
+}
