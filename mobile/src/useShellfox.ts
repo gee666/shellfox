@@ -78,6 +78,12 @@ export function useShellfox(controlURL?: string) {
         if (!isCurrent()) break;
         result = await client.request('getSnapshot', {}, { background: true });
       }
+      // A read that waited out a busy client never reached the host. Try once more
+      // after a pause, so a host change is not silently missed.
+      if (!result.ok && isHostBusy(result.error) && isCurrent()) {
+        await new Promise<void>(resolve => setTimeout(resolve, 2000));
+        if (isCurrent()) result = await client.request('getSnapshot', {}, { background: true });
+      }
       return result;
     };
     setSnapshotRequests(requests => new Map(requests).set(client, connectionId));
