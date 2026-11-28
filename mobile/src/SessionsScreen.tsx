@@ -61,8 +61,9 @@ export function SessionsScreen({
         // The client sends interest in order and only the latest waiting value.
         void machine.client.request('setVisibleSessions', { sessionIds }, { background: true }).then(result => {
           if (result.ok) return;
+          // Only interest that never left the phone is sent again with the next change.
+          if (!isHostBusy(result.error)) { model.report(new RemoteClientError(result.error)); return; }
           if (interests.current.get(machine.client) === interest) interests.current.delete(machine.client);
-          if (!isHostBusy(result.error)) model.report(new RemoteClientError(result.error));
         });
       }
     };

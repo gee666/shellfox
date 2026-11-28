@@ -70,16 +70,9 @@ export function useShellfox(controlURL?: string) {
       return alive.current && foreground.current && state.status === 'connected' && state.connectionId === connectionId;
     };
     const fetchSnapshot = async () => {
+      // Never sent twice: a read the host rejected waits for the next host change
+      // or a pull to refresh. Only one that never left this phone tries again.
       let result = await client.request('getSnapshot', {}, { background: true });
-      // The host can reject a read if terminal facts change during collection.
-      for (const delay of [150, 300]) {
-        if (result.ok || result.error.code !== 'TARGET_LOST' || !isCurrent()) break;
-        await new Promise<void>(resolve => setTimeout(resolve, delay));
-        if (!isCurrent()) break;
-        result = await client.request('getSnapshot', {}, { background: true });
-      }
-      // A read that waited out a busy client never reached the host. Try once more
-      // after a pause, so a host change is not silently missed.
       if (!result.ok && isHostBusy(result.error) && isCurrent()) {
         await new Promise<void>(resolve => setTimeout(resolve, 2000));
         if (isCurrent()) result = await client.request('getSnapshot', {}, { background: true });

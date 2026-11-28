@@ -146,8 +146,11 @@ export class RustHostClient extends RemoteOperations implements HostClient {
       return (await pump.invoke(() => start(pump.remote), options)).result;
     } catch (error) {
       if (error instanceof AdmissionAbortError) return failure('VALIDATION', error.message, true);
-      return error instanceof AdmissionTimeoutError || error instanceof NativeOperationError && error.status === 1
-        ? { ok: false, error: hostBusy } : { ok: false, error: connectionError(error) };
+      // Only a request that waited out the queue is known never to have been sent.
+      if (error instanceof AdmissionTimeoutError) return { ok: false, error: hostBusy };
+      return error instanceof NativeOperationError && error.status === 1
+        ? failure('VALIDATION', 'The phone could not send this request. Try again.', true)
+        : { ok: false, error: connectionError(error) };
     }
   }
 

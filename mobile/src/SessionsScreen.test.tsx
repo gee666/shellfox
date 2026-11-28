@@ -321,4 +321,20 @@ describe('compact Sessions screen', () => {
     expect(host.client.request).toHaveBeenCalledTimes(count + 2);
     view.unmount(); expect(host.client.request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] }, { background: true });
   });
+  it('never sends interest the host rejected again, but resends interest that never left the phone', async () => {
+    const host = machine([session(1)]); const model = fixture([host]); const view = render(ui(model));
+    const request = vi.mocked(host.client.request);
+    request.mockResolvedValueOnce(failure('VALIDATION', 'Rejected.'));
+    await act(async () => { visible([session(1)]); });
+    const count = request.mock.calls.length;
+    view.rerender(ui({ ...model, machines: [{ ...host, busyTabIds: { other: true } }] }));
+    expect(request).toHaveBeenCalledTimes(count);
+    expect(model.report).toHaveBeenCalledOnce();
+    request.mockResolvedValueOnce({ ok: false, error: { code: 'VALIDATION', message: 'The host is busy. Try again in a moment.', retryable: true } });
+    await act(async () => { visible([]); });
+    view.rerender(ui({ ...model, machines: [{ ...host, busyTabIds: {} }] }));
+    expect(request).toHaveBeenCalledTimes(count + 2);
+    expect(request).toHaveBeenLastCalledWith('setVisibleSessions', { sessionIds: [] }, { background: true });
+    expect(model.report).toHaveBeenCalledOnce();
+  });
 });
