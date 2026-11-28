@@ -80,18 +80,10 @@ impl V1Binding {
 
     pub async fn v1_snapshot(&self) -> Result<ManagerSnapshot> {
         let connection = self.state().connection_id;
-        let mut reply = self
-            .v1_reply_with_connection(connection, &GetSnapshot {})
-            .await?;
-        // A publication or exit can invalidate an in-flight catalog read.
-        // Refresh once, only on the same view. Mutations are never retried.
-        if matches!(&reply, Reply::Failure(error) if error.code == shellfox_protocol::ErrorCode::TargetLost)
-        {
-            reply = self
-                .v1_reply_with_connection(connection, &GetSnapshot {})
-                .await?;
-        }
-        value(reply)
+        snapshot(
+            self.v1_reply_with_connection(connection, &GetSnapshot {})
+                .await?,
+        )
     }
 
     /// Sends one typed command against this binding. Mutations are never retried.
@@ -131,6 +123,26 @@ impl V1Binding {
     }
 }
 
+/// The host refused a catalog read because its facts changed during it. The
+/// change it reports next prompts the next read: nothing is sent twice.
+#[derive(Debug)]
+pub(crate) struct StaleCatalog(String);
+impl std::fmt::Display for StaleCatalog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for StaleCatalog {}
+
+fn snapshot(reply: Reply<ManagerSnapshot>) -> Result<ManagerSnapshot> {
+    match reply {
+        Reply::Failure(error) if error.code == shellfox_protocol::ErrorCode::TargetLost => {
+            Err(StaleCatalog(error.message).into())
+        }
+        reply => value(reply),
+    }
+}
+
 fn value<T>(reply: Reply<T>) -> Result<T> {
     match reply {
         Reply::Success(value) => Ok(value),
@@ -154,5 +166,28 @@ impl super::HostClient {
             pairing: tokio::sync::Mutex::new(()),
             changes,
         }
+    }
+}
+
+#[cfg(test)]
+mod snapshot_tests {
+    use super::*;
+    use shellfox_protocol::{AppError, ErrorCode};
+
+    fn failure(code: ErrorCode) -> Reply<ManagerSnapshot> {
+        Reply::Failure(AppError {
+            code,
+            message: "Facts changed during collection.".into(),
+            retryable: true,
+        })
+    }
+
+    #[test]
+    fn a_stale_catalog_read_is_reported_as_stale_and_not_read_again() {
+        let stale = snapshot(failure(ErrorCode::TargetLost)).unwrap_err();
+        assert!(stale.downcast_ref::<StaleCatalog>().is_some());
+        assert_eq!(stale.to_string(), "Facts changed during collection.");
+        let other = snapshot(failure(ErrorCode::Internal)).unwrap_err();
+        assert!(other.downcast_ref::<StaleCatalog>().is_none());
     }
 }

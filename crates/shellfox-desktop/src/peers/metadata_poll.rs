@@ -1,5 +1,6 @@
 //! Peer catalog reads after connect: again only when the host reports a change.
 use super::*;
+use crate::host_client::peer_v1::StaleCatalog;
 use std::time::{Duration, Instant};
 
 impl Root {
@@ -109,6 +110,15 @@ impl Root {
                                 Ok(false) => {}
                                 Err(error) => root.notify_machine_error(&error.to_string(), cx),
                             }
+                        }
+                        // A stale read keeps the connection; the host's next
+                        // reported change reads again, never a timer.
+                        Err(error) if error.downcast_ref::<StaleCatalog>().is_some() => {
+                            root.peer_ui.catalog_reads.insert(
+                                cycle.peer.clone(),
+                                CatalogRead::new(cycle.generation, catalog),
+                            );
+                            root.notify_machine_error(&error.to_string(), cx);
                         }
                         Err(error) => {
                             root.notify_machine_error(&error.to_string(), cx);
