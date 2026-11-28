@@ -73,6 +73,7 @@ pub unsafe extern "C" fn sfm_client_disconnect(handle: u64, out: *mut u64) -> i3
             launch(
                 mobile.clone(),
                 CompletionOrigin::Explicit,
+                super::reservations::RECEIPT_RESERVE,
                 |mobile| async move {
                     let result = mobile.client.disconnect().await.map_err(client_error)?;
                     serde_json::to_value(result).map_err(|_| PROTOCOL)

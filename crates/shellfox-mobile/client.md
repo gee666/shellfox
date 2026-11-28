@@ -235,9 +235,16 @@ checks lengths before copying and enforces request deadlines/cancellation with
 Tokio, even if Go never completes. It admits at most 16 clients, 32 bindings per
 client, 128 live operation slots and 256 queued-plus-reserved result slots.
 Response-space reservations keep queued-plus-reserved event storage within 32 MiB
-per client. Generic operations reserve a full bounded response, so only three
-can be admitted concurrently at the current 8 MiB response limit. Typed write,
-resize and ACK completions reserve 16 KiB each instead, allowing the bounded FIFO
+per client. Each operation reserves the largest result its method can hand
+JavaScript, plus 64 KiB for the event envelope (`client_reservations.rs`): 128
+KiB for receipts that carry at most one path (directories, interest, upload
+retention, attach metadata, transfer steps), 1 MiB for one session or settings
+record, a directory page, profiles or a file chunk, 4 MiB for the snapshot and
+session stats, 2 MiB for a poll's coarse events, and the full 8 MiB only for
+`readFile` and `readFileAsset`, so three of those fit at once. Terminal uploads
+still reserve the full response. A completion larger than its reservation is
+delivered as a typed `INTERNAL` failure with its envelope intact. Typed write,
+resize and ACK completions reserve 16 KiB each, allowing the bounded FIFO
 without blocking ACK admission behind generic response reservations. The native
 queue and at most one deferred poll batch are separate bounded storage.
 

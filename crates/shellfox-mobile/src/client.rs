@@ -5,6 +5,8 @@ mod lifecycle;
 mod mutations;
 #[path = "client_operations.rs"]
 mod operations;
+#[path = "client_reservations.rs"]
+mod reservations;
 #[path = "client_runtime.rs"]
 mod runtime;
 #[path = "client_terminal.rs"]

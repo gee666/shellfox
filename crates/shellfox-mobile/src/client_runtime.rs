@@ -20,7 +20,8 @@ pub(super) const CANCELLED: i32 = 9;
 pub(super) const NETWORK: i32 = 10;
 pub(super) const PROTOCOL: i32 = 11;
 pub(super) type Result<T> = std::result::Result<T, i32>;
-pub(super) const RESULT_RESERVE: usize = shellfox_protocol::MAX_RESPONSE_BYTES + 65536;
+/// Terminal uploads keep a full reservation; other operations size theirs per method.
+pub(super) const RESULT_RESERVE: usize = super::reservations::FULL_RESERVE;
 pub(super) const SMALL_RESERVE: usize = 16 * 1024;
 const EVENT_BUDGET: usize = 32 * 1024 * 1024;
 
@@ -175,13 +176,6 @@ pub(super) fn reserve_locked(
     s.operations.insert(id, operation.clone());
     Ok(operation)
 }
-pub(super) fn launch<F, Fut>(mobile: Arc<Mobile>, origin: CompletionOrigin, work: F) -> Result<u64>
-where
-    F: FnOnce(Arc<Mobile>) -> Fut + Send + 'static,
-    Fut: std::future::Future<Output = Result<serde_json::Value>> + Send + 'static,
-{
-    launch_reserved(mobile, origin, RESULT_RESERVE, work)
-}
 pub(super) fn launch_small<F, Fut>(
     mobile: Arc<Mobile>,
     origin: CompletionOrigin,
@@ -191,9 +185,10 @@ where
     F: FnOnce(Arc<Mobile>) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Result<serde_json::Value>> + Send + 'static,
 {
-    launch_reserved(mobile, origin, SMALL_RESERVE, work)
+    launch(mobile, origin, SMALL_RESERVE, work)
 }
-fn launch_reserved<F, Fut>(
+/// `reservation` bounds the completion event; see client_reservations.rs.
+pub(super) fn launch<F, Fut>(
     mobile: Arc<Mobile>,
     origin: CompletionOrigin,
     reservation: usize,

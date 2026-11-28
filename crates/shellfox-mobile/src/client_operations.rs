@@ -1,4 +1,4 @@
-use super::{runtime::*, terminal};
+use super::{reservations, runtime::*, terminal};
 use shellfox_protocol::*;
 use std::sync::Arc;
 
@@ -51,9 +51,12 @@ pub(super) fn accept(mobile: Arc<Mobile>, value: RemoteCommand) -> Result<u64> {
         | RemoteCommand::WriteTerminalUpload(_)
         | RemoteCommand::FinishTerminalUpload(_)
         | RemoteCommand::CancelTerminalUpload(_)) => super::uploads::accept(mobile, value),
-        value => launch(mobile, CompletionOrigin::Explicit, |mobile| {
-            command(mobile, value)
-        }),
+        value => launch(
+            mobile,
+            CompletionOrigin::Explicit,
+            reservations::command(&value),
+            |mobile| command(mobile, value),
+        ),
     }
 }
 fn accept_attachment(mobile: Arc<Mobile>, request: AttachTerminal) -> Result<u64> {
@@ -64,7 +67,11 @@ fn accept_attachment(mobile: Arc<Mobile>, request: AttachTerminal) -> Result<u64
         if b.reset_required || b.attaching.is_some() {
             return Err(BUSY);
         }
-        let operation = reserve_locked(&mut s, CompletionOrigin::Explicit, RESULT_RESERVE)?;
+        let operation = reserve_locked(
+            &mut s,
+            CompletionOrigin::Explicit,
+            reservations::RECEIPT_RESERVE,
+        )?;
         let b = s.bindings.get_mut(&request.tab_id).ok_or(STALE)?;
         b.attaching = Some((operation.id, request.clone()));
         b.pending_settlement.clear();
@@ -131,15 +138,19 @@ pub(super) async fn command(
     }
 }
 pub(super) fn pair(mobile: Arc<Mobile>) -> Result<u64> {
-    launch(mobile, CompletionOrigin::Explicit, |mobile| async move {
-        json(mobile.client.pair().await.map_err(client_error)?)
-    })
+    launch(
+        mobile,
+        CompletionOrigin::Explicit,
+        reservations::RECEIPT_RESERVE,
+        |mobile| async move { json(mobile.client.pair().await.map_err(client_error)?) },
+    )
 }
 pub(super) fn poll(mobile: Arc<Mobile>) -> Result<u64> {
     terminal::poll_ready(&mobile)?;
     launch(
         mobile,
         CompletionOrigin::NativeInternal,
+        reservations::POLL_RESERVE,
         |mobile| async move {
             match mobile.client.poll().await.map_err(client_error)? {
                 Reply::Success(value) => terminal::events(&mobile, value),

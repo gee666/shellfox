@@ -2,13 +2,12 @@ use super::*;
 use shellfox_protocol::{CancellationToken, Endpoint, OutboundTransport, RequestLimits};
 use std::sync::{mpsc, Arc};
 
-#[test]
-fn operation_admission_is_bounded_before_native_go_runs() {
+fn admitted(value: Value, attempts: usize) -> usize {
     let mut h = Harness::new();
     h.connect();
     let mut accepted = 0;
-    for _ in 0..100 {
-        let (status, operation) = h.operation(json!({"method":"getHomeDirectory","payload":{}}));
+    for _ in 0..attempts {
+        let (status, operation) = h.operation(value.clone());
         if status == 0 {
             accepted += 1;
         } else {
@@ -16,11 +15,19 @@ fn operation_admission_is_bounded_before_native_go_runs() {
             assert_eq!(operation, 0);
         }
     }
-    assert!(
-        accepted > 0 && accepted <= 3,
-        "response-space reservations bound admission"
-    );
     h.close();
+    accepted
+}
+#[test]
+fn operation_admission_reserves_result_space_per_method_before_native_go_runs() {
+    // File contents reserve a full 8 MiB response: three fit the 32 MiB budget.
+    let read = json!({"method":"readFile","payload":{"path":"/work/notes.txt"}});
+    assert_eq!(admitted(read, 20), 3);
+    // Small results reserve their own bound, so only the live-operation cap applies.
+    let home = json!({"method":"getHomeDirectory","payload":{}});
+    assert_eq!(admitted(home, 200), 128);
+    let snapshot = json!({"method":"getSnapshot","payload":{}});
+    assert_eq!(admitted(snapshot, 20), 7);
 }
 #[test]
 fn native_deadline_cancels_dispatched_call_without_waiting_for_go() {
@@ -29,6 +36,7 @@ fn native_deadline_cancels_dispatched_call_without_waiting_for_go() {
     launch(
         mobile,
         CompletionOrigin::NativeInternal,
+        SMALL_RESERVE,
         |mobile| async move {
             let transport = super::super::transport::NativeTransport(Arc::downgrade(&mobile));
             let limits = RequestLimits {
