@@ -267,7 +267,7 @@ fn refuse_resize(h: &mut Harness, request: &NativeRequest, code: &str) {
     assert_eq!(h.complete(request, reply.to_string().as_bytes()), 0);
 }
 #[test]
-fn a_refused_resize_keeps_typing_and_is_asked_again_a_few_times() {
+fn a_refused_resize_keeps_typing_and_is_never_sent_again() {
     let mut h = Harness::new();
     h.connect();
     let view = NativeView::attach(&mut h);
@@ -279,43 +279,19 @@ fn a_refused_resize_keeps_typing_and_is_asked_again_a_few_times() {
     let typed = h.request();
     assert_eq!(typed.body["payload"]["data"], "typed");
     written(&h, &typed);
-    // Asked again after a second, then at most three times in all.
-    for _ in 0..3 {
-        let retry = h.request();
-        assert_eq!(retry.body["method"], "resizeTerminal");
-        assert_eq!(retry.body["payload"]["rows"], 30);
-        refuse_resize(&mut h, &retry, "NATIVE_UNAVAILABLE");
-    }
     thread::sleep(Duration::from_millis(1500));
     h.dispatch();
-    assert!(h.mock.requests.is_empty());
-}
-#[test]
-fn a_newer_size_cancels_the_retry_of_a_refused_one() {
-    let mut h = Harness::new();
-    h.connect();
-    let view = NativeView::attach(&mut h);
-    assert_eq!(resize(&h, &view).0, 0);
-    let first = h.request();
-    refuse_resize(&mut h, &first, "NATIVE_UNAVAILABLE");
+    assert!(
+        h.mock.requests.is_empty(),
+        "the refused size was sent again"
+    );
+    // The next layout change sends its size.
     let mut operation = 0;
     assert_eq!(
         unsafe { sfm_client_terminal_resize(h.handle, view.0, 100, 40, &mut operation) },
         0
     );
-    let newer = h.request();
-    assert_eq!(newer.body["payload"]["rows"], 40);
-    assert_eq!(
-        h.complete(&newer, br#"{"ok":true,"value":{"resized":true}}"#),
-        0
-    );
-    thread::sleep(Duration::from_millis(1500));
-    h.dispatch();
-    assert!(
-        h.mock.requests.is_empty(),
-        "the old size came back: {:?}",
-        h.mock.requests
-    );
+    assert_eq!(h.request().body["payload"]["rows"], 40);
 }
 #[test]
 fn a_host_that_always_loses_resizes_reattaches_only_once() {
