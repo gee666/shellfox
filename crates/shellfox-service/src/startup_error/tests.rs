@@ -103,6 +103,7 @@ fn only_build_faults_are_not_recoverable_in_place() {
             "INSTALL_BROKEN",
             "STORAGE_FAILED",
             "ENDPOINT_FAILED",
+            "REMOTE_FAILED",
             "INTERNAL"
         ]
     );

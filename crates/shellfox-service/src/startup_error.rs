@@ -170,13 +170,16 @@ impl StartupError {
         }
     }
     /// True when the cause is the machine or the data, not the installed
-    /// build: the user fixes it in place and a rollback would not help.
+    /// build: the user fixes it in place and a rollback would not help. The
+    /// remote helper's start is the build's own: the user cannot reach its
+    /// settings while the host is down.
     pub fn recoverable(&self) -> bool {
         !matches!(
             self,
             Self::InstallBroken { .. }
                 | Self::StorageFailed { .. }
                 | Self::EndpointFailed { .. }
+                | Self::RemoteFailed { .. }
                 | Self::Internal { .. }
         )
     }
