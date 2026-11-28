@@ -38,6 +38,7 @@ pub fn manager_snapshot_with_settings_visible(
         history_page_size: settings.history_page_size,
         session_settle_hours: settings.session_settle_hours,
         session_delete_hours: settings.session_delete_hours,
+        upload_delete_hours: settings.upload_delete_hours,
         auto_update: settings.auto_update,
         terminal_env: settings.terminal_env.clone(),
     });

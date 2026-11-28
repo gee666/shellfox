@@ -23,6 +23,7 @@ pub fn settings_dto(
             history_page_size: facts.history_page_size,
             session_settle_hours: facts.session_settle_hours,
             session_delete_hours: facts.session_delete_hours,
+            upload_delete_hours: facts.upload_delete_hours,
             auto_update: facts.auto_update,
             terminal_profile_id: Some(Some(preferences.default_profile_id.to_string())),
             terminal_env: facts.terminal_env.clone(),

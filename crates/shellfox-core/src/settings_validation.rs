@@ -28,7 +28,7 @@ pub(crate) fn version<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<u8, D::Error> {
     integer(de, u8::MAX.into()).map(|n| n as u8)
 }
-pub(crate) fn history<'de, D: serde::Deserializer<'de>>(
+pub(crate) fn count<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> std::result::Result<u32, D::Error> {
     integer(de, u32::MAX.into()).map(|n| n as u32)
@@ -38,10 +38,10 @@ pub(crate) fn version_patch<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<Option<u8>, D::Error> {
     version(de).map(Some)
 }
-pub(crate) fn history_patch<'de, D: serde::Deserializer<'de>>(
+pub(crate) fn count_patch<'de, D: serde::Deserializer<'de>>(
     de: D,
 ) -> std::result::Result<Option<u32>, D::Error> {
-    history(de).map(Some)
+    count(de).map(Some)
 }
 
 pub(crate) fn profile(value: &str) -> Result<()> {

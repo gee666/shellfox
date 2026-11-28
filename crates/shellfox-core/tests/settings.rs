@@ -21,6 +21,11 @@ fn defaults_match_current_electron_settings_and_all_bundled_rules() {
     assert_eq!(settings.history_page_size, 10);
     assert_eq!(settings.session_settle_hours, 24.0);
     assert_eq!(settings.session_delete_hours, 720.0);
+    assert_eq!(settings.upload_delete_hours, 24);
+    assert_eq!(
+        settings.upload_retention(),
+        Some(std::time::Duration::from_secs(24 * 3600))
+    );
     assert!(settings.terminal_env.is_empty());
     assert_eq!(
         settings.adapter_id,
@@ -74,6 +79,7 @@ fn patch_preserves_omissions_and_distinguishes_nullable_clears() {
         "historyPageSize",
         "sessionSettleHours",
         "sessionDeleteHours",
+        "uploadDeleteHours",
         "autoUpdate",
         "terminalEnv",
     ] {
@@ -106,6 +112,26 @@ fn complete_dto_read_defaults_are_not_patch_write_defaults() {
     assert!(serde_json::from_value::<Settings>(value).is_err());
 }
 #[test]
+fn upload_retention_is_written_only_when_changed_and_zero_keeps_uploads() {
+    let value = serde_json::to_value(Settings::default()).unwrap();
+    assert!(value.get("uploadDeleteHours").is_none());
+    let kept = Settings::default()
+        .patched(patch(json!({"uploadDeleteHours":0})))
+        .unwrap();
+    assert_eq!(kept.upload_retention(), None);
+    let week = Settings::default()
+        .patched(patch(json!({"uploadDeleteHours":168})))
+        .unwrap();
+    let value = serde_json::to_value(&week).unwrap();
+    assert_eq!(value["uploadDeleteHours"], 168);
+    assert_eq!(serde_json::from_value::<Settings>(value).unwrap(), week);
+    for hours in [json!(1.5), json!(-1)] {
+        assert!(
+            serde_json::from_value::<SettingsPatch>(json!({"uploadDeleteHours":hours})).is_err()
+        );
+    }
+}
+#[test]
 fn validation_rejects_invalid_settings_without_command_execution_fields() {
     let settings = Settings::default();
     for value in [
@@ -116,6 +142,7 @@ fn validation_rejects_invalid_settings_without_command_execution_fields() {
         json!({"historyPageSize":101}),
         json!({"sessionSettleHours":0.5}),
         json!({"sessionDeleteHours":87601}),
+        json!({"uploadDeleteHours":721}),
         json!({"terminalProfileId":""}),
         json!({"shellExecutable":"https://bad.test/program"}),
         json!({"terminalEnv":[{"name":"A","value":"a\nb"}]}),

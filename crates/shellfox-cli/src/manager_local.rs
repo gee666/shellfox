@@ -196,6 +196,10 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
         return settings;
     };
     fields.entry("pythonPath").or_insert(Value::Null);
+    // The wire omits the default; the CLI record always shows it.
+    fields
+        .entry("uploadDeleteHours")
+        .or_insert(json!(shellfox_core::UPLOAD_DELETE_HOURS));
     // 0.9 wrote whole hours as integers.
     for key in ["sessionSettleHours", "sessionDeleteHours"] {
         if let Some(hours) = fields
@@ -209,7 +213,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
     if fields.get("terminalProfileId").is_none_or(Value::is_null) {
         fields.insert("terminalProfileId".into(), json!(default_profile));
     }
-    const ORDER: [&str; 14] = [
+    const ORDER: [&str; 15] = [
         "version",
         "terminalEnv",
         "autoUpdate",
@@ -224,6 +228,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
         "historyPageSize",
         "sessionSettleHours",
         "sessionDeleteHours",
+        "uploadDeleteHours",
     ];
     let mut ordered = serde_json::Map::new();
     for key in ORDER {

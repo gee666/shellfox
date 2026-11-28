@@ -254,8 +254,10 @@ fn run(host: &Fixture) -> Result<()> {
                 "historyPageSize",
                 "sessionSettleHours",
                 "sessionDeleteHours",
+                "uploadDeleteHours",
             ]
             && updated["historyPageSize"] == 30
+            && updated["uploadDeleteHours"] == 24
             && updated["sessionSettleHours"].is_i64()
             && updated["terminalProfileId"].is_string(),
         "{updated}"

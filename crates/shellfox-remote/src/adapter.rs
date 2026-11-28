@@ -115,6 +115,7 @@ pub struct SettingsFacts {
     pub history_page_size: u32,
     pub session_settle_hours: f64,
     pub session_delete_hours: f64,
+    pub upload_delete_hours: u32,
     pub auto_update: bool,
     pub terminal_env: Vec<core::EnvVar>,
 }

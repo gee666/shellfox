@@ -43,6 +43,16 @@ fn settle() -> f64 {
 fn delete() -> f64 {
     720.0
 }
+/// Hours a finished terminal upload is kept; 0 keeps it until deleted by hand.
+pub const UPLOAD_DELETE_HOURS: u32 = 24;
+pub const UPLOAD_DELETE_HOURS_MAX: u32 = 30 * 24;
+fn upload_delete() -> u32 {
+    UPLOAD_DELETE_HOURS
+}
+// Omitted at the default, so clients that predate the field still read these settings.
+fn is_upload_delete_default(hours: &u32) -> bool {
+    *hours == UPLOAD_DELETE_HOURS
+}
 fn yes() -> bool {
     true
 }
@@ -62,13 +72,19 @@ pub struct Settings {
     pub process_rules: Vec<crate::SettingsProcessRule>,
     #[serde(
         default = "history",
-        deserialize_with = "crate::settings_validation::history"
+        deserialize_with = "crate::settings_validation::count"
     )]
     pub history_page_size: u32,
     #[serde(default = "settle")]
     pub session_settle_hours: f64,
     #[serde(default = "delete")]
     pub session_delete_hours: f64,
+    #[serde(
+        default = "upload_delete",
+        deserialize_with = "crate::settings_validation::count",
+        skip_serializing_if = "is_upload_delete_default"
+    )]
+    pub upload_delete_hours: u32,
     #[serde(default = "yes")]
     pub auto_update: bool,
     #[serde(
@@ -115,6 +131,7 @@ impl Default for Settings {
             history_page_size: history(),
             session_settle_hours: settle(),
             session_delete_hours: delete(),
+            upload_delete_hours: upload_delete(),
             auto_update: true,
         }
     }
@@ -140,6 +157,10 @@ impl Settings {
                 "Invalid session retention hours.",
             )?;
         }
+        validation::ensure(
+            self.upload_delete_hours <= UPLOAD_DELETE_HOURS_MAX,
+            "Invalid terminal upload retention hours.",
+        )?;
         validation::ensure(self.process_rules.len() <= 100, "Too many process rules.")?;
         let mut ids = std::collections::HashSet::new();
         for rule in &self.process_rules {
@@ -147,6 +168,11 @@ impl Settings {
             validation::ensure(ids.insert(&rule.id), "Duplicate process rule ID.")?;
         }
         crate::validate_env(&self.terminal_env, false)
+    }
+    /// How long finished terminal uploads are kept. `None` keeps them.
+    pub fn upload_retention(&self) -> Option<std::time::Duration> {
+        (self.upload_delete_hours > 0)
+            .then(|| std::time::Duration::from_secs(u64::from(self.upload_delete_hours) * 3600))
     }
     /// Explicit profiles are opaque metadata, including unavailable WSL entries.
     /// Only an absent/null profile falls back to the configured shell intent.
@@ -178,6 +204,7 @@ impl Settings {
             history_page_size,
             session_settle_hours,
             session_delete_hours,
+            upload_delete_hours,
             auto_update
         );
         if let Some(env) = patch.terminal_env {
@@ -246,7 +273,7 @@ pub struct SettingsPatch {
     pub process_rules: Option<Vec<crate::SettingsProcessRule>>,
     #[serde(
         default,
-        deserialize_with = "crate::settings_validation::history_patch",
+        deserialize_with = "crate::settings_validation::count_patch",
         skip_serializing_if = "Option::is_none"
     )]
     pub history_page_size: Option<u32>,
@@ -262,6 +289,12 @@ pub struct SettingsPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub session_delete_hours: Option<f64>,
+    #[serde(
+        default,
+        deserialize_with = "crate::settings_validation::count_patch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub upload_delete_hours: Option<u32>,
     #[serde(
         default,
         deserialize_with = "not_null",
