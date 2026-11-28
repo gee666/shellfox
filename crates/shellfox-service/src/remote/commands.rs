@@ -265,25 +265,8 @@ impl RemoteService<'_> {
                 terminal_env: Some(input.env),
                 ..Default::default()
             }),
-            GetUploadDeleteHours(_) => {
-                let settings = self.service.host().global_settings().map_err(host_error)?;
-                checked(wire::UploadDeleteHours {
-                    hours: settings.upload_delete_hours,
-                })
-            }
-            SetUploadDeleteHours(input) => {
-                let settings = self
-                    .service
-                    .host()
-                    .save_global_settings(shellfox_core::SettingsPatch {
-                        upload_delete_hours: Some(input.hours),
-                        ..Default::default()
-                    })
-                    .map_err(host_error)?;
-                checked(wire::UploadDeleteHours {
-                    hours: settings.upload_delete_hours,
-                })
-            }
+            GetUploadDeleteHours(_) => self.upload_delete_hours(None),
+            SetUploadDeleteHours(input) => self.upload_delete_hours(Some(input.hours)),
             CloseTab(input) => {
                 let snapshot = self.snapshot()?;
                 let session_id = snapshot

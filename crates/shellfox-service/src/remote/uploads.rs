@@ -51,6 +51,25 @@ impl RemoteService<'_> {
         self.service.put_uploads(inbox);
         result
     }
+    /// Reads, or with `hours` sets, `uploadDeleteHours`. It travels outside
+    /// the settings DTO, which peers that predate it parse strictly.
+    pub(super) fn upload_delete_hours(
+        &self,
+        hours: Option<u32>,
+    ) -> Result<serde_json::Value, AppError> {
+        let host = self.service.host();
+        let settings = match hours {
+            None => host.global_settings(),
+            Some(hours) => host.save_global_settings(shellfox_core::SettingsPatch {
+                upload_delete_hours: Some(hours),
+                ..Default::default()
+            }),
+        }
+        .map_err(host_error)?;
+        checked(wire::UploadDeleteHours {
+            hours: settings.upload_delete_hours,
+        })
+    }
 
     fn upload_step(
         &self,

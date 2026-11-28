@@ -173,7 +173,7 @@ pub struct UploadDeleteHours {
 }
 impl Validate for UploadDeleteHours {
     fn validate(&self) -> Result<(), ValidationError> {
-        ensure(self.hours <= 720)
+        ensure(self.hours <= shellfox_core::UPLOAD_DELETE_HOURS_MAX)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -183,7 +183,7 @@ pub struct SetUploadDeleteHours {
 }
 impl Validate for SetUploadDeleteHours {
     fn validate(&self) -> Result<(), ValidationError> {
-        ensure(self.hours <= 720)
+        ensure(self.hours <= shellfox_core::UPLOAD_DELETE_HOURS_MAX)
     }
 }
 method!(
