@@ -44,7 +44,7 @@ mod private_client;
 mod start;
 mod wake;
 pub(crate) use cleanup::report_warning;
-use cleanup::StartupFailure;
+pub(crate) use cleanup::StartupFailure;
 pub use native_reply::{LocalApiAccepted, NativeAccepted};
 pub(crate) use start::StartError;
 pub use wake::{OwnerWake, OwnerWakeSlot};

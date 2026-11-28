@@ -10,7 +10,7 @@ use std::{
 use uuid::Uuid;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(super) const JOURNAL: &str = "keep-awake-lid.txt";
+pub(super) const JOURNAL: &str = crate::security::KEEP_AWAKE_JOURNAL;
 const KEEP_AWAKE: Values = Values { ac: 0, dc: 0 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

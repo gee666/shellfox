@@ -116,7 +116,7 @@ impl Service {
         cancel: CancellationToken,
     ) -> Result<Box<dyn FnOnce() -> Result<NativeResponse> + Send>> {
         action.validate()?;
-        let window = || self.directory.join("desktop-window.json");
+        let window = || self.directory.join(crate::security::WINDOW_STATE_FILE);
         match action {
             NativeAction::Ssh(request) => {
                 self.assert_accepting()?;

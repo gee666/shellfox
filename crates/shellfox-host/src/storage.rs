@@ -5,6 +5,22 @@ use shellfox_core::*;
 use std::{collections::HashSet, path::Path, time::Duration};
 
 pub const STORE_FILENAME: &str = "shellfox-rust-v1.sqlite3";
+/// Sidecar files SQLite may keep beside the store.
+pub(crate) const STORE_SIDECARS: [&str; 3] = ["-wal", "-shm", "-journal"];
+pub(crate) const STORE_LOCK_FILENAME: &str = "shellfox-rust-v1.lock";
+const NEWER_STORE: &str = "Metadata was created by a newer Shellfox host.";
+/// The store's schema is newer than this build reads. Nothing was changed.
+pub fn is_newer_store(error: &Error) -> bool {
+    error.code == ErrorCode::Unsupported && error.message == NEWER_STORE
+}
+/// Every file the store keeps in its directory: the store, its sidecars, the lock.
+pub const STORE_ARTIFACTS: [&str; 5] = [
+    STORE_FILENAME,
+    "shellfox-rust-v1.sqlite3-wal",
+    "shellfox-rust-v1.sqlite3-shm",
+    "shellfox-rust-v1.sqlite3-journal",
+    STORE_LOCK_FILENAME,
+];
 const APPLICATION_ID: i32 = 0x53465852;
 const STORE_VERSION: i32 = 6;
 pub(crate) use crate::storage_read::{load, read};
@@ -40,10 +56,7 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
         .pragma_query_value(None, "application_id", |r| r.get(0))
         .map_err(storage_error)?;
     if version > STORE_VERSION {
-        return Err(Error::new(
-            ErrorCode::Unsupported,
-            "Metadata was created by a newer Shellfox host.",
-        ));
+        return Err(Error::new(ErrorCode::Unsupported, NEWER_STORE));
     }
     if version == 0 {
         let tables: i64 = tx.query_row("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", [], |r| r.get(0)).map_err(storage_error)?;
@@ -256,4 +269,16 @@ pub(crate) fn not_found() -> Error {
 }
 pub(crate) fn encode<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(storage_error)
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+    #[test]
+    fn store_artifacts_are_the_store_its_sidecars_and_the_lock() {
+        let mut expected = vec![STORE_FILENAME.to_owned()];
+        expected.extend(STORE_SIDECARS.map(|suffix| format!("{STORE_FILENAME}{suffix}")));
+        expected.push(STORE_LOCK_FILENAME.to_owned());
+        assert_eq!(STORE_ARTIFACTS.to_vec(), expected);
+    }
 }

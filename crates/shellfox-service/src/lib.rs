@@ -39,6 +39,7 @@ mod security;
 mod service_open;
 pub mod settings_runtime;
 pub mod ssh;
+pub mod startup_error;
 
 /// Private terminal supervisor dispatch comes before any CLI parsing or UI.
 pub fn dispatch_supervisor_entry() -> anyhow::Result<Option<u32>> {

@@ -1,6 +1,8 @@
 use super::*;
 #[derive(Debug)]
-pub(super) struct RemoteInitializationFailure(pub(super) shellfox_protocol::AppError);
+pub(in crate::local) struct RemoteInitializationFailure(
+    pub(in crate::local) shellfox_protocol::AppError,
+);
 impl std::fmt::Display for RemoteInitializationFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Remote setup failed: {}", self.0.message)

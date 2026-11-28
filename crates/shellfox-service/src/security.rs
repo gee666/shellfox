@@ -1,19 +1,26 @@
-use anyhow::{bail, Context, Result};
+use crate::startup_error::StartupError;
+use anyhow::{bail, Result};
 use shellfox_transport::{BoundOwnershipRoot, PermissionVerifier, PrivatePathKind, VerifiedHelper};
 use std::path::{Path, PathBuf};
 mod host_path;
 pub(crate) use host_path::HostRoot;
 mod creation_retention;
 pub(crate) use creation_retention::NativeCreationRetention;
+mod root_entries;
+pub(crate) use root_entries::{
+    ENDPOINT_DIRECTORY, KEEP_AWAKE_JOURNAL, TERMINAL_HOME_DIRECTORY, UPLOADS_DIRECTORY,
+    WINDOW_STATE_FILE,
+};
+mod root_repair;
+
+pub(crate) use root_repair::{repair_root, scan_root};
 #[cfg(test)]
 mod cold_tests;
 #[cfg(test)]
+mod root_tests;
+#[cfg(test)]
 mod test_support;
 
-pub(crate) const ENDPOINT_DIRECTORY: &str = "rust-service-v1";
-/// Terminal upload inbox. Every child the host creates in its root must be
-/// listed in `plan`, or the next start refuses the root.
-pub(crate) const UPLOADS_DIRECTORY: &str = "uploads";
 pub(crate) struct PrivateDirectory {
     pub path: PathBuf,
     pub helper: VerifiedHelper,
@@ -29,42 +36,19 @@ impl PrivateDirectory {
         }
         let data = root.path().to_owned();
         if root.exists() {
-            let entries = std::fs::read_dir(&data).with_context(|| {
-                format!(
-                    "Cannot inspect the Shellfox data directory: {}",
-                    data.display()
-                )
-            })?;
-            for entry in entries {
-                let entry = entry?;
-                let name = entry.file_name();
-                if !matches!(
-                    name.to_str(),
-                    // terminal-home: left by earlier builds until Service::open_owned removes it.
-                    Some(
-                        ENDPOINT_DIRECTORY
-                            | UPLOADS_DIRECTORY
-                            | "terminal-home"
-                            | ".host-lock"
-                            | "shellfox-rust-v1.lock"
-                            | "shellfox-rust-v1.sqlite3"
-                            | "shellfox-rust-v1.sqlite3-wal"
-                            | "shellfox-rust-v1.sqlite3-shm"
-                            | "desktop-window.json"
-                            | "keep-awake-lid.txt"
-                    )
-                ) {
-                    bail!("Data directory contains files Shellfox did not create; no permissions were changed.");
+            // The owner makes the root private next. It changes permissions
+            // only in a root that holds nothing but its own entries. Clients
+            // never change permissions, so other entries don't concern them.
+            let scan = scan_root(&data)?;
+            if let Some(item) = scan.invalid {
+                return Err(StartupError::DataDirItemInvalid { root: data, item }.into());
+            }
+            if owner && !scan.unexpected.is_empty() {
+                return Err(StartupError::DataDirUnexpectedItems {
+                    root: data,
+                    items: scan.unexpected,
                 }
-                reject_links(
-                    &entry.path(),
-                    matches!(
-                        name.to_str(),
-                        Some(
-                            ENDPOINT_DIRECTORY | UPLOADS_DIRECTORY | "terminal-home" | ".host-lock"
-                        )
-                    ),
-                )?;
+                .into());
             }
         }
         root.revalidate()?;
@@ -75,7 +59,11 @@ impl PrivateDirectory {
         // Fresh verification has no earlier resource guard to replace. Every
         // original preparation child also retains this same filesystem owner.
         let helper_path = helper.to_owned();
-        let helper = VerifiedHelper::new(helper_path.clone(), digest)?
+        let helper = VerifiedHelper::new(helper_path.clone(), digest)
+            .map_err(|error| StartupError::InstallBroken {
+                path: helper_path.clone(),
+                detail: error.to_string(),
+            })?
             .with_resource_guard(root.creation_owner());
         Ok(Self {
             path: data.join(ENDPOINT_DIRECTORY),
@@ -107,14 +95,16 @@ impl PrivateDirectory {
             if !partial.is_empty() {
                 preparation.retain_original_directories(partial)?;
             }
-            created?;
-        } else if create {
-            self.root.repair_existing().with_context(|| {
-                format!(
-                    "Cannot make the Shellfox data directory private: {}",
-                    self.root.path().display()
-                )
+            created.map_err(|error| {
+                StartupError::tag(error, |error| StartupError::DataDirInaccessible {
+                    path: self.root.path().into(),
+                    detail: crate::startup_error::detail(error),
+                })
             })?;
+        } else if create {
+            self.root
+                .repair_existing()
+                .map_err(|error| self.not_private(error))?;
         }
         // Clients never repair permissions. Verify the original directory before binding.
         self.check(
@@ -124,6 +114,13 @@ impl PrivateDirectory {
             preparation.permission_verifier(),
         )
         .await
+        .map_err(|error| self.not_private(error))
+    }
+    fn not_private(&self, error: anyhow::Error) -> anyhow::Error {
+        StartupError::tag(error, |error| StartupError::DataDirNotPrivate {
+            path: self.root.path().into(),
+            detail: crate::startup_error::detail(error),
+        })
     }
     pub fn creation_owner(&self) -> std::sync::Arc<NativeCreationRetention> {
         self.root.creation_owner()
@@ -143,31 +140,48 @@ impl PrivateDirectory {
         self.root.bind_native_control(fence, ENDPOINT_DIRECTORY)
     }
     pub async fn prepare_owned_layout(&self, verifier: &PermissionVerifier) -> Result<()> {
-        self.root.create_child(ENDPOINT_DIRECTORY)?;
-        self.check(
-            &self.root.path().join(ENDPOINT_DIRECTORY),
-            true,
-            false,
-            verifier,
-        )
-        .await?;
+        async {
+            self.root.create_child(ENDPOINT_DIRECTORY)?;
+            self.check(&self.path, true, false, verifier).await
+        }
+        .await
+        .map_err(|error| self.endpoint_failed(error))?;
         self.protect_artifacts(verifier).await
+    }
+    /// Tags a failure to set up or use the private endpoint directory.
+    pub fn endpoint_failed(&self, error: anyhow::Error) -> anyhow::Error {
+        StartupError::tag(error, |error| StartupError::EndpointFailed {
+            path: self.path.clone(),
+            detail: crate::startup_error::detail(error),
+        })
     }
     pub async fn protect_artifacts(&self, verifier: &PermissionVerifier) -> Result<()> {
         let data = self.root.path();
         for entry in std::fs::read_dir(data)? {
             let entry = entry?;
             let name = entry.file_name();
-            let directory = matches!(
-                name.to_str(),
-                Some("rust-service-v1" | "terminal-home" | ".host-lock")
-            );
+            let directory = match root_entries::classify(&name) {
+                root_entries::Entry::Known(kind) => kind == root_entries::Kind::Directory,
+                // OS litter and staging leftovers hold nothing of Shellfox's.
+                root_entries::Entry::Ignored => continue,
+                // Appeared after `plan`; refused like it.
+                root_entries::Entry::Unexpected => {
+                    return Err(StartupError::DataDirUnexpectedItems {
+                        root: data.into(),
+                        items: vec![name.to_string_lossy().into_owned()],
+                    }
+                    .into())
+                }
+            };
             // Directories were created private or verified by the shared
             // primitive. Existing directories and Go's lock are never repaired.
             self.check(&entry.path(), directory, !directory, verifier)
                 .await
-                .with_context(|| {
-                    format!("Unsafe private data artifact: {}", name.to_string_lossy())
+                .map_err(|error| {
+                    StartupError::tag(error, |_| StartupError::DataDirItemInvalid {
+                        root: data.into(),
+                        item: name.to_string_lossy().into_owned(),
+                    })
                 })?;
         }
         Ok(())

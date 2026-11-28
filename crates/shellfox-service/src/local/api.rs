@@ -126,8 +126,28 @@ impl LocalBootstrap {
     }
     /// A foreground host process: serve on this thread until Stop, then retry
     /// cleanup until it is confirmed, also after a panic. `ready` runs once, when
-    /// local clients are first admitted.
+    /// local clients are first admitted. Every error carries a
+    /// `StartupError` (`StartupError::find`).
     pub fn serve_foreground(
+        data: &Path,
+        helper: &Path,
+        digest: [u8; 32],
+        remote: RemoteBootOptions,
+        runtime: &tokio::runtime::Runtime,
+        ready: impl FnOnce(),
+    ) -> Result<()> {
+        Self::serve_foreground_untyped(data, helper, digest, remote, runtime, ready)
+            .map_err(|error| startup::classify(error, data))
+    }
+    /// Moves aside or deletes what `StartupError::DataDirUnexpectedItems`
+    /// reported, once the user chose to. Changes no permissions.
+    pub fn repair_data_dir(
+        data: &Path,
+        action: crate::startup_error::RepairAction,
+    ) -> Result<crate::startup_error::RepairReport> {
+        crate::security::repair_root(data, action)
+    }
+    fn serve_foreground_untyped(
         data: &Path,
         helper: &Path,
         digest: [u8; 32],
@@ -173,12 +193,14 @@ impl LocalBootstrap {
         if clean.get() {
             return result;
         }
-        let cleanup = anyhow::anyhow!(
+        eprintln!(
             "Host cleanup did not finish after {CLEANUP_ATTEMPTS} attempts; the next start retries it."
         );
         Err(match result {
-            Err(error) => error.context(cleanup),
-            Ok(()) => cleanup,
+            Err(error) => error,
+            Ok(()) => {
+                crate::startup_error::StartupError::CleanupPending { root: data.into() }.into()
+            }
         })
     }
 }

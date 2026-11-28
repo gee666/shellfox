@@ -41,6 +41,11 @@ pub fn logs_dir(data_dir: &Path) -> PathBuf {
     data_dir.with_file_name(name)
 }
 
+/// This process's log directory, once `install` ran.
+pub fn installed_logs_dir() -> Option<&'static Path> {
+    REPORTER.get().map(|reporter| reporter.dir.as_path())
+}
+
 /// Routes stderr into `<role>.log` and writes a crash report on any panic.
 /// Call once, first thing after the data directory is known.
 pub fn install(data_dir: &Path, role: &'static str, version: &'static str, build: &'static str) {

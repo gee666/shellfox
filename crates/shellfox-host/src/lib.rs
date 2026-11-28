@@ -49,7 +49,7 @@ use std::{
         Mutex, MutexGuard,
     },
 };
-pub use storage::STORE_FILENAME;
+pub use storage::{is_newer_store, STORE_ARTIFACTS, STORE_FILENAME};
 use storage::{storage_error, Data};
 
 pub struct Host {

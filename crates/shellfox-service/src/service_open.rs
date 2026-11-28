@@ -15,7 +15,7 @@ impl Service {
         let activity = activity::service::ServiceActivity::new()?;
         let retention = retention::Retention::new(activity.now_ms()?);
         let mut service = Self {
-            host: Host::open(directory)?,
+            host: Host::open(directory).map_err(|error| storage_failure(directory, error))?,
             terminals: HashMap::new(),
             directory: directory.to_owned(),
             supervisor: supervisor.to_owned(),
@@ -64,12 +64,28 @@ impl Service {
     }
 }
 
+fn storage_failure(directory: &Path, error: shellfox_core::Error) -> anyhow::Error {
+    use crate::startup_error::StartupError;
+    let path = directory.join(shellfox_host::STORE_FILENAME);
+    let typed = match error.code {
+        _ if shellfox_host::is_newer_store(&error) => StartupError::StorageNewer { path },
+        shellfox_core::ErrorCode::Conflict => StartupError::HostAlreadyRunning {
+            root: directory.into(),
+        },
+        _ => StartupError::StorageFailed {
+            path,
+            detail: error.message.clone(),
+        },
+    };
+    anyhow::Error::new(error).context(typed)
+}
+
 /// Earlier 0.10 builds gave each tab generation a private home under
 /// `terminal-home/<tab>/<generation>/`. Remove what is left of that layout,
 /// directory by directory and only where empty. Links are never followed;
 /// anything else, such as shell history, is kept and reported.
 fn remove_legacy_terminal_homes(directory: &Path) {
-    let root = directory.join("terminal-home");
+    let root = directory.join(security::TERMINAL_HOME_DIRECTORY);
     if std::fs::symlink_metadata(&root).is_err() {
         return;
     }

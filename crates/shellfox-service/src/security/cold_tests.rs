@@ -46,11 +46,11 @@ async fn foreign_or_production_root_is_rejected_before_permission_children_or_la
         },
     )
     .await;
-    assert!(result
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("no permissions were changed"));
+    let error = result.err().unwrap();
+    assert!(matches!(
+        StartupError::find(&error),
+        Some(StartupError::DataDirUnexpectedItems { items, .. }) if items == &["manager.sqlite3"]
+    ));
     assert!(!handled.load(std::sync::atomic::Ordering::SeqCst));
     assert_eq!(std::fs::read(marker).unwrap(), b"do-not-touch");
     assert!(

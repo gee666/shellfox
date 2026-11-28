@@ -85,28 +85,36 @@ impl HostRoot {
     pub fn validate_creation_ancestors(&self) -> Result<()> {
         let user = current_user();
         let ancestor_count = self.anchors.len() - usize::from(self.exists());
+        use crate::startup_error::StartupError;
         for anchor in &self.anchors[..ancestor_count] {
+            let unsafe_parent = || StartupError::DataDirUnsafeParent {
+                path: anchor.path.clone(),
+            };
             let info = anchor.handle.dir_metadata()?;
             // Linux needs no ACL check here: a POSIX ACL caps every named entry
             // with its mask, which st_mode shows as the group bits, so the mode
             // check below already refuses an ancestor anyone but its owner can
             // write. Read or traverse entries (common on shared homes) are fine.
             #[cfg(target_os = "macos")]
-            verify_ancestor(&anchor.handle)?;
+            verify_ancestor(&anchor.handle).map_err(|_| unsafe_parent())?;
             let system = info.uid() == 0 || (cfg!(target_os = "android") && info.uid() == 1000);
-            ensure!(system || info.uid() == user, "Foreign host ancestor owner");
             // Readable 0755 directories and sticky system /tmp are safe; a
             // non-sticky group/world-writable ancestor can replace our entry.
-            ensure!(
-                info.mode() & 0o022 == 0 || info.mode() & 0o1000 != 0,
-                "Foreign-writable host ancestor"
-            );
+            let writable = info.mode() & 0o022 != 0 && info.mode() & 0o1000 == 0;
+            if !(system || info.uid() == user) || writable {
+                return Err(unsafe_parent().into());
+            }
         }
         if self.exists() {
+            let not_private = |detail: &str| StartupError::DataDirNotPrivate {
+                path: self.path.clone(),
+                detail: detail.into(),
+            };
             let root = &self.anchors.last().context("Missing host root")?.handle;
-            owned(&root.dir_metadata()?, user)?;
+            owned(&root.dir_metadata()?, user).map_err(|_| not_private("another user owns it"))?;
             #[cfg(not(target_os = "macos"))]
-            verify_acl(&root.try_clone()?.into_std_file())?;
+            verify_acl(&root.try_clone()?.into_std_file())
+                .map_err(|_| not_private("it has extra access entries (ACLs)"))?;
         }
         self.revalidate()
     }

@@ -1,6 +1,7 @@
 //! Original-path, handle-relative host-root preparation. Never canonicalize away
 //! an alias before inspecting it, and never let endpoint clients create roots.
 use super::creation_retention::{CreationHandle, NativeCreationRetention};
+use crate::startup_error::{StartupError, UnsupportedReason};
 use anyhow::{ensure, Context, Result};
 use cap_fs_ext::{DirExt, MetadataExt};
 use cap_std::{
@@ -48,38 +49,69 @@ fn safe(info: &Metadata) -> Result<()> {
     }
     Ok(())
 }
+/// `safe`, as the startup error the user reads for the data root path.
+fn safe_at(info: &Metadata, path: &Path) -> Result<()> {
+    let linked = info.file_type().is_symlink();
+    #[cfg(windows)]
+    let linked = linked || {
+        use cap_std::fs::MetadataExt;
+        info.file_attributes() & 0x400 != 0
+    };
+    if linked {
+        return Err(StartupError::DataDirLinked { path: path.into() }.into());
+    }
+    if !info.is_dir() {
+        return Err(unsupported(path, UnsupportedReason::NotAFolder));
+    }
+    safe(info)
+}
+fn unsupported(path: &Path, reason: UnsupportedReason) -> anyhow::Error {
+    StartupError::DataDirUnsupported {
+        path: path.into(),
+        reason,
+    }
+    .into()
+}
+fn inaccessible(path: &Path) -> impl FnOnce(std::io::Error) -> anyhow::Error + '_ {
+    move |error| {
+        StartupError::DataDirInaccessible {
+            path: path.into(),
+            detail: error.to_string(),
+        }
+        .into()
+    }
+}
 fn same(a: &Metadata, b: &Metadata) -> bool {
     a.dev() == b.dev() && a.ino() == b.ino()
 }
 impl HostRoot {
     pub fn inspect(input: &Path) -> Result<Self> {
-        let path = shellfox_transport::normalize_private_path(input)?;
-        ensure!(
-            path.parent().is_some(),
-            "A drive/filesystem root is not host data"
-        );
+        let path = shellfox_transport::normalize_private_path(input)
+            .map_err(|_| unsupported(input, UnsupportedReason::NotAbsolute))?;
+        if path.parent().is_none() {
+            return Err(unsupported(&path, UnsupportedReason::DriveRoot));
+        }
         let mut parts = path.components();
         let mut base = PathBuf::new();
-        match parts.next().context("Missing host path root")? {
+        match parts.next() {
             #[cfg(windows)]
-            Component::Prefix(prefix) => {
-                ensure!(
-                    matches!(prefix.kind(), std::path::Prefix::Disk(_)),
-                    "Only local drive host roots are supported"
-                );
+            Some(Component::Prefix(prefix)) => {
+                if !matches!(prefix.kind(), std::path::Prefix::Disk(_)) {
+                    return Err(unsupported(&path, UnsupportedReason::NotLocal));
+                }
                 base.push(prefix.as_os_str());
-                ensure!(
-                    matches!(parts.next(), Some(Component::RootDir)),
-                    "Host root is not absolute"
-                );
+                if !matches!(parts.next(), Some(Component::RootDir)) {
+                    return Err(unsupported(&path, UnsupportedReason::NotAbsolute));
+                }
                 base.push(std::path::MAIN_SEPARATOR.to_string());
             }
-            Component::RootDir => base.push(std::path::MAIN_SEPARATOR.to_string()),
-            _ => anyhow::bail!("Host root is not absolute"),
+            Some(Component::RootDir) => base.push(std::path::MAIN_SEPARATOR.to_string()),
+            _ => return Err(unsupported(&path, UnsupportedReason::NotAbsolute)),
         }
-        let root = Dir::open_ambient_dir(&base, ambient_authority())?;
-        let info = root.dir_metadata()?;
-        safe(&info)?;
+        let root =
+            Dir::open_ambient_dir(&base, ambient_authority()).map_err(inaccessible(&base))?;
+        let info = root.dir_metadata().map_err(inaccessible(&base))?;
+        safe_at(&info, &base)?;
         let mut anchors = vec![Anchor {
             path: base.clone(),
             handle: root,
@@ -89,7 +121,7 @@ impl HostRoot {
         let mut missing = Vec::new();
         for part in parts {
             let Component::Normal(name) = part else {
-                anyhow::bail!("Host path contains a non-original component");
+                return Err(unsupported(&path, UnsupportedReason::NotAbsolute));
             };
             ensure!(
                 anchors.len() + missing.len() < 256,
@@ -100,13 +132,16 @@ impl HostRoot {
                 continue;
             }
             let parent = &anchors.last().context("Missing host anchor")?.handle;
+            let at = base.join(name);
             match parent.symlink_metadata(name) {
                 Ok(info) => {
-                    safe(&info)?;
-                    let handle = parent.open_dir_nofollow(name)?;
-                    let opened = handle.dir_metadata()?;
-                    safe(&opened)?;
-                    ensure!(same(&info, &opened), "Host ancestor changed while opening");
+                    safe_at(&info, &at)?;
+                    let handle = parent.open_dir_nofollow(name).map_err(inaccessible(&at))?;
+                    let opened = handle.dir_metadata().map_err(inaccessible(&at))?;
+                    safe_at(&opened, &at)?;
+                    if !same(&info, &opened) {
+                        return Err(StartupError::DataDirChanged { path: at }.into());
+                    }
                     base.push(name);
                     anchors.push(Anchor {
                         path: base.clone(),
@@ -118,21 +153,23 @@ impl HostRoot {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     missing.push(name.to_owned())
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(inaccessible(&at)(error)),
             }
         }
         // This comparison comes AFTER the original no-follow walk. In addition
         // to links it rejects short-name/drive aliases instead of adopting them.
-        let canonical = shellfox_transport::normalize_private_path(&std::fs::canonicalize(&base)?)?;
+        let canonical = std::fs::canonicalize(&base).map_err(inaccessible(&base))?;
+        let canonical = shellfox_transport::normalize_private_path(&canonical)
+            .map_err(|_| StartupError::DataDirLinked { path: base.clone() })?;
         #[cfg(windows)]
-        ensure!(
-            canonical
-                .to_string_lossy()
-                .eq_ignore_ascii_case(&base.to_string_lossy()),
-            "Host ancestor is an alias"
-        );
+        let alias = !canonical
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&base.to_string_lossy());
         #[cfg(not(windows))]
-        ensure!(canonical == base, "Host ancestor is an alias");
+        let alias = canonical != base;
+        if alias {
+            return Err(StartupError::DataDirLinked { path: base }.into());
+        }
         Ok(Self {
             path,
             anchors,
@@ -149,10 +186,12 @@ impl HostRoot {
     }
     pub fn revalidate(&self) -> Result<()> {
         let current = Self::inspect(&self.path)?;
-        ensure!(
-            current.missing == self.missing && current.anchors.len() == self.anchors.len(),
-            "Original host path changed"
-        );
+        if current.missing != self.missing || current.anchors.len() != self.anchors.len() {
+            return Err(StartupError::DataDirChanged {
+                path: self.path.clone(),
+            }
+            .into());
+        }
         for (a, b) in self.anchors.iter().zip(&current.anchors) {
             if let Some(created) = &a.created {
                 created.verify()?;

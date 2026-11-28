@@ -11,7 +11,7 @@ pub(crate) use control_files::NativeControlChild;
 mod provider_boot;
 mod remote_boot;
 use control_files::NativeControlFiles;
-use remote_boot::RemoteInitializationFailure;
+pub(super) use remote_boot::RemoteInitializationFailure;
 #[cfg(test)]
 mod dirty_tests;
 
@@ -87,13 +87,10 @@ impl BootGuard {
             .context("Native control owner missing")?
             .bind(&self.private)?;
         // Ownership is held, so sockets in the directory are from dead hosts.
-        #[cfg(unix)]
-        platform::remove_stale_sockets(&self.private.endpoint_directory()?)?;
-        self.listener = Some(platform::Listener::bind_verified(
-            &self.private.path,
-            #[cfg(unix)]
-            self.private.endpoint_directory()?,
-        )?);
+        let listener = self
+            .bind_listener()
+            .map_err(|error| self.private.endpoint_failed(error))?;
+        self.listener = Some(listener);
         self.pending_record = Some(Record {
             namespace: NAMESPACE.into(),
             transport_version: TRANSPORT_VERSION,
@@ -158,6 +155,15 @@ impl BootGuard {
         }
         Ok(())
     }
+    fn bind_listener(&self) -> Result<platform::Listener> {
+        #[cfg(unix)]
+        platform::remove_stale_sockets(&self.private.endpoint_directory()?)?;
+        platform::Listener::bind_verified(
+            &self.private.path,
+            #[cfg(unix)]
+            self.private.endpoint_directory()?,
+        )
+    }
     async fn publish_activate(&mut self) -> Result<()> {
         self.install_native_providers().await?;
         let ownership = self.preparation.acquired_view()?;
@@ -176,7 +182,8 @@ impl BootGuard {
             .as_ref()
             .context("Original endpoint record missing")?;
         self.endpoint
-            .publish(&control, &ownership, &serde_json::to_vec(record)?)?;
+            .publish(&control, &ownership, &serde_json::to_vec(record)?)
+            .map_err(|error| self.private.endpoint_failed(error))?;
         self.published = self.pending_record.take();
         let actor = self.actor.as_ref().context("Service owner missing.")?;
         actor.activate().await?;

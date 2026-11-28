@@ -1,6 +1,6 @@
 //! Preflight the experiment's filesystem paths before SQLite or the lock opens them.
 //! This rejects existing links, but is not a sandbox against concurrent same-user changes.
-use crate::storage::{storage_error, STORE_FILENAME};
+use crate::storage::{storage_error, STORE_FILENAME, STORE_LOCK_FILENAME, STORE_SIDECARS};
 use shellfox_core::{Error, ErrorCode, Result};
 use shellfox_files::handle::{is_link, is_single_link_file, nofollow_options};
 use std::{
@@ -9,7 +9,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const LOCK: &str = "shellfox-rust-v1.lock";
+const LOCK: &str = STORE_LOCK_FILENAME;
 
 fn absolute(path: &Path) -> Result<PathBuf> {
     let path = if path.is_absolute() {
@@ -101,7 +101,7 @@ fn check_file(path: &Path, required: bool) -> Result<Option<File>> {
 
 fn artifacts(root: &Path, name: &str, required: bool) -> Result<Vec<File>> {
     let mut handles = Vec::new();
-    for (i, suffix) in ["", "-wal", "-shm", "-journal"].iter().enumerate() {
+    for (i, suffix) in std::iter::once("").chain(STORE_SIDECARS).enumerate() {
         if let Some(file) = check_file(&root.join(format!("{name}{suffix}")), required && i == 0)? {
             handles.push(file);
         }

@@ -33,10 +33,18 @@ pub use ssh_read::{
 };
 
 pub async fn check_helper_protocol(helper: &std::path::Path, digest: [u8; 32]) -> Result<()> {
-    let helper = shellfox_transport::VerifiedHelper::new(helper.to_owned(), digest)?;
-    shellfox_transport::HelperTransport::probe(&helper).await?;
+    let broken = |detail: String| crate::startup_error::StartupError::InstallBroken {
+        path: helper.to_owned(),
+        detail,
+    };
+    let verified = shellfox_transport::VerifiedHelper::new(helper.to_owned(), digest)
+        .map_err(|error| broken(error.to_string()))?;
+    shellfox_transport::HelperTransport::probe(&verified)
+        .await
+        .map_err(|error| broken(error.to_string()))?;
     Ok(())
 }
+mod startup;
 pub(crate) use request::PrivateRequest;
 use serde::{Deserialize, Serialize};
 pub use shellfox_protocol::{automation, decode_chunk, encode_chunk};
@@ -289,7 +297,11 @@ fn owner_ended_error() -> Result<()> {
 
 fn preflight_boot_paths(data: &Path, helper: &Path) -> Result<()> {
     if !helper.is_absolute() || !helper.is_file() {
-        bail!("Explicit absolute host data path and existing helper executable required.");
+        return Err(crate::startup_error::StartupError::InstallBroken {
+            path: helper.to_owned(),
+            detail: "the helper executable is missing".into(),
+        }
+        .into());
     }
     crate::security::HostRoot::inspect(data)?;
     Ok(())
