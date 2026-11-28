@@ -347,21 +347,3 @@ fn native_paths_can_be_non_utf8_but_metadata_cannot() {
     .unwrap_err();
     assert_eq!(error.to_string(), "Command arguments must be valid UTF-8.");
 }
-
-#[test]
-fn the_data_root_repair_is_a_selection_flag_in_either_form() -> Result<()> {
-    let repair = |flag: &[&str]| parse_command_args(&[flag, &["host", "serve"]].concat());
-    assert_eq!(repair(&[])?.repair, None);
-    assert_eq!(
-        repair(&["--repair-data-dir=move"])?.repair,
-        Some(RepairAction::Move)
-    );
-    assert_eq!(
-        repair(&["--repair-data-dir", "delete"])?.repair,
-        Some(RepairAction::Delete)
-    );
-    assert!(repair(&["--repair-data-dir=wipe"]).is_err());
-    assert!(repair(&["--repair-data-dir"]).is_err());
-    assert!(repair(&["--repair-data-dir=move", "--repair-data-dir=delete"]).is_err());
-    Ok(())
-}

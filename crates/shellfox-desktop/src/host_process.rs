@@ -46,29 +46,6 @@ pub(crate) struct HostRoute {
 /// Becomes known once the host answers. Windows wait on it before attaching.
 #[derive(Clone)]
 pub(crate) struct Route(watch::Receiver<Option<Result<HostRoute, StartFailure>>>);
-/// A failed host start as every waiting window sees it, typed cause kept.
-#[derive(Clone)]
-struct StartFailure {
-    text: String,
-    startup: Option<StartupError>,
-    declined: bool,
-}
-impl StartFailure {
-    fn new(error: &anyhow::Error) -> Self {
-        Self {
-            text: format!("{error:#}"),
-            startup: StartupError::find(error).cloned(),
-            declined: error.is::<crate::data_repair::Declined>(),
-        }
-    }
-    fn error(self) -> anyhow::Error {
-        match (self.declined, self.startup) {
-            (true, _) => crate::data_repair::Declined.into(),
-            (false, Some(startup)) => anyhow::Error::new(startup).context(self.text),
-            (false, None) => anyhow::Error::msg(self.text),
-        }
-    }
-}
 impl Route {
     pub fn known(route: HostRoute) -> Self {
         Self(watch::channel(Some(Ok(route))).1)
@@ -293,16 +270,6 @@ fn start(
     Err(StartError::Failed(failed(&output, &config.data_dir)))
 }
 
-/// The host's typed startup line, or an older host's plain text as `Internal`.
-fn failed(output: &str, data_dir: &Path) -> anyhow::Error {
-    StartupError::from_line(output)
-        .unwrap_or_else(|| StartupError::Internal {
-            detail: output.chars().take(1000).collect(),
-            logs: shellfox_service::crash_report::logs_dir(data_dir),
-        })
-        .into()
-}
-
 /// Returns the host's first stdout line, or None if it printed nothing.
 fn spawn(command: &mut Command) -> Result<Option<String>> {
     command
@@ -463,6 +430,8 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 mod platform;
+mod start_failure;
+use start_failure::{StartFailure, failed};
 
 #[cfg(test)]
 mod tests;
