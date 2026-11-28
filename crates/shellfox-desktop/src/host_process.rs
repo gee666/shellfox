@@ -12,55 +12,17 @@ use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{ChildStdin, Command, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
+    process::{Command, Stdio},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
 
-/// The host this UI started. Its stdin stays open for this process's life.
-static STARTED: Mutex<Option<Started>> = Mutex::new(None);
-struct Started {
-    stdin: ChildStdin,
-    child: std::process::Child,
-}
 const READY_TIMEOUT: Duration = Duration::from_secs(60);
-static QUITTING: AtomicBool = AtomicBool::new(false);
 const OWNER_MARKER: &str = "desktop-host-owner";
 
 pub(crate) struct Running {
     pub client: LocalClient,
     pub route: LaunchRouteInfo,
-}
-
-/// The host as the startup thread found it once it answered.
-#[derive(Clone, Copy)]
-pub(crate) struct HostRoute {
-    pub info: LaunchRouteInfo,
-    /// This UI started the host, so its Quit stops it.
-    pub started: bool,
-}
-/// Becomes known once the host answers. Windows wait on it before attaching.
-#[derive(Clone)]
-pub(crate) struct Route(watch::Receiver<Option<Result<HostRoute, StartFailure>>>);
-impl Route {
-    pub fn known(route: HostRoute) -> Self {
-        Self(watch::channel(Some(Ok(route))).1)
-    }
-    pub async fn get(&self) -> Result<HostRoute> {
-        let mut route = self.0.clone();
-        let known = route
-            .wait_for(Option::is_some)
-            .await
-            .map_err(|_| anyhow::anyhow!("Host startup ended."))?;
-        known
-            .clone()
-            .context("Host route missing")?
-            .map_err(StartFailure::error)
-    }
 }
 
 /// The data directory's host, if one answers. None when no host answers.
@@ -299,84 +261,11 @@ fn spawn(command: &mut Command) -> Result<Option<String>> {
     if line == LocalBootstrap::DESKTOP_HOST_READY {
         let stdin = child.stdin.take().context("Host input missing")?;
         // Not waited here: the host outlives this UI by design.
-        *STARTED.lock().unwrap_or_else(|error| error.into_inner()) = Some(Started { stdin, child });
+        started::keep(stdin, child);
         return Ok(Some(line));
     }
     let _ = child.wait();
     Ok((!line.is_empty()).then_some(line))
-}
-
-/// Call once this UI's Stop was admitted, and on any other deliberate exit,
-/// so the host does not take the UI's exit for a crash and relaunch it.
-pub(crate) fn announce_quit() {
-    QUITTING.store(true, Ordering::SeqCst);
-    if let Some(started) = STARTED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .as_mut()
-    {
-        let _ = started
-            .stdin
-            .write_all(&[LocalBootstrap::DESKTOP_HOST_QUIT]);
-        let _ = started.stdin.flush();
-    }
-}
-
-/// This UI is stopping its host, so the host's end is expected.
-pub(crate) fn quit_announced() -> bool {
-    QUITTING.load(Ordering::SeqCst)
-}
-
-/// Whether this UI started the host process it is attached to.
-pub(crate) fn started_host() -> bool {
-    STARTED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .is_some()
-}
-
-/// Waits for the host this UI started to exit. False if it is still running,
-/// or if this UI did not start it.
-pub(crate) fn wait_started_exit(timeout: Duration) -> bool {
-    let deadline = Instant::now() + timeout;
-    loop {
-        let exited = match STARTED
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .as_mut()
-        {
-            Some(started) => !matches!(started.child.try_wait(), Ok(None)),
-            None => return false,
-        };
-        if exited {
-            return true;
-        }
-        if Instant::now() >= deadline {
-            return false;
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-}
-
-/// Ends a host this UI started but could not reach: no shell can be in it.
-fn stop_started(grace: Duration) {
-    announce_quit();
-    if !wait_started_exit(grace) {
-        kill_started();
-    }
-}
-
-/// Kills a host this UI started: one it could not reach, or a hung one the
-/// user chose to restart. No-op for a host this UI didn't start.
-pub(crate) fn kill_started() {
-    if let Some(started) = STARTED
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .as_mut()
-    {
-        let _ = started.child.kill();
-        let _ = started.child.wait();
-    }
 }
 
 /// Remembers which host a desktop UI started, so a UI that reattaches after a
@@ -430,8 +319,14 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 mod platform;
-mod start_failure;
-use start_failure::{StartFailure, failed};
+mod route;
+pub(crate) use route::{HostRoute, Route};
+use route::{StartFailure, failed};
+mod started;
+use started::stop_started;
+pub(crate) use started::{
+    announce_quit, kill_started, quit_announced, started_host, wait_started_exit,
+};
 
 #[cfg(test)]
 mod tests;
