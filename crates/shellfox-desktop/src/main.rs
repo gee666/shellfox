@@ -131,11 +131,12 @@ fn main() -> Result<()> {
     }
     let show_startup_error = options.mode == Mode::Shell && !options.ui_acceptance;
     let desktop_dir = options.desktop_dir.clone();
-    let startup = app_startup::prepare(&options).inspect_err(|error| {
+    let report = |error: &anyhow::Error| {
         if show_startup_error {
             update::after_update::report(&desktop_dir, error);
         }
-    })?;
+    };
+    let startup = app_startup::prepare(&options).inspect_err(report)?;
     let app_startup::Startup::Graphical(owner) = startup else {
         return Ok(());
     };
@@ -154,9 +155,7 @@ fn main() -> Result<()> {
             if let Some(owner) = &owner {
                 owner.cleanup_until_confirmed();
             }
-            if show_startup_error {
-                update::after_update::report(&desktop_dir, &error);
-            }
+            report(&error);
             return Err(error);
         }
     };
@@ -225,12 +224,10 @@ fn main() -> Result<()> {
     }
     // The startup dialog does not fit a crash mid-work, and it would hold the
     // process, and so the host's relaunch, until dismissed.
-    let panicked = graphics.is_err();
-    finish_frontend(graphics).inspect_err(|error| {
-        if show_startup_error && !panicked {
-            update::after_update::report(&desktop_dir, error);
-        }
-    })
+    if graphics.is_err() {
+        return finish_frontend(graphics);
+    }
+    finish_frontend(graphics).inspect_err(report)
 }
 
 /// Lets `--version`, `--smoke` and `ssh` print to the terminal that started

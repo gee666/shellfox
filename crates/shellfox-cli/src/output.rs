@@ -212,10 +212,7 @@ fn print_startup(error: &StartupError) {
                 .lines()
                 .map(crate::human_text::escape)
                 .collect::<Vec<_>>()
-                .join(
-                    "
-"
-                )
+                .join("\n")
         ),
         Mode::Raw => {
             eprintln!("shellfox-cli: {}", crate::startup_repair::human(error));
