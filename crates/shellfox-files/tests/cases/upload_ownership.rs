@@ -63,6 +63,9 @@ fn a_reopened_inbox_counts_earlier_uploads_but_never_replays_their_replies() {
             &allow,
         )
         .unwrap_err();
-    assert_eq!(error.message, "Host upload inbox quota reached.");
+    assert_eq!(
+        error.message,
+        "Upload space full: delete old uploads or shorten 'Delete terminal uploads after'."
+    );
     assert!(std::path::Path::new(&completed.path).is_file());
 }

@@ -43,7 +43,7 @@ impl UploadInbox {
         {
             return Err(FileError::new(
                 ErrorCode::Validation,
-                "Host upload inbox quota reached.",
+                "Upload space full: delete old uploads or shorten 'Delete terminal uploads after'.",
             ));
         }
         let id = Uuid::new_v4();
