@@ -85,6 +85,7 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
             "This is not a Shellfox Rust experiment store.",
         ));
     }
+    crate::settings_extra::create(&tx)?;
     if version < 3 {
         crate::session_facts::migrate(&tx)?;
     }

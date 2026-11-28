@@ -34,7 +34,8 @@ pub(crate) fn read(db: &Connection) -> Result<Settings> {
             |r| r.get(0),
         )
         .map_err(storage::storage_error)?;
-    let settings: Settings = serde_json::from_str(&value).map_err(storage::storage_error)?;
+    let mut settings: Settings = serde_json::from_str(&value).map_err(storage::storage_error)?;
+    crate::settings_extra::read(db, &mut settings)?;
     settings.validate().map_err(storage::storage_error)?;
     validate_env(&settings.terminal_env, cfg!(windows)).map_err(storage::storage_error)?;
     Ok(settings)
@@ -42,14 +43,14 @@ pub(crate) fn read(db: &Connection) -> Result<Settings> {
 pub(crate) fn write(db: &Connection, settings: &Settings) -> Result<()> {
     settings.validate()?;
     validate_env(&settings.terminal_env, cfg!(windows))?;
-    let encoded = storage::encode(settings)?;
+    let encoded = storage::encode(&settings.beta_compatible_json()?)?;
     validation::ensure(
         encoded.len() <= 4 * 1024 * 1024,
         "Global settings exceed the storage byte limit.",
     )?;
     db.execute("INSERT INTO global_settings VALUES(1,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value", [encoded])
         .map_err(storage::storage_error)?;
-    Ok(())
+    crate::settings_extra::write(db, settings)
 }
 pub(crate) fn project(settings: &Settings, data: &mut storage::Data) -> Result<()> {
     data.state.preferences = settings.project_preferences(&data.state.preferences)?;

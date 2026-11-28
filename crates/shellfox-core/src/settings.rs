@@ -49,7 +49,8 @@ pub const UPLOAD_DELETE_HOURS_MAX: u32 = 30 * 24;
 fn upload_delete() -> u32 {
     UPLOAD_DELETE_HOURS
 }
-// Omitted at the default, so clients that predate the field still read these settings.
+// Omitted at the default in local API replies. The store and the remote wire never carry
+// it in settings; see `beta_compatible_json`.
 fn is_upload_delete_default(hours: &u32) -> bool {
     *hours == UPLOAD_DELETE_HOURS
 }
@@ -168,6 +169,18 @@ impl Settings {
             validation::ensure(ids.insert(&rule.id), "Duplicate process rule ID.")?;
         }
         crate::validate_env(&self.terminal_env, false)
+    }
+    /// These settings as every 0.10 build reads them. The beta builds parse settings
+    /// strictly, so the store and the remote wire carry only these fields, and
+    /// `uploadDeleteHours` travels on its own.
+    pub fn beta_compatible_json(&self) -> Result<serde_json::Value> {
+        let mut value = serde_json::to_value(self).map_err(|_| {
+            crate::Error::new(crate::ErrorCode::Internal, "Settings encoding failed.")
+        })?;
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("uploadDeleteHours");
+        }
+        Ok(value)
     }
     /// How long finished terminal uploads are kept. `None` keeps them.
     pub fn upload_retention(&self) -> Option<std::time::Duration> {

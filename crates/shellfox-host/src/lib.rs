@@ -13,6 +13,7 @@ mod session_creation;
 mod session_facts;
 mod sessions;
 mod settings;
+mod settings_extra;
 mod settings_legacy;
 mod settings_local;
 mod settings_profiles;
