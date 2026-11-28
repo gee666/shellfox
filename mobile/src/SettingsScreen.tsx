@@ -11,8 +11,9 @@ import { updateConstraint, type MobileUpdateStatus } from './updates/useUpdates'
 import { useBrowserLogin } from './browser-login';
 import { StatusIndicator } from './StatusIndicator';
 import { ConnectionStatus } from './ConnectionStatus';
-import { isConnectionFailure } from './connection-status';
+import { hostSilentNote, isConnectionFailure } from './connection-status';
 import { HostEnvironmentSettings } from './HostEnvironmentSettings';
+import { HostUploadSettings } from './HostUploadSettings';
 
 export function SettingsScreen({
   model,
@@ -142,6 +143,7 @@ export function SettingsScreen({
         {peers.map((peer) => {
           const machine = model.machines.find((item) => item.peer.id === peer.id);
           const remembered = model.preferences.remembered.includes(peer.id);
+          const silent = remembered ? hostSilentNote(peer.hostname, peer.online, machine?.state) : null;
           return (
             <Card key={peer.id}>
               <View style={styles.row}>
@@ -159,11 +161,15 @@ export function SettingsScreen({
                 />
               </View>
               {machine?.state.status === 'connected' && machine.snapshot && machine.snapshotConnectionId === machine.state.connectionId && (
-                <HostEnvironmentSettings key={machine.state.connectionId} machine={machine} refresh={model.refresh} disabled={busy} />
+                <React.Fragment key={machine.state.connectionId}>
+                  <HostEnvironmentSettings machine={machine} refresh={model.refresh} disabled={busy} />
+                  <HostUploadSettings machine={machine} refresh={model.refresh} run={run} disabled={busy} />
+                </React.Fragment>
               )}
               {machine?.state.status === 'awaiting-approval' && (
                 <Note>Approve {model.preferences.hostname} in the host's Shellfox remote settings.</Note>
               )}
+              {silent && <Note>{silent}</Note>}
               {machine?.state.lastError && !isConnectionFailure(machine.state.lastError) && (
                 <Note error>{machine.state.lastError.message}</Note>
               )}

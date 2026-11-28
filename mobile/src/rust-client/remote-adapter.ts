@@ -24,7 +24,7 @@ export const rustRemoteMethods = [
   'getSnapshot', 'getTerminalProfiles', 'getHomeDirectory', 'createSession', 'addTab',
   'activateSession', 'renameSession', 'renameTab', 'reorderTabs', 'setSessionPinned',
   'settleSession', 'unsettleSession', 'deleteSession', 'clearSessionError',
-  'setSessionEnv', 'setTerminalEnv', 'setVisibleSessions', 'attachTerminal',
+  'setSessionEnv', 'setTerminalEnv', 'setUploadDeleteHours', 'setVisibleSessions', 'attachTerminal',
   'takeTerminalControl', 'resizeTerminal', 'detachTerminal', 'closeTab',
   'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset',
   'beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk',

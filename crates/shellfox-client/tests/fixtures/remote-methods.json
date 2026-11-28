@@ -15,6 +15,7 @@
   "clearSessionError",
   "setSessionEnv",
   "setTerminalEnv",
+  "setUploadDeleteHours",
   "setVisibleSessions",
   "attachTerminal",
   "takeTerminalControl",

@@ -164,6 +164,18 @@ impl Validate for SetTerminalEnv {
     }
 }
 method!(SetTerminalEnv, SettingsDto, "setTerminalEnv");
+/// Hours finished terminal uploads are kept on the host; 0 keeps them.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetUploadDeleteHours {
+    pub hours: u32,
+}
+impl Validate for SetUploadDeleteHours {
+    fn validate(&self) -> Result<(), ValidationError> {
+        ensure(self.hours <= 720)
+    }
+}
+method!(SetUploadDeleteHours, SettingsDto, "setUploadDeleteHours");
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetVisibleSessions {

@@ -35,6 +35,7 @@ commands! {
     ClearSessionError(ClearSessionError) = "clearSessionError",
     SetSessionEnv(SetSessionEnv) = "setSessionEnv",
     SetTerminalEnv(SetTerminalEnv) = "setTerminalEnv",
+    SetUploadDeleteHours(SetUploadDeleteHours) = "setUploadDeleteHours",
     SetVisibleSessions(SetVisibleSessions) = "setVisibleSessions",
     AttachTerminal(AttachTerminal) = "attachTerminal",
     TakeTerminalControl(TakeTerminalControl) = "takeTerminalControl",

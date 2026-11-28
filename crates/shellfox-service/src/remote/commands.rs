@@ -48,6 +48,22 @@ impl RemoteService<'_> {
             .map_err(host_error)?;
         checked(self.session(&snapshot, input.session_id)?)
     }
+    /// The host settings a peer may change: terminal environment and upload retention.
+    /// The result must still project to the v1 settings DTO before it is saved.
+    fn save_remote_settings(
+        &self,
+        patch: shellfox_core::SettingsPatch,
+    ) -> Result<serde_json::Value, AppError> {
+        let previous = self.service.host().global_settings().map_err(host_error)?;
+        let candidate = previous.patched(patch.clone()).map_err(host_error)?;
+        adapter::persisted_settings(&candidate).map_err(AppError::from)?;
+        let settings = self
+            .service
+            .host()
+            .save_global_settings(patch)
+            .map_err(host_error)?;
+        checked(adapter::persisted_settings(&settings).map_err(AppError::from)?)
+    }
     pub(super) fn reorder_session_metadata(
         &self,
         input: wire::ReorderTabs,
@@ -246,20 +262,15 @@ impl RemoteService<'_> {
                 checked(self.session(&snapshot, input.session_id)?)
             }
             SetSessionEnv(input) => self.set_session_env_metadata(input),
-            SetTerminalEnv(input) => {
-                let previous = self.service.host().global_settings().map_err(host_error)?;
-                let patch = shellfox_core::SettingsPatch {
-                    terminal_env: Some(input.env),
+            SetTerminalEnv(input) => self.save_remote_settings(shellfox_core::SettingsPatch {
+                terminal_env: Some(input.env),
+                ..Default::default()
+            }),
+            SetUploadDeleteHours(input) => {
+                self.save_remote_settings(shellfox_core::SettingsPatch {
+                    upload_delete_hours: Some(input.hours),
                     ..Default::default()
-                };
-                let candidate = previous.patched(patch.clone()).map_err(host_error)?;
-                adapter::persisted_settings(&candidate).map_err(AppError::from)?;
-                let settings = self
-                    .service
-                    .host()
-                    .save_global_settings(patch)
-                    .map_err(host_error)?;
-                checked(adapter::persisted_settings(&settings).map_err(AppError::from)?)
+                })
             }
             CloseTab(input) => {
                 let snapshot = self.snapshot()?;
