@@ -105,7 +105,15 @@ fn namespaces_and_aliases_translate_to_host_commands() {
     );
     assert_eq!(
         action(&["update", "--check", "--json"]),
-        Action::Update { check: true }
+        Action::Update(UpdateMode::Check)
+    );
+    assert_eq!(
+        action(&["update", "--resume"]),
+        Action::Update(UpdateMode::Resume)
+    );
+    assert_eq!(
+        action(&["update", "--rollback", "--json"]),
+        Action::Update(UpdateMode::Rollback)
     );
     assert_eq!(action(&["--version"]), Action::Version);
     assert_eq!(action(&[]), Action::Help(None));

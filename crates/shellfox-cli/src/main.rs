@@ -9,8 +9,10 @@ mod completion;
 mod custom_commands;
 mod desktop_handoff;
 mod desktop_host;
+mod headless_health;
 mod headless_layout;
 mod headless_package;
+mod headless_release;
 mod headless_update;
 mod help;
 mod host_service;
@@ -72,7 +74,12 @@ fn main() {
     }
     let watch = parent_watch::claim();
     headless_layout::strip_node_entry(&mut arguments);
-    match headless_layout::forward(&arguments) {
+    let forwarded = if headless_update::runs_in_place(&arguments) {
+        Ok(None)
+    } else {
+        headless_layout::forward(&arguments)
+    };
+    match forwarded {
         Ok(Some(code)) => std::process::exit(code),
         Ok(None) => {}
         Err(error) => {

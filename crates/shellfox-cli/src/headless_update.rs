@@ -1,27 +1,23 @@
 //! `shellfox update` for headless packages. Same flow and JSON as 0.9.x:
 //! verify the latest stable release asset, install it beside the anchor, then
-//! select it for future launches. Running hosts are never touched.
+//! select it for future launches. Running hosts are never touched; the first
+//! `host run` of the new version proves it (see `headless_health`).
 use crate::{
-    headless_layout::{self as layout, arch, platform, root_name},
+    headless_health::{self as health, Phase, State},
+    headless_layout::{self as layout, arch, platform, root_name, same},
     headless_package as package,
+    headless_release::{self as release, RELEASES},
+    node_args::UpdateMode,
     output::CliError,
 };
 use anyhow::{ensure, Context, Result};
-use reqwest::{redirect::Policy, Client, Url};
 use semver::Version;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
+use shellfox_service::update_download::Failure;
 use std::{
-    io::Write,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
-
-const RELEASES: &str = "https://github.com/gee666/shellfox/releases";
-const LATEST: &str = "https://api.github.com/repos/gee666/shellfox/releases/latest";
-const AGENT: &str = "shellfox-updater";
-const METADATA_LIMIT: usize = 2 * 1024 * 1024;
-const ASSET_LIMIT: u64 = 768 * 1024 * 1024;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,16 +31,49 @@ pub struct UpdateResult {
     pub message: String,
 }
 
-pub async fn run(check: bool) -> Result<UpdateResult> {
+/// `update --rollback` must work even when the selected version cannot
+/// start, so the original installation runs it instead of forwarding it.
+pub fn runs_in_place(arguments: &[std::ffi::OsString]) -> bool {
+    let words: Vec<_> = arguments.iter().filter(|a| *a != "--json").collect();
+    matches!(words.as_slice(), [update, flag] if *update == "update" && *flag == "--rollback")
+}
+
+pub async fn run(mode: UpdateMode) -> Result<UpdateResult> {
     let current = env!("SHELLFOX_VERSION");
     let root = layout::current_root().ok_or_else(|| {
         CliError::coded("UNSUPPORTED", "Headless updates require an extracted headless release package. Desktop installs use their own updater.", false)
     })?;
+    let anchor = layout::anchor(&root)?;
+    if mode == UpdateMode::Rollback {
+        let version = health::rollback(&anchor, "rolled back with shellfox update --rollback")
+            .map_err(|cause| {
+                CliError::coded(
+                    "UPDATE_FAILED",
+                    format!("Could not go back to the previous version. {cause:#}"),
+                    true,
+                )
+            })?;
+        let mut done = result(current, None, "rolledBack", &format!("Shellfox {version} is selected again. Restart the host through its startup manager, or run host stop --yes and host run. To try the update again, run: shellfox update --resume"));
+        done.restart_required = true;
+        return Ok(done);
+    }
     package::validate(&root, current, platform(), arch())?;
-    let release = latest().await.map_err(|cause| {
+    let rolled_back = health::load(&anchor).filter(|s| s.phase == Phase::RolledBack);
+    if mode == UpdateMode::Resume {
+        if let Some(state) = &rolled_back {
+            if let Ok(installation) = reselect(&anchor, state) {
+                let mut found = result(current, Some(state.to.clone()), "installed", &format!("Shellfox {} is selected again. Restart the host to try it; a failed start goes back on its own.", state.to));
+                found.installation = Some(installation);
+                found.restart_required = true;
+                return Ok(found);
+            }
+            health::clear(&anchor);
+        }
+    }
+    let latest = release::latest().await.map_err(|cause| {
         CliError::coded("UPDATE_FAILED", format!("Could not check the latest Shellfox release. {cause:#} Check your connection or see {RELEASES}"), true)
     })?;
-    let Some((version, asset)) = release else {
+    let Some((version, asset)) = latest else {
         return Ok(result(
             current,
             None,
@@ -65,18 +94,31 @@ pub async fn run(check: bool) -> Result<UpdateResult> {
     let asset = asset.ok_or_else(|| {
         CliError::coded("UNSUPPORTED", format!("Release {latest} has no unique, SHA-256-verified headless archive for {}/{}. See {RELEASES}", platform(), arch()), false)
     })?;
-    let mut found = result(current, Some(latest.clone()), "available", &format!("Shellfox {latest} is available. Run shellfox update to install it for future launches."));
-    if check {
+    let skipped = rolled_back.filter(|state| state.to == latest).map(|state| {
+        format!(
+            "Shellfox {latest} was rolled back: {}. Run shellfox update --resume to try it again.",
+            state.reason.as_deref().unwrap_or("its host did not start")
+        )
+    });
+    let mut found = result(current, Some(latest.clone()), "available", skipped.as_deref().unwrap_or(&format!("Shellfox {latest} is available. Run shellfox update to install it for future launches.")));
+    if mode == UpdateMode::Check {
         return Ok(found);
     }
-    let anchor = layout::anchor(&root)?;
-    let installation = install(&root, &anchor, &latest, |archive| download(&asset, archive))
+    if let Some(skipped) = skipped {
+        return Err(CliError::coded("UPDATE_ROLLED_BACK", skipped, false));
+    }
+    let fetch = || release::download(&asset, &anchor, &latest);
+    let installation = install(&root, &anchor, &latest, fetch, probe)
         .await
-        .map_err(|cause| CliError::coded("UPDATE_FAILED", format!("Could not install the headless update. {cause:#} The active version and running hosts were not changed. See {RELEASES}"), true))?;
+        .map_err(|cause| {
+            let hint = Failure::of(&cause).message();
+            CliError::coded("UPDATE_FAILED", format!("Could not install the headless update. {cause:#} {hint} The active version and running hosts were not changed. Run: shellfox update --resume"), true)
+        })?;
+    let _ = std::fs::remove_dir_all(anchor.join(release::DOWNLOADS));
     found.phase = "installed";
     found.restart_required = true;
     found.message = format!(
-        "Shellfox {latest} installed for future launches. Keep using the original launcher and service paths at {}. The running host and its terminals are unchanged. Restart the host through its startup manager, or run host stop --yes and host run with the same --user-data. Keep both {} and {}.",
+        "Shellfox {latest} installed for future launches. Keep using the original launcher and service paths at {}. The running host and its terminals are unchanged. Restart the host through its startup manager, or run host stop --yes and host run with the same --user-data. If the new host does not start, Shellfox {current} is selected again. Keep both {} and {}.",
         anchor.display(), anchor.display(), installation.display()
     );
     found.installation = Some(installation);
@@ -100,11 +142,61 @@ fn result(
     }
 }
 
-/// Stage, verify and select one version. Failures leave the pointer unchanged.
-pub async fn install<F, Fut>(root: &Path, anchor: &Path, version: &str, fetch: F) -> Result<PathBuf>
+/// Selects a rolled-back version again, if it is still intact.
+fn reselect(anchor: &Path, state: &State) -> Result<PathBuf> {
+    let installation = layout::normalize(&state.installation);
+    package::validate(&installation, &state.to, platform(), arch())?;
+    health::save(
+        anchor,
+        &State {
+            phase: Phase::Installing,
+            reason: None,
+            ..state.clone()
+        },
+    )?;
+    layout::select(anchor, Some(&installation))?;
+    Ok(installation)
+}
+
+/// The new CLI runs and reports the version it should be.
+fn probe(installation: &Path, version: &str) -> Result<()> {
+    let cli = installation.join("bin").join(layout::exe("shellfox-cli"));
+    let mut child = std::process::Command::new(&cli)
+        .args(["--version", "--json"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .with_context(|| format!("The new version does not run: {}", cli.display()))?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while child.try_wait()?.is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            anyhow::bail!("The new version did not answer within 30 seconds.");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = child.wait_with_output()?;
+    let reported: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap_or_default();
+    ensure!(
+        output.status.success() && reported["value"] == version,
+        "The new version does not run on this machine."
+    );
+    Ok(())
+}
+
+/// Stage, verify, probe and select one version. Failures leave the pointer
+/// unchanged and keep a verified download for the next attempt.
+pub async fn install<F, Fut>(
+    root: &Path,
+    anchor: &Path,
+    version: &str,
+    fetch: F,
+    probe: impl FnOnce(&Path, &str) -> Result<()>,
+) -> Result<PathBuf>
 where
-    F: FnOnce(PathBuf) -> Fut,
-    Fut: std::future::Future<Output = Result<()>>,
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<PathBuf>>,
 {
     let lock = anchor.join("headless-update.lock");
     layout::write_private(&lock, b"", false).map_err(|_| {
@@ -115,6 +207,7 @@ where
             layout::active(root)?.is_none(),
             "Another update was activated during this check. Run shellfox update again."
         );
+        let archive = fetch().await?;
         let parent = anchor
             .parent()
             .context("Installation has no parent directory")?;
@@ -126,19 +219,27 @@ where
             ))
             .rand_bytes(6)
             .tempdir_in(parent)?;
-        let archive = work.path().join(package::asset_name(version));
-        let installed = async {
-            fetch(archive.clone()).await?;
+        let installed = (|| {
             let destination = work.path().join("installation");
             std::fs::create_dir(&destination)?;
             let installation = package::extract(&archive, &destination, &root_name())?;
             package::validate(&installation, version, platform(), arch())?;
-            std::fs::remove_file(&archive)?;
+            probe(&installation, version)?;
             let installation = layout::normalize(&installation);
-            layout::activate(anchor, &installation)?;
+            health::save(
+                anchor,
+                &State {
+                    from: env!("SHELLFOX_VERSION").into(),
+                    to: version.into(),
+                    previous: (!same(root, anchor)).then(|| root.to_owned()),
+                    installation: installation.clone(),
+                    phase: Phase::Installing,
+                    reason: None,
+                },
+            )?;
+            layout::activate(anchor, &installation).inspect_err(|_| health::clear(anchor))?;
             anyhow::Ok(installation)
-        }
-        .await;
+        })();
         match installed {
             Ok(installation) => {
                 let _ = work.keep();
@@ -159,137 +260,6 @@ where
     .await;
     let _ = std::fs::remove_file(&lock);
     staged
-}
-
-struct Asset {
-    url: Url,
-    size: u64,
-    sha256: String,
-}
-
-async fn latest() -> Result<Option<(Version, Option<Asset>)>> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(15))
-        .redirect_policy(Policy::none())
-        .build()?;
-    let mut response = client
-        .get(LATEST)
-        .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", AGENT)
-        .send()
-        .await?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(None);
-    }
-    ensure!(
-        response.status().is_success(),
-        "Release lookup failed with HTTP {}.",
-        response.status()
-    );
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await? {
-        ensure!(
-            bytes.len() + chunk.len() <= METADATA_LIMIT,
-            "Release metadata is too large."
-        );
-        bytes.extend(chunk);
-    }
-    let release: serde_json::Value = serde_json::from_slice(&bytes)?;
-    let tag = release["tag_name"]
-        .as_str()
-        .context("Invalid stable release metadata.")?;
-    let version = Version::parse(tag.strip_prefix('v').unwrap_or(tag))?;
-    ensure!(
-        tag.len() <= 65
-            && release["draft"] != true
-            && release["prerelease"] != true
-            && version.pre.is_empty()
-            && version.build.is_empty(),
-        "Invalid stable release metadata."
-    );
-    let name = package::asset_name(&version.to_string());
-    let matches: Vec<_> = release["assets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|asset| asset["name"].as_str() == Some(&name))
-        .collect();
-    let asset = match matches.as_slice() {
-        [asset] => parse_asset(asset, tag, &name),
-        _ => None,
-    };
-    Ok(Some((version, asset)))
-}
-
-fn parse_asset(asset: &serde_json::Value, tag: &str, name: &str) -> Option<Asset> {
-    let mut expected = Url::parse(RELEASES).ok()?;
-    expected
-        .path_segments_mut()
-        .ok()?
-        .extend(["download", tag, name]);
-    let url: Url = asset["browser_download_url"].as_str()?.parse().ok()?;
-    let size = asset["size"].as_u64()?;
-    let digest = asset["digest"].as_str()?.strip_prefix("sha256:")?;
-    (url == expected
-        && (1..=ASSET_LIMIT).contains(&size)
-        && digest.len() == 64
-        && digest.bytes().all(|b| b.is_ascii_hexdigit()))
-    .then(|| Asset {
-        url,
-        size,
-        sha256: digest.to_ascii_lowercase(),
-    })
-}
-
-fn trusted(url: &Url) -> bool {
-    url.username().is_empty()
-        && url.password().is_none()
-        && url.scheme() == "https"
-        && url.port().is_none()
-        && matches!(
-            url.host_str(),
-            Some(
-                "github.com"
-                    | "release-assets.githubusercontent.com"
-                    | "objects.githubusercontent.com"
-            )
-        )
-}
-
-async fn download(asset: &Asset, destination: PathBuf) -> Result<()> {
-    let client = Client::builder()
-        .timeout(Duration::from_secs(1800))
-        .connect_timeout(Duration::from_secs(10))
-        .redirect_policy(Policy::custom(|attempt| {
-            if attempt.previous().len() >= 10 || !trusted(attempt.url()) {
-                attempt.error("Untrusted update redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .build()?;
-    let mut response = client
-        .get(asset.url.clone())
-        .header("User-Agent", AGENT)
-        .send()
-        .await?;
-    ensure!(
-        trusted(response.url()) && response.status().is_success(),
-        "Release download failed."
-    );
-    let mut file = std::fs::File::create_new(&destination)?;
-    let (mut hash, mut received) = (Sha256::new(), 0u64);
-    while let Some(chunk) = response.chunk().await? {
-        received += chunk.len() as u64;
-        ensure!(received <= asset.size, "Download exceeds the release size.");
-        hash.update(&chunk);
-        file.write_all(&chunk)?;
-    }
-    ensure!(
-        received == asset.size && format!("{:x}", hash.finalize()) == asset.sha256,
-        "Release checksum verification failed."
-    );
-    Ok(file.sync_all()?)
 }
 
 #[cfg(test)]

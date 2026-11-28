@@ -71,14 +71,12 @@ pub fn open_session(desktop: &Path, cwd: &str) -> Result<()> {
 /// Desktop installs update through the desktop updater. Exit codes are its own:
 /// 0 done or current, 1 failed or Shellfox running, 2 usage, 3 unsupported install.
 /// Explicit inherited handles let the windows-subsystem desktop write to this console.
-pub fn update(desktop: &Path, check: bool) -> Result<i32> {
+pub fn update(desktop: &Path, mode: crate::node_args::UpdateMode) -> Result<i32> {
     let mut command = std::process::Command::new(desktop);
     // The desktop outlives this tab; it must not carry the tab's session context.
     command.env_remove("SHELLFOX_TERMINAL_MARKER");
     command.arg("--cli-update");
-    if check {
-        command.arg("--check");
-    }
+    command.args(mode.flag());
     let status = command
         .stdin(std::process::Stdio::inherit())
         .stdout(std::process::Stdio::inherit())

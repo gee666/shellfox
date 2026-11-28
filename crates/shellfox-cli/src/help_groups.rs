@@ -168,8 +168,11 @@ pub(super) const GROUPS: &[Group] = &[
         heading: "Update",
         rows: &[
             ("update [--check]", "Update this local installation"),
+            ("update --resume", "Retry an interrupted or rolled-back update"),
+            ("update --rollback", "Go back to the version the last update replaced"),
         ],
         notes: &[
+            "Downloads continue where they stopped. If the first start of a new version fails, Shellfox selects the previous version again.",
             "Headless: --check reports the latest matching stable release; update installs a verified version for future launches.",
             "Headless updates accept --json and never stop hosts or change PATH/service paths. Keep the original launcher and restart the host explicitly; stopping a host ends its running commands.",
             "Desktop: use the installed platform launcher or the in-app updater. CLI installers support Windows x64 Squirrel, Linux x64/ARM64 .deb and macOS x64/ARM64 .app. Portable Windows/Linux copies and source checkouts need manual updates.",

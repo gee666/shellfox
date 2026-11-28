@@ -72,16 +72,16 @@ pub fn run(
             ))
         }
         Action::Version => print_value(&env!("SHELLFOX_VERSION"))?,
-        Action::Update { check } if crate::desktop_handoff::desktop_binary().is_some() => {
+        Action::Update(mode) if crate::desktop_handoff::desktop_binary().is_some() => {
             if json {
-                return Err(CliError::usage("Desktop updates do not support --json. Run update or update --check without --json, or use Update in the app."));
+                return Err(CliError::usage("Desktop updates do not support --json. Run update without --json, or use Update in the app."));
             }
             let desktop =
                 crate::desktop_handoff::desktop_binary().context("Desktop binary missing")?;
-            return crate::desktop_handoff::update(&desktop, check);
+            return crate::desktop_handoff::update(&desktop, mode);
         }
-        Action::Update { check } => {
-            let result = runtime()?.block_on(crate::headless_update::run(check))?;
+        Action::Update(mode) => {
+            let result = runtime()?.block_on(crate::headless_update::run(mode))?;
             if json {
                 print_value(&result)?
             } else {
@@ -96,7 +96,7 @@ pub fn run(
             }
             drop(runtime);
             let target = target()?;
-            return host_run(&target, selection, json, watch);
+            return crate::headless_health::host_run_result(host_run(&target, selection, json, watch));
         }
         Action::HostStatus => {
             let (runtime, target) = (runtime()?, target()?);
@@ -326,6 +326,7 @@ fn host_run(
         .enable_all()
         .build()?;
     crate::commands::serve(args, &runtime, || {
+        crate::headless_health::host_ready();
         let status = serde_json::json!({
             "mode": "headless", "pid": std::process::id(), "startedAt": started,
             "capabilities": { "keepAwake": true, "desktopActions": false, "administrator": false },

@@ -15,14 +15,32 @@ pub struct Invocation {
     pub action: Action,
 }
 
+/// `update`, `--check`, `--resume` (retry an interrupted or rolled-back
+/// update) or `--rollback` (restore the version an update replaced).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UpdateMode {
+    Install,
+    Check,
+    Resume,
+    Rollback,
+}
+impl UpdateMode {
+    pub fn flag(self) -> Option<&'static str> {
+        match self {
+            Self::Install => None,
+            Self::Check => Some("--check"),
+            Self::Resume => Some("--resume"),
+            Self::Rollback => Some("--rollback"),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub enum Action {
     /// `help [group]`; None is every group.
     Help(Option<String>),
     Version,
-    Update {
-        check: bool,
-    },
+    Update(UpdateMode),
     HostRun,
     HostStatus,
     HostStop,
@@ -333,9 +351,15 @@ fn action(args: &[String], json: bool, remote: bool) -> Result<Action> {
             Action::Help(Some((*first).to_owned()))
         }
         ["version" | "--version" | "-v"] => Action::Version,
-        ["update"] => Action::Update { check: false },
-        ["update", "--check"] => Action::Update { check: true },
-        ["update", ..] => return Err(CliError::usage("Usage: shellfox update [--check] [--json]")),
+        ["update"] => Action::Update(UpdateMode::Install),
+        ["update", "--check"] => Action::Update(UpdateMode::Check),
+        ["update", "--resume"] => Action::Update(UpdateMode::Resume),
+        ["update", "--rollback"] => Action::Update(UpdateMode::Rollback),
+        ["update", ..] => {
+            return Err(CliError::usage(
+                "Usage: shellfox update [--check|--resume|--rollback] [--json]",
+            ))
+        }
         // `host serve` is the name development scripts and tests use.
         ["host", "run" | "serve"] => Action::HostRun,
         ["host", "status"] => Action::HostStatus,

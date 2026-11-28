@@ -242,6 +242,19 @@ pub fn activate(anchor: &Path, installation: &Path) -> Result<()> {
         anchor: anchor.to_owned(),
     })?;
     write_private(&installation.join(ORIGIN), &origin, true)?;
+    select(anchor, Some(installation))
+}
+
+/// Atomically points `anchor` at an installation `activate` marked already,
+/// or with `None` back at the anchor's own version.
+pub fn select(anchor: &Path, installation: Option<&Path>) -> Result<()> {
+    let Some(installation) = installation else {
+        return match fs::remove_file(anchor.join(POINTER)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        };
+    };
+    validate_version_path(anchor, installation)?;
     let mut pointer = serde_json::to_vec(&Pointer {
         version: 1,
         installation: installation.to_owned(),

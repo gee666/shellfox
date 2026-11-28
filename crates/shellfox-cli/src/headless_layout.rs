@@ -28,6 +28,11 @@ pub fn strip_node_entry(args: &mut Vec<OsString>) {
 /// Forward to the selected version, like the 0.9.x launcher did. Unix replaces
 /// this process; Windows waits and the child watches this process.
 pub fn forward(args: &[OsString]) -> Result<Option<i32>> {
+    forward_selected(args).context(
+        "The selected Shellfox version could not start. To go back to the previous one, run: shellfox update --rollback",
+    )
+}
+fn forward_selected(args: &[OsString]) -> Result<Option<i32>> {
     let Some(root) = current_root() else {
         return Ok(None);
     };

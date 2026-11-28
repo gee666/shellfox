@@ -114,7 +114,17 @@ shellfox update --json
 
 Keep using the original launcher and service paths. The original installation forwards each start to the selected version. The running host and its terminals are left alone until you restart it through its startup manager, or with `host stop --yes` and `host run` using the same `--user-data`. Restarting ends its terminals and jobs. JSON returns `phase` (`current`, `available` or `installed`), `installation` and `restartRequired`. Updates serialize through `headless-update.lock` in the original installation.
 
-Update as the same user that runs the host, with write access to the installation and its parent. Version directories are created next to the original. Keep them together and don't delete a version a host may still be using. To go back to the original version, stop the host and delete `headless-update.json`.
+Update as the same user that runs the host, with write access to the installation and its parent. Version directories are created next to the original. Keep them together and don't delete a version a host may still be using.
+
+The archive downloads to `headless-update-downloads` in the original installation. An interrupted download continues from where it stopped on the next `shellfox update` or `shellfox update --resume`. Before selecting the new version, the updater runs its `shellfox-cli --version`. A package that doesn't run on this machine is never selected.
+
+`headless-update-state.json` in the original installation records the update until the new version's first `host run` reports ready. If that host fails to start, it selects the previous version again, prints why on stderr and exits. A startup manager's next restart then runs the previous version. Startup errors with a fix in place, such as unexpected items in the data directory, keep the new version selected instead. Fix the problem and start the host again.
+
+- `shellfox update --resume` selects a rolled-back version again, or retries an interrupted update.
+- `shellfox update --rollback` selects the version the last update replaced, or the original one when nothing records it. The original installation runs this itself, so it works even when the selected version can't start.
+- `shellfox update` refuses a release that was rolled back (`UPDATE_ROLLED_BACK`) and names `--resume`. JSON uses `phase: "rolledBack"` for `--rollback`.
+
+User data is never rolled back.
 
 ## Updating from 0.9
 
