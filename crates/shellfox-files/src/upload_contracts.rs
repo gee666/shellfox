@@ -5,18 +5,21 @@ use std::{path::Path, time::Duration};
 use uuid::Uuid;
 
 pub const UPLOAD_ENTRIES: usize = 128;
+/// The longest a finished upload may be kept before it is deleted automatically.
+pub const UPLOAD_RETENTION_MAX: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 #[derive(Debug, Clone)]
 pub struct UploadLimits {
     pub max_file_bytes: u64,
     pub active_ttl: Duration,
-    pub saved_ttl: Duration,
+    /// Time since a finished upload was saved before it is deleted. `None` keeps it.
+    pub saved_ttl: Option<Duration>,
 }
 impl Default for UploadLimits {
     fn default() -> Self {
         Self {
             max_file_bytes: 64 * 1024 * 1024,
             active_ttl: Duration::from_secs(300),
-            saved_ttl: Duration::from_secs(24 * 60 * 60),
+            saved_ttl: Some(Duration::from_secs(24 * 60 * 60)),
         }
     }
 }
@@ -26,8 +29,7 @@ impl UploadLimits {
             || self.max_file_bytes > TRANSFER_MAX_BYTES
             || self.active_ttl.is_zero()
             || self.active_ttl > Duration::from_secs(300)
-            || self.saved_ttl.is_zero()
-            || self.saved_ttl > Duration::from_secs(24 * 60 * 60)
+            || !valid_retention(self.saved_ttl)
         {
             return Err(FileError::new(
                 ErrorCode::Validation,
@@ -36,6 +38,9 @@ impl UploadLimits {
         }
         Ok(())
     }
+}
+pub(crate) fn valid_retention(ttl: Option<Duration>) -> bool {
+    ttl.is_none_or(|ttl| !ttl.is_zero() && ttl <= UPLOAD_RETENTION_MAX)
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UploadEnvironment {

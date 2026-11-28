@@ -28,6 +28,8 @@ mod transfer_execute;
 mod transfer_registry;
 mod upload_contracts;
 mod upload_inbox;
+mod upload_marker;
+mod upload_restore;
 mod upload_storage;
 mod upload_transfer;
 pub mod wsl_files_ipc;

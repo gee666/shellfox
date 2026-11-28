@@ -7,6 +7,7 @@ mod security;
 mod streams;
 mod transfer_policy;
 mod upload_ownership;
+mod upload_retention;
 mod uploads;
 #[cfg(windows)]
 mod windows_permissions;

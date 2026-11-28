@@ -3,7 +3,7 @@ use shellfox_files::*;
 use uuid::Uuid;
 
 #[test]
-fn a_reopened_inbox_counts_earlier_uploads_without_adopting_them() {
+fn a_reopened_inbox_counts_earlier_uploads_but_never_replays_their_replies() {
     let f = Fixture::new();
     let root = f.root.join("inbox");
     let mut first = UploadInbox::open(&root, UploadLimits::default()).unwrap();
@@ -28,27 +28,31 @@ fn a_reopened_inbox_counts_earlier_uploads_without_adopting_them() {
             &allow,
         )
         .unwrap();
-    let completed = first
-        .finish(
-            &actor,
-            &UploadIdentity {
-                upload_id: start.upload_id,
-            },
-            &allow,
-            &LocalUploadPath,
-        )
-        .unwrap();
+    let id = UploadIdentity {
+        upload_id: start.upload_id,
+    };
+    let completed = first.finish(&actor, &id, &allow, &LocalUploadPath).unwrap();
     first.dispose().unwrap();
     assert_eq!(
         first.sweep(&allow).unwrap_err().code,
         ErrorCode::AccessDenied
     );
+    drop(first);
     for _ in 1..UPLOAD_ENTRIES {
-        std::fs::create_dir(root.join(Uuid::new_v4().to_string())).unwrap();
+        let directory = root.join(Uuid::new_v4().to_string());
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("earlier.txt"), "earlier").unwrap();
     }
     let mut second = UploadInbox::open(&root, UploadLimits::default()).unwrap();
-    // Restart charges preserved entries to the quota without adopting them as owned uploads.
-    assert_eq!(second.usage().saved, 0);
+    assert_eq!(second.usage().saved, UPLOAD_ENTRIES);
+    // Only the run that saved an upload can answer a retried finish for it.
+    assert_eq!(
+        second
+            .finish(&actor, &id, &allow, &LocalUploadPath)
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
     let error = second
         .begin(
             &actor,

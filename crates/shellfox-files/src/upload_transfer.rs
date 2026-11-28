@@ -35,15 +35,11 @@ impl UploadInbox {
         for (id, entry) in expired {
             self.abort(id, &entry)?;
         }
-        self.expire_saved()?;
+        self.expire_saved();
         let usage = self.usage();
         let total = (512 * 1024 * 1024).max(self.limits.max_file_bytes * 2);
-        if usage.saved + usage.active + self.preserved_count >= UPLOAD_ENTRIES
-            || usage
-                .reserved_bytes
-                .saturating_add(self.preserved_bytes)
-                .saturating_add(input.size)
-                > total
+        if usage.saved + usage.active >= UPLOAD_ENTRIES
+            || usage.reserved_bytes.saturating_add(input.size) > total
         {
             return Err(FileError::new(
                 ErrorCode::Validation,
@@ -136,11 +132,10 @@ impl UploadInbox {
     ) -> Result<UploadFinished> {
         if let Some(saved) = self.saved.get(&input.upload_id) {
             self.authorized(actor, auth)?;
-            let (owner, result) = &saved.completion;
-            if owner == actor {
-                return Ok(result.clone());
-            }
-            return Err(crate::transfer_registry::missing());
+            return match &saved.completion {
+                Some((owner, result)) if owner == actor => Ok(result.clone()),
+                _ => Err(crate::transfer_registry::missing()),
+            };
         }
         let entry = self.selected(actor, input.upload_id)?;
         let outcome = (|| {
@@ -206,14 +201,21 @@ impl UploadInbox {
             size: result.size,
             revision: result.revision,
         };
+        let saved = SystemTime::now();
+        // Without its marker a saved upload still expires, by its modification time.
+        let marker = self
+            .write_marker(id, &entry.file_name, actor.terminal.tab_id, saved)
+            .is_ok();
         self.saved.insert(
             id,
             SavedUpload {
                 relative,
                 size: result.size,
-                touched: SystemTime::now(),
+                saved,
+                tab: Some(actor.terminal.tab_id),
                 identity,
-                completion: (actor.clone(), finished.clone()),
+                marker,
+                completion: Some((actor.clone(), finished.clone())),
             },
         );
         self.authorized(actor, auth)?;

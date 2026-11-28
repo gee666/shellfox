@@ -3,7 +3,7 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Arc,
-    time::{Instant, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use uuid::Uuid;
 
@@ -13,10 +13,9 @@ pub struct UploadInbox {
     pub(crate) limits: UploadLimits,
     pub(crate) registry: TransferRegistry,
     pub(crate) pending: HashMap<Uuid, PendingUpload>,
+    /// Finished uploads, from this run and earlier ones.
     pub(crate) saved: HashMap<Uuid, SavedUpload>,
     pub(crate) disposed: bool,
-    pub(crate) preserved_count: usize,
-    pub(crate) preserved_bytes: u64,
 }
 #[derive(Clone)]
 pub(crate) struct PendingUpload {
@@ -29,9 +28,15 @@ pub(crate) struct PendingUpload {
 pub(crate) struct SavedUpload {
     pub relative: String,
     pub size: u64,
-    pub touched: SystemTime,
+    /// When Shellfox finished saving it: the marker's time, or the file's modification time
+    /// for an upload from a build that wrote no marker.
+    pub saved: SystemTime,
+    /// The terminal tab it was sent to; unknown without a marker.
+    pub tab: Option<Uuid>,
     pub identity: HandleIdentity,
-    pub completion: (UploadActor, UploadFinished),
+    pub marker: bool,
+    /// The reply to repeat for a retried finish. Uploads from an earlier run have none.
+    pub completion: Option<(UploadActor, UploadFinished)>,
 }
 impl UploadInbox {
     pub fn open(root: impl AsRef<Path>, limits: UploadLimits) -> Result<Self> {
@@ -55,12 +60,50 @@ impl UploadInbox {
             pending: HashMap::new(),
             saved: HashMap::new(),
             disposed: false,
-            preserved_count: 0,
-            preserved_bytes: 0,
         };
         inbox.restore()?;
-        inbox.expire_saved()?;
+        inbox.expire_saved();
         Ok(inbox)
+    }
+    /// Applies a new retention at once: uploads already older than `saved_ttl` are deleted.
+    pub fn set_retention(&mut self, saved_ttl: Option<Duration>) -> Result<()> {
+        if !crate::upload_contracts::valid_retention(saved_ttl) {
+            return Err(FileError::new(
+                ErrorCode::Validation,
+                "Invalid upload retention.",
+            ));
+        }
+        self.limits.saved_ttl = saved_ttl;
+        self.expire_saved();
+        Ok(())
+    }
+    pub fn retention(&self) -> Option<Duration> {
+        self.limits.saved_ttl
+    }
+    /// Deletes finished uploads past the retention and, unless uploads are kept forever,
+    /// those whose terminal tab no longer exists. An upload that cannot be deleted safely is
+    /// left on disk and forgotten until the next restart.
+    pub fn expire(&mut self, tab_exists: &dyn Fn(Uuid) -> bool) -> Result<()> {
+        if self.disposed {
+            return Err(FileError::denied());
+        }
+        self.verify_root()?;
+        self.expire_saved();
+        if self.limits.saved_ttl.is_some() {
+            let ended: Vec<_> = self
+                .saved
+                .iter()
+                .filter(|(_, entry)| entry.tab.is_some_and(|tab| !tab_exists(tab)))
+                .map(|(id, _)| *id)
+                .collect();
+            self.remove_all(ended);
+        }
+        Ok(())
+    }
+    /// When the oldest finished upload reaches the retention. `None` when nothing expires.
+    pub fn next_expiry(&self) -> Option<SystemTime> {
+        let ttl = self.limits.saved_ttl?;
+        self.saved.values().map(|entry| entry.saved + ttl).min()
     }
     pub fn root_path(&self) -> &Path {
         &self.root
@@ -151,7 +194,8 @@ impl UploadInbox {
                 self.remove_empty_directory(id)?;
             }
         }
-        self.expire_saved()
+        self.expire_saved();
+        Ok(())
     }
     pub fn dispose(&mut self) -> Result<()> {
         self.disposed = true;

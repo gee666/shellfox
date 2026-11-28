@@ -31,7 +31,7 @@ fn allow(_: &UploadActor) -> Result<()> {
 }
 
 #[test]
-fn private_uploads_stream_eight_mib_and_preserve_unverified_prior_session_artifacts() {
+fn private_uploads_stream_eight_mib_and_a_restart_adopts_them_but_not_unknown_files() {
     let f = Fixture::new();
     let root = f.root.join("inbox");
     let actor = actor();
@@ -80,7 +80,7 @@ fn private_uploads_stream_eight_mib_and_preserve_unverified_prior_session_artifa
     fs::create_dir(&orphan).unwrap();
     fs::write(orphan.join(".partial"), "abandoned").unwrap();
     let restarted = UploadInbox::open(&root, UploadLimits::default()).unwrap();
-    assert_eq!(restarted.usage().saved, 0);
+    assert_eq!(restarted.usage().saved, 1);
     assert_eq!(fs::read(orphan.join(".partial")).unwrap(), b"abandoned");
     assert_eq!(fs::read(finished.path).unwrap(), data);
 }
@@ -244,7 +244,7 @@ fn path_translation_revalidates_approval_before_publication_and_never_falls_back
 }
 
 #[test]
-fn upload_limit_expiry_and_strict_restart_do_not_delete_unexpected_files() {
+fn upload_limit_expiry_and_restart_do_not_delete_unexpected_files() {
     let f = Fixture::new();
     let root = f.root.join("inbox");
     let mut inbox = UploadInbox::open(
@@ -252,7 +252,7 @@ fn upload_limit_expiry_and_strict_restart_do_not_delete_unexpected_files() {
         UploadLimits {
             max_file_bytes: 1,
             active_ttl: Duration::from_millis(2),
-            saved_ttl: Duration::from_millis(2),
+            saved_ttl: Some(Duration::from_millis(2)),
         },
     )
     .unwrap();
@@ -290,7 +290,7 @@ fn upload_limit_expiry_and_strict_restart_do_not_delete_unexpected_files() {
         UploadLimits {
             max_file_bytes: 1,
             active_ttl: Duration::from_secs(300),
-            saved_ttl: Duration::from_millis(2),
+            saved_ttl: Some(Duration::from_millis(2)),
         },
     )
     .unwrap();
@@ -319,7 +319,7 @@ fn upload_limit_expiry_and_strict_restart_do_not_delete_unexpected_files() {
     assert_eq!(data_entries(&root), 0);
     drop(inbox);
     fs::write(root.join("unexpected"), "keep").unwrap();
-    assert!(UploadInbox::open(&root, UploadLimits::default()).is_err());
+    UploadInbox::open(&root, UploadLimits::default()).unwrap();
     assert_eq!(fs::read(root.join("unexpected")).unwrap(), b"keep");
 }
 
