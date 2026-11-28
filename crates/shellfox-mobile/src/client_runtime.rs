@@ -20,10 +20,8 @@ pub(super) const CANCELLED: i32 = 9;
 pub(super) const NETWORK: i32 = 10;
 pub(super) const PROTOCOL: i32 = 11;
 pub(super) type Result<T> = std::result::Result<T, i32>;
-/// Terminal uploads keep a full reservation; other operations size theirs per method.
-pub(super) const RESULT_RESERVE: usize = super::reservations::FULL_RESERVE;
 pub(super) const SMALL_RESERVE: usize = 16 * 1024;
-const EVENT_BUDGET: usize = 32 * 1024 * 1024;
+pub(super) const EVENT_BUDGET: usize = 32 * 1024 * 1024;
 
 impl Mobile {
     /// Ask the native owner for a dispatch/read_event pass.

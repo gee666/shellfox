@@ -111,7 +111,7 @@ pub(super) fn finish(mobile: &Mobile, op: &Operation, result: Result<serde_json:
         if !reattach.is_empty() {
             event["reattach"] = serde_json::json!(reattach);
         }
-        if let Some(bytes) = super::super::reservations::bounded(event, op.reservation) {
+        if let Some(bytes) = super::super::reservations::bounded(event, reserved.reservation) {
             s.event_bytes += bytes.len();
             s.events.push_back(bytes);
             drop(s);

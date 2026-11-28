@@ -54,6 +54,14 @@ pub const PROTOCOL_VERSION: u8 = 1;
 pub const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
 pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+/// Longest host path or working directory, in UTF-16 units.
+pub const PATH_UNITS: usize = 32767;
+/// Longest error message, in UTF-16 units.
+pub const MESSAGE_UNITS: usize = 1000;
+/// Longest terminal upload file name, in UTF-16 units.
+pub const UPLOAD_NAME_UNITS: usize = 1024;
+/// Most events one poll returns.
+pub const POLL_EVENTS: usize = 1024;
 
 /// Validation runs after decoding and before sending. Serde rejects unknown fields.
 pub trait Validate {

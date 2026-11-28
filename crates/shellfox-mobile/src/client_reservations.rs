@@ -1,30 +1,60 @@
-//! Result space an operation reserves from the client's 32 MiB event budget,
-//! sized to the largest result that method can hand JavaScript. Only file
-//! contents reserve the full 8 MiB response, so ordinary requests no longer
-//! crowd each other out. A result past its bound fails cleanly instead.
-use shellfox_protocol::{RemoteCommand, MAX_RESPONSE_BYTES};
+//! Result space an operation reserves from the client's 32 MiB event budget.
+//!
+//! Replies whose protocol limits bound them reserve exactly that bound. Reads
+//! whose only bound is the 8 MiB response start with a smaller tier and, if the
+//! result overflows it, run once more with the full reservation. Mutations
+//! with no tighter bound reserve the full response, since they never re-run.
+use super::runtime::{Mobile, Result, CANCELLED, CURRENT, EVENT_BUDGET, PANIC, STALE};
+use shellfox_protocol::{
+    RemoteCommand, MAX_RESPONSE_BYTES, MESSAGE_UNITS, PATH_UNITS, POLL_EVENTS, UPLOAD_NAME_UNITS,
+};
+use std::time::Duration;
 
 /// Connection, reset and reattach metadata beside the result.
 const ENVELOPE: usize = 64 * 1024;
-/// Fixed-shape replies that carry at most one host path (≤ 32767 UTF-16 units).
-const RECEIPT: usize = 128 * 1024;
-/// One session or settings record, or a bounded list: a directory page
-/// (500 entries), completions, profiles or one 192 KiB file chunk.
-const RECORD: usize = 1024 * 1024;
-/// The whole catalog: every session with its tabs, or their stats.
-const CATALOG: usize = 4 * 1024 * 1024;
-/// Up to 1024 coarse poll events. Terminal output stays native.
-const POLL: usize = 2 * 1024 * 1024;
+/// JSON bytes of a validated string: control characters are refused, so a
+/// UTF-16 unit takes at most 3 UTF-8 bytes (or 2 for an escaped quote).
+const fn text(units: usize) -> usize {
+    3 * units + 2
+}
+/// Fixed-width fields beside the strings: ids, numbers, flags, enum names, a
+/// 64-hex revision and a 100-unit MIME type.
+const FIELDS: usize = 4 * 1024;
+/// A reply with at most one host path and one upload name.
+const RECEIPT: usize = text(PATH_UNITS) + text(UPLOAD_NAME_UNITS) + FIELDS;
+/// The largest coarse poll event is a terminal error with its message.
+/// Terminal output never reaches JavaScript.
+const COARSE_EVENT: usize = text(MESSAGE_UNITS) + 1024;
+const POLL: usize = POLL_EVENTS * COARSE_EVENT;
+/// First try for a read bounded only by the response limit.
+const READ: usize = 1024 * 1024;
 
 pub(super) const RECEIPT_RESERVE: usize = RECEIPT + ENVELOPE;
 pub(super) const POLL_RESERVE: usize = POLL + ENVELOPE;
 pub(super) const FULL_RESERVE: usize = MAX_RESPONSE_BYTES + ENVELOPE;
+// Three full reads fit beside a poll and a few receipts, and receipts are
+// limited by the 128 live operations rather than by the budget.
+const _: () = assert!(3 * FULL_RESERVE + POLL_RESERVE + 4 * RECEIPT_RESERVE <= EVENT_BUDGET);
+const _: () = assert!(EVENT_BUDGET / RECEIPT_RESERVE >= 128);
 
-pub(super) fn command(command: &RemoteCommand) -> usize {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct Tier {
+    pub reserve: usize,
+    /// An idempotent read that may run again with FULL_RESERVE.
+    pub retry: bool,
+}
+
+pub(super) fn command(command: &RemoteCommand) -> Tier {
     use RemoteCommand as C;
-    let result = match command {
-        C::ReadFile(_) | C::ReadFileAsset(_) => MAX_RESPONSE_BYTES,
-        C::GetSnapshot(_) | C::GetSessionStats(_) => CATALOG,
+    let (reserve, retry) = match command {
+        C::ReadFile(_) | C::ReadFileAsset(_) => (FULL_RESERVE, false),
+        C::GetSnapshot(_)
+        | C::GetSessionStats(_)
+        | C::GetTerminalProfiles(_)
+        | C::ListFiles(_)
+        | C::ReadFileChunk(_)
+        | C::CompleteDirectory(_) => (READ + ENVELOPE, true),
+        // A session or settings record can reach the response limit.
         C::CreateSession(_)
         | C::AddTab(_)
         | C::ActivateSession(_)
@@ -37,11 +67,7 @@ pub(super) fn command(command: &RemoteCommand) -> usize {
         | C::ClearSessionError(_)
         | C::SetSessionEnv(_)
         | C::CloseTab(_)
-        | C::SetTerminalEnv(_)
-        | C::GetTerminalProfiles(_)
-        | C::CompleteDirectory(_)
-        | C::ListFiles(_)
-        | C::ReadFileChunk(_) => RECORD,
+        | C::SetTerminalEnv(_) => (FULL_RESERVE, false),
         C::GetHomeDirectory(_)
         | C::ResolveDirectory(_)
         | C::CreateDirectory(_)
@@ -65,9 +91,41 @@ pub(super) fn command(command: &RemoteCommand) -> usize {
         | C::BeginTerminalUpload(_)
         | C::WriteTerminalUpload(_)
         | C::FinishTerminalUpload(_)
-        | C::CancelTerminalUpload(_) => RECEIPT,
+        | C::CancelTerminalUpload(_) => (RECEIPT_RESERVE, false),
     };
-    result + ENVELOPE
+    Tier { reserve, retry }
+}
+
+/// Whether a result leaves room for the envelope within `reserve`.
+pub(super) fn fits(result: &serde_json::Value, reserve: usize) -> bool {
+    serde_json::to_vec(result).is_ok_and(|bytes| bytes.len() + ENVELOPE <= reserve)
+}
+
+/// Swaps the current operation's reservation for a full one, waiting until the
+/// budget has room. It gives up its own tier first, so growers never deadlock.
+pub(super) async fn grow(mobile: &Mobile) -> Result<()> {
+    let operation = CURRENT.try_with(Clone::clone).map_err(|_| STALE)?;
+    loop {
+        {
+            let mut s = mobile.state.lock().map_err(|_| PANIC)?;
+            let held = s.operations.get(&operation.id).ok_or(STALE)?.reservation;
+            s.reserved_bytes -= held;
+            let room = s.event_bytes + s.reserved_bytes + FULL_RESERVE <= EVENT_BUDGET;
+            let reserve = if room { FULL_RESERVE } else { 0 };
+            s.reserved_bytes += reserve;
+            s.operations
+                .get_mut(&operation.id)
+                .ok_or(STALE)?
+                .reservation = reserve;
+            if room {
+                return Ok(());
+            }
+        }
+        tokio::select! { biased;
+            _ = operation.cancel.cancelled() => return Err(CANCELLED),
+            _ = tokio::time::sleep(Duration::from_millis(20)) => {}
+        }
+    }
 }
 
 /// Keeps a completion within its reservation: a result too large for it is
@@ -84,37 +142,5 @@ pub(super) fn bounded(mut event: serde_json::Value, reservation: usize) -> Optio
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn only_file_contents_reserve_a_full_response() {
-        let budget = 32 * 1024 * 1024;
-        assert_eq!(budget / FULL_RESERVE, 3);
-        assert!(
-            budget / RECEIPT_RESERVE >= 128,
-            "receipts are bounded by the operation count"
-        );
-        assert!(budget / POLL_RESERVE >= 8);
-        assert!(CATALOG + POLL_RESERVE + 8 * (RECORD + ENVELOPE) < budget);
-    }
-
-    #[test]
-    fn an_oversize_result_fails_cleanly_and_keeps_its_envelope() {
-        let event = json!({"operationId":"7","status":0,"resetTerminals":["3"],
-            "result":{"ok":true,"value":{"cwd":"x".repeat(4096)}}});
-        let small = bounded(event.clone(), 1 << 20).unwrap();
-        assert_eq!(
-            serde_json::from_slice::<serde_json::Value>(&small).unwrap(),
-            event
-        );
-        let failed: serde_json::Value =
-            serde_json::from_slice(&bounded(event, 1024).unwrap()).unwrap();
-        assert_eq!(failed["status"], 0);
-        assert_eq!(failed["result"]["ok"], false);
-        assert_eq!(failed["result"]["error"]["code"], "INTERNAL");
-        assert_eq!(failed["resetTerminals"], json!(["3"]));
-        assert_eq!(failed["operationId"], "7");
-    }
-}
+#[path = "client_reservations_tests.rs"]
+mod tests;

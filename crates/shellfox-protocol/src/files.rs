@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 const FILE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 pub fn path(value: &str) -> Result<(), ValidationError> {
-    text(value, 32767)?;
+    text(value, crate::PATH_UNITS)?;
     let scheme = regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]+:").expect("constant regex");
     ensure(!value.is_empty() && !value.contains("://") && !scheme.is_match(value))
 }

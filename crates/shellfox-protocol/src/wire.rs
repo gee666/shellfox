@@ -136,7 +136,7 @@ pub struct PollResponse {
 }
 impl Validate for PollResponse {
     fn validate(&self) -> Result<(), ValidationError> {
-        ensure(self.events.len() <= 1024)?;
+        ensure(self.events.len() <= crate::POLL_EVENTS)?;
         for event in &self.events {
             event.validate()?;
         }

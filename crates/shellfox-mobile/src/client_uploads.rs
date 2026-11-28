@@ -150,7 +150,11 @@ pub(super) fn accept(mobile: Arc<Mobile>, command: RemoteCommand) -> Result<u64>
     }
     let task = {
         let mut s = mobile.state.lock().map_err(|_| PANIC)?;
-        let operation = reserve_locked(&mut s, CompletionOrigin::Explicit, RESULT_RESERVE)?;
+        let operation = reserve_locked(
+            &mut s,
+            CompletionOrigin::Explicit,
+            super::reservations::RECEIPT_RESERVE,
+        )?;
         let prepared = (|| {
             let b = s.bindings.get_mut(&tab).ok_or(STALE)?;
             if b.reset_required

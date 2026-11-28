@@ -51,7 +51,7 @@ pub struct AppError {
 }
 impl Validate for AppError {
     fn validate(&self) -> Result<(), ValidationError> {
-        text(&self.message, 1000)?;
+        text(&self.message, crate::MESSAGE_UNITS)?;
         ensure(!self.message.is_empty())
     }
 }

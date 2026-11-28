@@ -26,8 +26,61 @@ fn operation_admission_reserves_result_space_per_method_before_native_go_runs() 
     // Small results reserve their own bound, so only the live-operation cap applies.
     let home = json!({"method":"getHomeDirectory","payload":{}});
     assert_eq!(admitted(home, 200), 128);
+    // Catalog reads start with a 1 MiB tier.
     let snapshot = json!({"method":"getSnapshot","payload":{}});
-    assert_eq!(admitted(snapshot, 20), 7);
+    assert_eq!(admitted(snapshot, 40), 30);
+}
+/// A valid snapshot of `sessions` sessions, each with long working directories.
+fn large_snapshot(sessions: usize) -> Vec<u8> {
+    let mut reply: Value = serde_json::from_slice(include_bytes!(
+        "../../shellfox-client/tests/fixtures/manager-snapshot-success.json"
+    ))
+    .unwrap();
+    let template = reply["value"]["sessions"][0].clone();
+    let cwd = format!("C:\\{}", "a".repeat(30000));
+    let list: Vec<Value> = (0..sessions)
+        .map(|index| {
+            let mut session = template.clone();
+            let id = format!("00000000-0000-4000-8000-{index:012}");
+            session["id"] = id.clone().into();
+            session["cwd"] = cwd.clone().into();
+            let tab = &mut session["tabs"][0];
+            tab["id"] = format!("00000000-0000-4000-9000-{index:012}").into();
+            tab["generation"] = format!("00000000-0000-4000-a000-{index:012}").into();
+            tab["sessionId"] = id.into();
+            tab["cwd"] = cwd.clone().into();
+            session["tabs"] = json!([tab.clone()]);
+            session
+        })
+        .collect();
+    reply["value"]["sessions"] = list.into();
+    serde_json::to_vec(&reply).unwrap()
+}
+#[test]
+fn a_snapshot_larger_than_its_tier_loads_through_one_full_retry() {
+    let mut h = Harness::new();
+    h.connect();
+    let snapshot = large_snapshot(40);
+    assert!(snapshot.len() > 2 * 1024 * 1024);
+    let (status, operation) = h.operation(json!({"method":"getSnapshot","payload":{}}));
+    assert_eq!(status, 0);
+    for _ in 0..2 {
+        let request = h.request();
+        assert_eq!(request.body["method"], "getSnapshot");
+        assert_eq!(h.complete(&request, &snapshot), 0);
+    }
+    let event = h.event();
+    assert_eq!(event["operationId"], operation.to_string());
+    assert_eq!(event["status"], 0);
+    assert_eq!(event["result"]["ok"], true);
+    assert_eq!(
+        event["result"]["value"]["sessions"]
+            .as_array()
+            .unwrap()
+            .len(),
+        40
+    );
+    h.close();
 }
 #[test]
 fn native_deadline_cancels_dispatched_call_without_waiting_for_go() {

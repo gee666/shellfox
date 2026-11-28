@@ -85,7 +85,7 @@ upload_identity!(
 );
 upload_identity!(CancelTerminalUpload, Cancelled, "cancelTerminalUpload");
 pub(crate) fn upload_name(value: &str) -> Result<(), ValidationError> {
-    ensure(!value.is_empty() && value.encode_utf16().count() <= 1024)
+    ensure(!value.is_empty() && value.encode_utf16().count() <= UPLOAD_NAME_UNITS)
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -57,7 +57,7 @@ pub fn profile(value: &str) -> Result<(), ValidationError> {
     ensure(!value.is_empty())
 }
 pub fn cwd(value: &str) -> Result<(), ValidationError> {
-    text(value, 32767)?;
+    text(value, crate::PATH_UNITS)?;
     let bytes = value.as_bytes();
     let unix = value.starts_with('/') && !value.starts_with("//");
     let drive = bytes.len() >= 3
