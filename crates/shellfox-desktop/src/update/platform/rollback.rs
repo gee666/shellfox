@@ -13,7 +13,7 @@ use anyhow::Context;
 use anyhow::Result;
 #[cfg(target_os = "macos")]
 use anyhow::ensure;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use tempfile::TempDir;
 
 /// The previous version's verified package, for platforms that need one.
@@ -81,7 +81,7 @@ impl Platform {
                 }
                 if relaunch {
                     relaunch_after_exit(
-                        Path::new("/usr/bin/open"),
+                        std::path::Path::new("/usr/bin/open"),
                         &[std::ffi::OsStr::new("-n"), bundle.as_os_str()],
                     )?;
                 }
@@ -104,11 +104,10 @@ impl Platform {
 }
 
 /// Starts `program` after this process exits, so a single-instance launch
-/// does not hand itself back to the process that is closing.
-pub(in crate::update) fn relaunch_after_exit(
-    program: &Path,
-    args: &[&std::ffi::OsStr],
-) -> Result<()> {
+/// does not hand itself back to the process that is closing. Linux relaunches
+/// from its install script instead.
+#[cfg(any(windows, target_os = "macos"))]
+fn relaunch_after_exit(program: &std::path::Path, args: &[&std::ffi::OsStr]) -> Result<()> {
     let pid = std::process::id().to_string();
     #[cfg(windows)]
     {
