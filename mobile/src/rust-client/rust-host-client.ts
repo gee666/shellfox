@@ -123,8 +123,9 @@ export class RustHostClient extends RemoteOperations implements HostClient {
     }
     if (!sharedReads.has(name)) return this.respond(method, await this.execute(start, { priority }));
     const cancelled = failure('VALIDATION', 'Remote operation cancelled.', true);
-    return this.respond(method, await this.reads.run(`${scope}\n${name}\n${JSON.stringify(input)}`, options.signal,
-      signal => this.execute(start, { priority, signal }), cancelled));
+    return this.respond(method, await this.reads.run(`${scope}\n${name}\n${JSON.stringify(input)}`,
+      { background: priority === 'background', signal: options.signal },
+      (signal, urgency) => this.execute(start, { priority, signal, urgency }), cancelled));
   }
 
   /** An invalid host result fails the call like a broken connection would. */

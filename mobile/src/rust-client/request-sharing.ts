@@ -1,4 +1,7 @@
-interface SharedRead { result: Promise<unknown>; abort: AbortController; users: number }
+import { Urgency } from './admission';
+
+interface SharedRead { result: Promise<unknown>; abort: AbortController; urgency: Urgency; users: number }
+export interface ReadCaller { background: boolean; signal?: AbortSignal }
 
 /** Identical reads in flight share one host request. */
 export class SharedReads {
@@ -6,20 +9,23 @@ export class SharedReads {
 
   /**
    * Resolves with `cancelled` once this caller's signal aborts. The shared
-   * request is cancelled only when no caller is left.
+   * request is cancelled only when no caller is left. A user caller raises the
+   * shared request's urgency, so a waiting background read moves ahead.
    */
-  run(key: string, signal: AbortSignal | undefined, start: (signal: AbortSignal) => Promise<unknown>, cancelled: unknown): Promise<unknown> {
+  run(key: string, caller: ReadCaller, start: (signal: AbortSignal, urgency: Urgency) => Promise<unknown>, cancelled: unknown): Promise<unknown> {
+    const { signal } = caller;
     if (signal?.aborted) return Promise.resolve(cancelled);
     let shared = this.inflight.get(key);
     if (!shared) {
-      const abort = new AbortController();
-      const created: SharedRead = { result: start(abort.signal), abort, users: 0 };
+      const abort = new AbortController(), urgency = new Urgency();
+      const created: SharedRead = { result: start(abort.signal, urgency), abort, urgency, users: 0 };
       this.inflight.set(key, created);
       void created.result.finally(() => { if (this.inflight.get(key) === created) this.inflight.delete(key); }).catch(() => undefined);
       shared = created;
     }
     const entry = shared;
     entry.users++;
+    if (!caller.background) entry.urgency.raise();
     if (!signal) return entry.result;
     return new Promise((resolve, reject) => {
       const leave = () => {

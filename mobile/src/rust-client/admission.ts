@@ -6,6 +6,24 @@ export interface AdmissionOptions {
   signal?: AbortSignal;
   /** Maximum wait for a slot, not for the operation itself. */
   waitMs?: number;
+  /** Background work moves ahead once a user action comes to depend on it. */
+  urgency?: Urgency;
+}
+
+/** Raised when a user action joins background work, such as a shared read. */
+export class Urgency {
+  private listeners = new Set<() => void>();
+  private value = false;
+  get raised(): boolean { return this.value; }
+  raise(): void {
+    if (this.value) return;
+    this.value = true;
+    const listeners = [...this.listeners]; this.listeners.clear();
+    for (const listener of listeners) listener();
+  }
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener); return () => { this.listeners.delete(listener); };
+  }
 }
 
 export class AdmissionTimeoutError extends Error {
@@ -41,13 +59,20 @@ export class Admission {
   acquire(options: AdmissionOptions = {}, deadline = Date.now() + (options.waitMs ?? defaultWaitMs), ticket = this.ticket()): Promise<void> {
     if (this.closed) return Promise.reject(this.closed);
     if (options.signal?.aborted) return Promise.reject(new AdmissionAbortError());
-    const queue = this.queues[options.priority ?? 'user'];
+    let queue = this.queues[options.urgency?.raised ? 'user' : options.priority ?? 'user'];
     return new Promise<void>((resolve, reject) => {
-      const finish = () => {
-        clearTimeout(timer);
-        options.signal?.removeEventListener('abort', abort);
+      const remove = () => {
         const index = queue.indexOf(waiter);
         if (index >= 0) queue.splice(index, 1);
+      };
+      const promote = () => {
+        remove(); queue = this.queues.user; this.enqueue(queue, waiter); this.pump();
+      };
+      const unsubscribe = queue === this.queues.background ? options.urgency?.subscribe(promote) : undefined;
+      const finish = () => {
+        clearTimeout(timer); unsubscribe?.();
+        options.signal?.removeEventListener('abort', abort);
+        remove();
       };
       const waiter: Waiter = {
         ticket,
@@ -57,10 +82,14 @@ export class Admission {
       const abort = () => waiter.fail(new AdmissionAbortError());
       const timer = setTimeout(() => waiter.fail(new AdmissionTimeoutError()), Math.max(0, deadline - Date.now()));
       options.signal?.addEventListener('abort', abort, { once: true });
-      const after = queue.findIndex(other => other.ticket > ticket);
-      queue.splice(after < 0 ? queue.length : after, 0, waiter);
+      this.enqueue(queue, waiter);
       this.pump();
     });
+  }
+
+  private enqueue(queue: Waiter[], waiter: Waiter): void {
+    const after = queue.findIndex(other => other.ticket > waiter.ticket);
+    queue.splice(after < 0 ? queue.length : after, 0, waiter);
   }
 
   /** Frees a slot. `refused` means native rejected the start: pause briefly before admitting more. */

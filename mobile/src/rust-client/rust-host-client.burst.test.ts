@@ -12,10 +12,7 @@ afterEach(async () => {
   await tick(300); vi.useRealTimers();
 });
 
-/**
- * Native reserves 8 MiB of result space per operation from a 32 MiB budget:
- * with the long poll outstanding it admits two more and refuses the rest.
- */
+/** A native client that refuses starts past `capacity`, as a full result budget does. */
 async function busyHost(capacity = 2) {
   const native = new TestNative();
   const held: { id: string; method: string; payload: unknown }[] = [];
@@ -60,6 +57,20 @@ describe('Rust host client admission', () => {
     await tick();
     finish(); await tick(60);
     expect(held.map(work => work.method)).toEqual(['resolveDirectory']);
+    expect(held[0]?.payload).toEqual({ path: '/user' });
+  });
+
+  it('moves a waiting background read ahead once a user action joins it', async () => {
+    const { client, held, finish } = await busyHost(1);
+    void client.request('resolveDirectory', { path: '/first' });
+    await tick();
+    void client.getHomeDirectory({ background: true });
+    void client.request('resolveDirectory', { path: '/user' });
+    void client.getHomeDirectory();
+    await tick();
+    finish(); await tick(60);
+    expect(held.map(work => work.method)).toEqual(['getHomeDirectory']);
+    finish(); await tick(60);
     expect(held[0]?.payload).toEqual({ path: '/user' });
   });
 
