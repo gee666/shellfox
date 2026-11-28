@@ -3,7 +3,7 @@ use shellfox_client::protocol::{RemoteCommand, REMOTE_METHODS};
 
 #[test]
 fn default_remote_client_allowlist_still_excludes_every_local_automation_method() {
-    assert_eq!(REMOTE_METHODS.len(), 43);
+    assert_eq!(REMOTE_METHODS.len(), 44);
     for method in [
         "private.local.v1",
         "private.desktop.launch.v1",

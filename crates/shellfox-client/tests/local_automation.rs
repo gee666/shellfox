@@ -258,7 +258,7 @@ fn automation_retains_encoded_request_and_response_caps() {
 }
 #[test]
 fn automation_contracts_remain_impossible_to_select_through_remote_commands() {
-    assert_eq!(REMOTE_METHODS.len(), 43);
+    assert_eq!(REMOTE_METHODS.len(), 44);
     for method in [
         "automation.start",
         "automation.list",
