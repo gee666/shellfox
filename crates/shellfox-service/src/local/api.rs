@@ -139,13 +139,15 @@ impl LocalBootstrap {
         Self::serve_foreground_untyped(data, helper, digest, remote, runtime, ready)
             .map_err(|error| startup::classify(error, data))
     }
-    /// Moves aside or deletes what `StartupError::DataDirUnexpectedItems`
-    /// reported, once the user chose to. Changes no permissions.
+    /// Moves aside or deletes the `items` a `StartupError::DataDirUnexpectedItems`
+    /// reported, once the user chose to. Changes no permissions. A failure is
+    /// a `StartupError`.
     pub fn repair_data_dir(
         data: &Path,
         action: crate::startup_error::RepairAction,
+        items: &[String],
     ) -> Result<crate::startup_error::RepairReport> {
-        crate::security::repair_root(data, action)
+        crate::security::repair_root(data, action, items)
     }
     fn serve_foreground_untyped(
         data: &Path,

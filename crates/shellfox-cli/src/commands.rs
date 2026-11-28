@@ -13,7 +13,8 @@ use shellfox_service::{
 
 /// The host owner stays on this thread, outside block_on, like the desktop host.
 /// A root refused for unexpected items is repaired as agreed, by flag or on a
-/// terminal prompt, and the start resumes in this process.
+/// terminal prompt, and the start resumes in this process. The repair acts
+/// only on the items the refusal named.
 pub fn serve(
     args: Args,
     runtime: &tokio::runtime::Runtime,
@@ -21,11 +22,8 @@ pub fn serve(
     ready: impl FnOnce(),
 ) -> Result<i32> {
     let mut ready = Some(ready);
-    let mut repair = args.repair;
+    let mut agreed = args.repair;
     loop {
-        if let Some(action) = repair.take() {
-            crate::startup_repair::apply(&args.data_dir, action)?;
-        }
         let remote = args
             .application
             .remote_options(std::env::current_exe()?, false)?;
@@ -42,12 +40,21 @@ pub fn serve(
             },
         );
         let Err(error) = served else { return Ok(0) };
-        repair = StartupError::find(&error)
-            .filter(|_| interactive)
-            .and_then(crate::startup_repair::ask);
-        if repair.is_none() {
+        let Some(refusal @ StartupError::DataDirUnexpectedItems { items, .. }) =
+            StartupError::find(&error)
+        else {
             return Err(error);
-        }
+        };
+        // The flag answers the first refusal; a later one asks again.
+        let action = agreed.take().or_else(|| {
+            interactive
+                .then(|| crate::startup_repair::ask(refusal))
+                .flatten()
+        });
+        let Some(action) = action else {
+            return Err(error);
+        };
+        crate::startup_repair::apply(&args.data_dir, action, items)?;
     }
 }
 

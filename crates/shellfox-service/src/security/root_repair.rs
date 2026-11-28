@@ -41,10 +41,26 @@ pub(crate) fn scan_root(root: &Path) -> Result<RootScan> {
     Ok(scan)
 }
 
-/// Moves or deletes the root's unexpected entries. A root path that is
-/// itself a link, or a missing root, is left alone. Links among the entries
-/// are moved or deleted as links; their targets are never touched.
-pub(crate) fn repair_root(data: &Path, action: RepairAction) -> Result<RepairReport> {
+/// Moves or deletes the root's unexpected entries among `agreed`, the names
+/// the user was shown. An entry that appeared since is left for the next
+/// start to report. A root path that is itself a link, or a missing root, is
+/// left alone. Links among the entries are moved or deleted as links; their
+/// targets are never touched.
+pub(crate) fn repair_root(
+    data: &Path,
+    action: RepairAction,
+    agreed: &[String],
+) -> Result<RepairReport> {
+    let failed = |error: anyhow::Error| {
+        StartupError::tag(error, |error| StartupError::DataDirInaccessible {
+            path: data.into(),
+            detail: crate::startup_error::detail(error),
+        })
+    };
+    repair_agreed(data, action, agreed).map_err(failed)
+}
+
+fn repair_agreed(data: &Path, action: RepairAction, agreed: &[String]) -> Result<RepairReport> {
     let root = super::HostRoot::inspect(data)?;
     if !root.exists() {
         return Ok(RepairReport::default());
@@ -52,9 +68,12 @@ pub(crate) fn repair_root(data: &Path, action: RepairAction) -> Result<RepairRep
     let path = root.path().to_owned();
     let mut items = Vec::new();
     for entry in std::fs::read_dir(&path)? {
-        let entry = entry?;
-        if classify(&entry.file_name()) == Entry::Unexpected {
-            items.push(entry.file_name());
+        let name = entry?.file_name();
+        // Compared as shown: `scan_root` reports names lossily.
+        if classify(&name) == Entry::Unexpected
+            && agreed.iter().any(|item| *item == name.to_string_lossy())
+        {
+            items.push(name);
         }
     }
     items.sort();

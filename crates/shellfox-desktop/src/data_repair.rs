@@ -1,6 +1,11 @@
 //! A host that refused its data root for unexpected items: the user picks
-//! Move aside, Delete or Quit, and the next host start applies the choice.
-use shellfox_service::startup_error::{RepairAction, StartupError};
+//! Move aside, Delete or Quit. The UI applies the choice to exactly the items
+//! it listed, then starts the host again.
+use shellfox_service::{
+    local::LocalBootstrap,
+    startup_error::{RepairAction, StartupError},
+};
+use std::path::Path;
 
 /// The user chose Quit over repairing the data folder. Shown as no error.
 #[derive(Debug)]
@@ -16,20 +21,22 @@ const LISTED: usize = 10;
 const MOVE: &str = "Move aside and continue";
 const DELETE: &str = "Delete and continue";
 
-/// The agreed repair, `Err(Declined)` for Quit, or None when `error` is not
-/// about unexpected items or no dialog could be shown.
-pub(crate) fn ask(error: &anyhow::Error) -> anyhow::Result<Option<RepairAction>> {
+/// True once the agreed repair of `data` is done, `Err(Declined)` for Quit,
+/// false when `error` is not about unexpected items or no dialog could be shown.
+pub(crate) fn resolve(error: &anyhow::Error, data: &Path) -> anyhow::Result<bool> {
     let Some(StartupError::DataDirUnexpectedItems { root, items }) = StartupError::find(error)
     else {
-        return Ok(None);
+        return Ok(false);
     };
     let question = question(&root.display().to_string(), items);
-    match crate::native_dialog::choose(&question, MOVE, DELETE, "Quit") {
-        Some(crate::native_dialog::Choice::First) => Ok(Some(RepairAction::Move)),
-        Some(crate::native_dialog::Choice::Second) => Ok(Some(RepairAction::Delete)),
-        Some(crate::native_dialog::Choice::Cancel) => Err(Declined.into()),
-        None => Ok(None),
-    }
+    let action = match crate::native_dialog::choose(&question, MOVE, DELETE, "Quit") {
+        Some(crate::native_dialog::Choice::First) => RepairAction::Move,
+        Some(crate::native_dialog::Choice::Second) => RepairAction::Delete,
+        Some(crate::native_dialog::Choice::Cancel) => return Err(Declined.into()),
+        None => return Ok(false),
+    };
+    LocalBootstrap::repair_data_dir(data, action, items)?;
+    Ok(true)
 }
 
 fn question(root: &str, items: &[String]) -> String {
@@ -60,6 +67,6 @@ mod tests {
     #[test]
     fn other_errors_ask_nothing() {
         let error = anyhow::Error::new(StartupError::OtherVersionRunning);
-        assert!(matches!(ask(&error), Ok(None)));
+        assert!(matches!(resolve(&error, Path::new("/d")), Ok(false)));
     }
 }

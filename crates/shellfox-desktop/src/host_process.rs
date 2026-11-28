@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use shellfox_service::{
     desktop_launch::{DesktopLaunchReply, DesktopLaunchRequest, LaunchOwnerFence, LaunchRouteInfo},
     local::{LocalBootstrap, LocalClient, OtherBuildRunning},
-    startup_error::{RepairAction, StartupError},
+    startup_error::StartupError,
 };
 use std::{
     ffi::OsString,
@@ -100,37 +100,26 @@ fn start_and_discover(
     ask: bool,
 ) -> Result<(LocalClient, LaunchRouteInfo, bool)> {
     let mut deadline = Instant::now() + Duration::from_secs(30);
-    let mut repair = None;
     loop {
         // A host that lost the directory to a concurrent launch's host exits:
         // that host answers soon, or a stopping one releases the directory.
         let soon = (Instant::now() + Duration::from_secs(3)).min(deadline);
-        let (started, patience, failed) = match start(
-            executable,
-            relaunch_args,
-            application_args,
-            config,
-            repair.take(),
-        ) {
-            Ok(()) => (true, deadline, None),
-            Err(StartError::Permanent(error)) => return Err(error),
-            Err(StartError::Exited) => (false, soon, None),
-            Err(StartError::Failed(error)) => {
-                // The refusal comes before the host takes the directory,
-                // so no concurrent host can be the reason for it.
-                repair = if ask {
-                    crate::data_repair::ask(&error)?
-                } else {
-                    None
-                };
-                if repair.is_some() {
-                    // The user's time at the dialog is not start time.
-                    deadline = Instant::now() + Duration::from_secs(30);
-                    continue;
+        let (started, patience, failed) =
+            match start(executable, relaunch_args, application_args, config) {
+                Ok(()) => (true, deadline, None),
+                Err(StartError::Permanent(error)) => return Err(error),
+                Err(StartError::Exited) => (false, soon, None),
+                Err(StartError::Failed(error)) => {
+                    // The refusal comes before the host takes the directory,
+                    // so no concurrent host can be the reason for it.
+                    if ask && crate::data_repair::resolve(&error, &config.data_dir)? {
+                        // The user's time at the dialog is not start time.
+                        deadline = Instant::now() + Duration::from_secs(30);
+                        continue;
+                    }
+                    (false, soon, Some(error))
                 }
-                (false, soon, Some(error))
-            }
-        };
+            };
         loop {
             match runtime.block_on(discover(config)) {
                 Ok((client, route)) => return Ok((client, route, started)),
@@ -196,7 +185,6 @@ fn start(
     relaunch_args: &[OsString],
     application_args: &[OsString],
     config: &HostEndpointConfig,
-    repair: Option<RepairAction>,
 ) -> Result<(), StartError> {
     let cli = cli_beside(executable).map_err(StartError::Permanent)?;
     let mut arguments = vec![
@@ -211,9 +199,6 @@ fn start(
     ]);
     arguments.extend(["--helper".into(), config.helper.clone().into_os_string()]);
     arguments.extend(["--helper-sha256".into(), hex(&config.helper_sha256).into()]);
-    if let Some(action) = repair {
-        arguments.push(format!("{}={}", RepairAction::FLAG, action.name()).into());
-    }
     arguments.extend(application_args.iter().cloned());
     let output = match platform::scope(&cli, &arguments) {
         Some(mut command) => spawn(&mut command).ok().flatten(),

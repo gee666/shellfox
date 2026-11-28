@@ -4,23 +4,23 @@
 //! `shellfox-cli --desktop-host UI_EXE N RELAUNCH_ARG... HOST_ARG...`
 //!
 //! stdout carries one line: the readiness marker or the startup error as
-//! `StartupError::to_line`, which the UI parses back. stdin is
-//! a pipe from the UI that started this host. The UI writes the quit byte before
-//! it stops the host and on any other deliberate exit; EOF without it means the
-//! UI died, and the host starts it again with the N relaunch arguments, unless
-//! this host is stopping. A
-//! relaunched UI that exits with an error is started again, up to 3 times in
-//! 5 minutes (relaunch.rs). Past that, an idle host stops, and one with shells
-//! tells the user through an OS notification (notice.rs). If the login session
-//! ended (logout, display gone) it stops instead, as a logout ended 0.9.x and
-//! its shells. Later UIs attach on their own.
+//! `StartupError::to_line`, which the UI parses back. stdin is a pipe from the
+//! UI that started this host. The UI writes the quit byte before it stops the
+//! host and on any other deliberate exit; EOF without it means the UI died, and
+//! the host starts it again with the N relaunch arguments, unless this host is
+//! stopping. A relaunched UI that exits with an error is started again, up to 3
+//! times in 5 minutes (relaunch.rs). Past that, an idle host stops, and one with
+//! shells tells the user through an OS notification (notice.rs). If the login
+//! session ended (logout, display gone) it stops instead, as a logout ended
+//! 0.9.x and its shells. Later UIs attach on their own.
 mod notice;
 mod relaunch;
 
 use anyhow::{ensure, Context, Result};
 use shellfox_service::{
     desktop_launch::{DesktopLaunchReply, DesktopLaunchRequest},
-    local::{LocalBootstrap, LocalClient},
+    local::{DesktopReply, DesktopRequest, LocalBootstrap, LocalClient},
+    local_api::LocalApiRequest,
     startup_error::StartupError,
 };
 use std::{
@@ -35,9 +35,8 @@ pub fn run(arguments: &[OsString]) -> i32 {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("Shellfox desktop host ended: {error:#}");
-            let logs =
-                shellfox_service::crash_report::logs_dir(&data_dir(arguments).unwrap_or_default());
-            let startup = StartupError::of(&error, logs);
+            let data = data_dir(arguments).unwrap_or_default();
+            let startup = StartupError::of(&error, shellfox_service::crash_report::logs_dir(&data));
             // The UI shows this line; a closed pipe only means it is gone.
             let _ = writeln!(std::io::stdout(), "{}", startup.to_line());
             StartupError::EXIT_CODE
@@ -91,8 +90,9 @@ fn serve(arguments: &[OsString]) -> Result<()> {
         env!("SHELLFOX_VERSION"),
         env!("SHELLFOX_BUILD_ID"),
     );
+    // The UI repairs the data folder itself, with the items its dialog showed.
     ensure!(
-        matches!(args.command, crate::args::Command::Serve),
+        matches!(args.command, crate::args::Command::Serve) && args.repair.is_none(),
         "Unexpected host command"
     );
     // The desktop host opens folders and links for its UI, unlike a headless host.
@@ -110,10 +110,6 @@ fn serve(arguments: &[OsString]) -> Result<()> {
     };
     let (ready, serving_now) = std::sync::mpsc::channel();
     watch_ui(ui, relaunch, serving, serving_now, started);
-    // The UI asked the user before it passed the repair flag.
-    if let Some(action) = args.repair {
-        crate::startup_repair::apply(&args.data_dir, action)?;
-    }
     LocalBootstrap::serve_foreground(
         &args.data_dir,
         &args.helper,
@@ -160,24 +156,17 @@ impl Serving {
         }
     }
     fn terminals(&self) -> Option<Result<usize>> {
-        self.ask(async |client| {
-            match client
-                .request(&shellfox_service::local::DesktopRequest::Status)
-                .await?
-            {
-                shellfox_service::local::DesktopReply::Status(status) => {
-                    Ok(status.active_terminals)
-                }
+        self.ask(
+            async |client| match client.request(&DesktopRequest::Status).await? {
+                DesktopReply::Status(status) => Ok(status.active_terminals),
                 _ => anyhow::bail!("Host returned an invalid status response."),
-            }
-        })
+            },
+        )
     }
     /// The same orderly stop as `host stop`: the shells end with the host.
     fn stop(&self) {
         let stopped = self.ask(async |client| {
-            client
-                .execute(shellfox_service::local_api::LocalApiRequest::Stop {})
-                .await?;
+            client.execute(LocalApiRequest::Stop {}).await?;
             anyhow::Ok(())
         });
         if let Some(Err(error)) = stopped {

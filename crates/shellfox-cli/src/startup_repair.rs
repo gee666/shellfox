@@ -119,9 +119,9 @@ pub fn ask(error: &StartupError) -> Option<RepairAction> {
     }
 }
 
-/// Applies the agreed repair and says what it did.
-pub fn apply(data: &Path, action: RepairAction) -> anyhow::Result<()> {
-    let report = LocalBootstrap::repair_data_dir(data, action)?;
+/// Applies the agreed repair to the refused `items` and says what it did.
+pub fn apply(data: &Path, action: RepairAction, items: &[String]) -> anyhow::Result<()> {
+    let report = LocalBootstrap::repair_data_dir(data, action, items)?;
     match (&report.moved_to, report.items.len()) {
         (_, 0) => {}
         (Some(aside), count) => {

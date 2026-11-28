@@ -13,7 +13,7 @@ pub struct Args {
     pub helper_sha256: [u8; 32],
     pub command: Command,
     pub application: crate::app_composition::NativeApplicationConfig,
-    /// Agreed repair of unexpected data root entries before a host starts.
+    /// The answer to a `host run` refused for unexpected data root entries.
     pub repair: Option<RepairAction>,
 }
 

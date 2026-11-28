@@ -213,7 +213,9 @@ shellfox host service uninstall --yes
 
 An existing desktop-owned or headless-owned host handles commands without opening or focusing a window. With no host, human-readable `session create` in a desktop install retains GUI fallback. JSON mode reports `HOST_UNAVAILABLE` rather than claiming an asynchronous GUI launch created a session. Headless packages never launch Electron or a GUI; start their host explicitly.
 
-`host run` stays in the foreground until stopped or signaled. With `--json`, it writes one readiness record and stays running; a later fatal error is a separate error record. `host status` reports ownership mode, PID, start time and capabilities. `host stop` waits for shutdown and requires confirmation or `--yes`.
+`host run` stays in the foreground until stopped or signaled. With `--json`, it writes one readiness record and stays running; a later fatal error is a separate error record.
+
+A host that cannot start exits with code 3 and says what went wrong and what to do. With `--json`, the error record's `startup` object carries the stable `code`, its facts, `recovery` and `recoverable`. A data directory holding items Shellfox did not create is refused before any permission changes. On a terminal, `host run` lists them and asks whether to move them aside to `<data dir>-unexpected-<time>`, delete them, or quit. In scripts, start again with `--repair-data-dir=move` or `--repair-data-dir=delete` before the command. Either acts only on the items the refusal names. `host status` reports ownership mode, PID, start time and capabilities. `host stop` waits for shutdown and requires confirmation or `--yes`.
 
 `host service` uses the installer shipped with either the desktop CLI or headless package. Linux uses systemd user services, macOS a LaunchAgent, and Windows a same-user limited Scheduled Task, not an SCM service. Without `--startup`, Windows installation is login autostart. The startup option requires elevated registration and uses the current account, never LocalSystem. See [headless deployment](headless.md) for boot-time, account, credential and network limitations. No test or ordinary status command installs OS startup.
 

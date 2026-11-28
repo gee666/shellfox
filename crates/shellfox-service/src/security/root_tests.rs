@@ -85,7 +85,7 @@ fn moving_aside_keeps_the_items_beside_the_root_and_the_root_starts() {
     std::fs::create_dir_all(data.join("backup/inner")).unwrap();
     std::fs::write(data.join(WINDOW_STATE_FILE), b"{}").unwrap();
     litter(&data);
-    let report = repair_root(&data, RepairAction::Move).unwrap();
+    let report = repair_root(&data, RepairAction::Move, &unexpected(&data)).unwrap();
     assert_eq!(report.items, ["backup", "notes.txt"]);
     let aside = report.moved_to.expect("moved aside");
     assert_eq!(
@@ -103,7 +103,7 @@ fn moving_aside_keeps_the_items_beside_the_root_and_the_root_starts() {
     assert_eq!(refusal(&data, true), None);
     // A second repair finds nothing and creates no folder.
     assert_eq!(
-        repair_root(&data, RepairAction::Move).unwrap(),
+        repair_root(&data, RepairAction::Move, &report.items).unwrap(),
         crate::startup_error::RepairReport::default()
     );
 }
@@ -115,12 +115,30 @@ fn deleting_removes_only_the_unexpected_items() {
     std::fs::write(data.join("notes.txt"), b"mine").unwrap();
     std::fs::create_dir_all(data.join("backup/inner")).unwrap();
     std::fs::write(data.join(WINDOW_STATE_FILE), b"{}").unwrap();
-    let report = repair_root(&data, RepairAction::Delete).unwrap();
+    let report = repair_root(&data, RepairAction::Delete, &unexpected(&data)).unwrap();
     assert_eq!(report.items, ["backup", "notes.txt"]);
     assert_eq!(report.moved_to, None);
     assert!(!data.join("notes.txt").exists() && !data.join("backup").exists());
     assert!(data.join(WINDOW_STATE_FILE).is_file());
     assert_eq!(refusal(&data, true), None);
+}
+
+#[test]
+fn an_item_the_user_was_not_shown_is_kept_and_reported_next() {
+    let scratch = scratch();
+    let data = data(&scratch);
+    std::fs::write(data.join("notes.txt"), b"mine").unwrap();
+    let shown = unexpected(&data);
+    std::fs::write(data.join("later.txt"), b"new").unwrap();
+    let report = repair_root(&data, RepairAction::Delete, &shown).unwrap();
+    assert_eq!(report.items, ["notes.txt"]);
+    assert_eq!(std::fs::read(data.join("later.txt")).unwrap(), b"new");
+    assert_eq!(unexpected(&data), ["later.txt"]);
+    // A listed name of an entry Shellfox owns is never acted on.
+    std::fs::write(data.join(WINDOW_STATE_FILE), b"{}").unwrap();
+    let listed = [WINDOW_STATE_FILE.to_owned(), "later.txt".into()];
+    repair_root(&data, RepairAction::Delete, &listed).unwrap();
+    assert!(data.join(WINDOW_STATE_FILE).is_file() && !data.join("later.txt").exists());
 }
 
 #[cfg(unix)]
@@ -138,7 +156,7 @@ fn links_are_refused_with_their_path_and_deleted_only_as_links() {
     std::fs::create_dir(&target).unwrap();
     std::fs::write(target.join("file"), b"kept").unwrap();
     std::os::unix::fs::symlink(&target, real.join("elsewhere")).unwrap();
-    repair_root(&real, RepairAction::Delete).unwrap();
+    repair_root(&real, RepairAction::Delete, &["elsewhere".into()]).unwrap();
     assert!(!real.join("elsewhere").exists());
     assert_eq!(std::fs::read(target.join("file")).unwrap(), b"kept");
     std::os::unix::fs::symlink(&target, real.join(TERMINAL_HOME_DIRECTORY)).unwrap();
@@ -174,7 +192,7 @@ fn junctions_are_refused_with_their_path_and_deleted_only_as_links() {
     std::fs::create_dir(&target).unwrap();
     std::fs::write(target.join("file"), b"kept").unwrap();
     junction(&real.join("elsewhere"), &target);
-    repair_root(&real, RepairAction::Delete).unwrap();
+    repair_root(&real, RepairAction::Delete, &["elsewhere".into()]).unwrap();
     assert!(std::fs::symlink_metadata(real.join("elsewhere")).is_err());
     assert_eq!(std::fs::read(target.join("file")).unwrap(), b"kept");
     junction(&real.join(TERMINAL_HOME_DIRECTORY), &target);
