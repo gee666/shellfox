@@ -51,31 +51,13 @@ pub(super) fn accept(mobile: Arc<Mobile>, value: RemoteCommand) -> Result<u64> {
         | RemoteCommand::WriteTerminalUpload(_)
         | RemoteCommand::FinishTerminalUpload(_)
         | RemoteCommand::CancelTerminalUpload(_)) => super::uploads::accept(mobile, value),
-        value => {
-            let tier = reservations::command(&value);
-            launch(
-                mobile,
-                CompletionOrigin::Explicit,
-                tier.reserve,
-                move |mobile| tiered(mobile, value, tier),
-            )
-        }
+        value => launch(
+            mobile,
+            CompletionOrigin::Explicit,
+            reservations::command(&value),
+            |mobile| command(mobile, value),
+        ),
     }
-}
-/// A read that outgrew its tier runs once more with the full reservation,
-/// so a large catalog still loads.
-async fn tiered(
-    mobile: Arc<Mobile>,
-    value: RemoteCommand,
-    tier: reservations::Tier,
-) -> Result<serde_json::Value> {
-    let result = command(mobile.clone(), value.clone()).await?;
-    if !tier.retry || reservations::fits(&result, tier.reserve) {
-        return Ok(result);
-    }
-    drop(result);
-    reservations::grow(&mobile).await?;
-    command(mobile, value).await
 }
 fn accept_attachment(mobile: Arc<Mobile>, request: AttachTerminal) -> Result<u64> {
     let executor = runtime()?;

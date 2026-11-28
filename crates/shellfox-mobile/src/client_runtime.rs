@@ -21,7 +21,6 @@ pub(super) const NETWORK: i32 = 10;
 pub(super) const PROTOCOL: i32 = 11;
 pub(super) type Result<T> = std::result::Result<T, i32>;
 pub(super) const SMALL_RESERVE: usize = 16 * 1024;
-pub(super) const EVENT_BUDGET: usize = 32 * 1024 * 1024;
 
 impl Mobile {
     /// Ask the native owner for a dispatch/read_event pass.
@@ -156,7 +155,8 @@ pub(super) fn reserve_locked(
     }
     if s.operations.len() >= 128
         || s.events.len() + s.operations.len() >= 256
-        || s.event_bytes + s.reserved_bytes + reservation > EVENT_BUDGET
+        || s.event_bytes + s.reserved_bytes + reservation > super::reservations::EVENT_BUDGET
+        || !super::reservations::admits(s.operations.values().map(|o| o.reservation), reservation)
     {
         return Err(BUSY);
     }

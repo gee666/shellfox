@@ -234,21 +234,27 @@ Whole outgoing envelopes are limited to 1 MiB and responses to 8 MiB. The adapte
 checks lengths before copying and enforces request deadlines/cancellation with
 Tokio, even if Go never completes. It admits at most 16 clients, 32 bindings per
 client, 128 live operation slots and 256 queued-plus-reserved result slots.
-Response-space reservations keep queued-plus-reserved event storage within 32 MiB
-per client. Each operation reserves room for its method's result plus 64 KiB
-for the event envelope (`client_reservations.rs`). Replies whose protocol
-limits bound them reserve that bound, derived from `PATH_UNITS`,
-`UPLOAD_NAME_UNITS`, `MESSAGE_UNITS` and `POLL_EVENTS`: about 103 KiB for
-receipts with at most one path (directories, interest, upload retention, attach
-metadata, transfer and upload steps) and about 3.9 MiB for a poll's coarse
-events. Idempotent reads bounded only by the 8 MiB response (snapshot, stats,
-profiles, listings, completions, file chunks) reserve 1 MiB first; a result
-that outgrows it is discarded and the read runs once more with the full
-reservation, so a large catalog still loads. Mutations returning a session or
-settings record, `readFile` and `readFileAsset` reserve the full response;
-three full reservations fit beside a poll. A completion still larger than its
-reservation is delivered as a typed `INTERNAL` failure with its envelope
-intact. Typed write,
+Each operation reserves room for its method's result plus 64 KiB for the event
+envelope (`client_reservations.rs`); a new operation is admitted only while
+queued event bytes plus reservations plus its own stay within the 32 MiB budget.
+A completion releases its reservation and is charged at its real size.
+
+- Replies bounded by protocol limits (`PATH_UNITS`, `UPLOAD_NAME_UNITS`,
+  `MESSAGE_UNITS`, `POLL_EVENTS`) reserve that bound: about 103 KiB for
+  receipts with at most one path (directories, interest, upload retention,
+  attach metadata, transfer and upload steps) and about 3.9 MiB for a poll's
+  coarse events. A larger one breaks the protocol and is delivered as a typed
+  `INTERNAL` failure with its envelope intact.
+- Replies bounded only by the 8 MiB response (snapshot, stats, profiles,
+  listings, completions, file chunks, session and settings records) reserve a
+  1 MiB stretch tier, at most three at a time. A larger result is delivered
+  whole and charged at its size, up to 8 MiB + 64 KiB, so admission stays
+  closed until JavaScript reads enough events. Nothing is sent twice.
+- `readFile` and `readFileAsset` reserve the full 8 MiB + 64 KiB.
+
+Queued events plus reservations therefore never exceed 53 MiB per client: the
+32 MiB budget at the last admission plus 7 MiB for each of the three stretch
+operations that may then still complete (`MEMORY_BOUND`). Typed write,
 resize and ACK completions reserve 16 KiB each, allowing the bounded FIFO
 without blocking ACK admission behind generic response reservations. The native
 queue and at most one deferred poll batch are separate bounded storage.
