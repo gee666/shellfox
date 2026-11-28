@@ -44,7 +44,7 @@ while host_running "$(dirname -- "$executable")/shellfox-cli"; do
 done
 actual=$(/usr/bin/sha256sum -- "$package") || failed
 [ "${actual%% *}" = "$expected" ] || failed
-if /usr/bin/pkexec /usr/bin/apt-get install -y "$package"; then
+if /usr/bin/pkexec /usr/bin/apt-get install -y --allow-downgrades "$package"; then
   if [ "$relaunch" = 1 ]; then "$executable" >/dev/null 2>&1 & fi
   rm -rf -- "$work"
 else

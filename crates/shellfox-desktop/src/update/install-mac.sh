@@ -48,7 +48,8 @@ new="$stage/Shellfox.app"
 if mv -- "$bundle" "$old"; then
   if mv -- "$new" "$bundle"; then
     if [ "$relaunch" = 1 ]; then /usr/bin/open -n "$bundle"; fi
-    rm -rf -- "$stage" "$work"
+    # The stage keeps previous.app until the new version has started.
+    rm -rf -- "$work"
     exit 0
   fi
   if ! mv -- "$old" "$bundle"; then

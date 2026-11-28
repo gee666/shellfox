@@ -35,6 +35,7 @@ shellfox-client = { path = "../shellfox-client", features = ["local-host"] }
 shellfox-transport = { path = "../shellfox-transport", features = ["helper"] }
 shellfox-remote = { path = "../shellfox-remote" }
 subtle = "2"
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 tempfile = "3"
@@ -50,7 +51,6 @@ zbus = { version = "=5.19.0", features = ["blocking-api"] }
 shellfox-test-support = { path = "../shellfox-test-support" }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 shellfox-mobile = { path = "../shellfox-mobile" }
-sha2 = "0.10"
 
 [[bin]]
 name = "shellfox-test-supervisor"

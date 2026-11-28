@@ -18,6 +18,8 @@ use tempfile::TempDir;
 mod handoff;
 pub(super) use handoff::Prepared;
 mod instances;
+mod rollback;
+pub(super) use rollback::Package;
 
 #[cfg(any(target_os = "macos", test))]
 mod zip;
@@ -164,7 +166,7 @@ impl Platform {
     pub fn prepare(
         &self,
         file: PathBuf,
-        _version: &Version,
+        version: &Version,
         work: TempDir,
         asset: &super::feed::Asset,
     ) -> Result<Prepared> {
@@ -181,7 +183,7 @@ impl Platform {
             Self::Deb { .. } => {
                 for (field, expected) in [
                     ("Package", "shellfox".to_owned()),
-                    ("Version", deb_version(_version)),
+                    ("Version", deb_version(version)),
                     ("Architecture", deb_arch().into()),
                 ] {
                     let actual = capture(
@@ -194,7 +196,7 @@ impl Platform {
             }
             #[cfg(target_os = "macos")]
             Self::Mac { bundle } => {
-                stage = Some(stage_mac(&file, _version, work.path(), bundle)?);
+                stage = Some(stage_mac(&file, version, work.path(), bundle)?);
                 include_str!("install-mac.sh")
             }
             Self::Manual(reason) => anyhow::bail!("{reason}"),
@@ -207,6 +209,7 @@ impl Platform {
         fs::write(&helper, script)?;
         Ok(Prepared {
             platform: self.clone(),
+            version: version.clone(),
             work,
             helper,
             file,

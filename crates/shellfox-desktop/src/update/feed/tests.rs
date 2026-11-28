@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
@@ -149,4 +150,106 @@ fn stable_release_is_newer_than_its_own_prerelease() {
     let stable = Version::new(0, 10, 0);
     assert!(stable > Version::parse("0.10.0-beta.3").unwrap());
     assert!(Version::parse("0.10.1").unwrap() > Version::parse("0.10.1-rc.1").unwrap());
+}
+
+/// Reads one request head and answers it with `respond(head)`.
+async fn serve_once(listener: &TcpListener, respond: impl FnOnce(&str) -> Vec<u8>) {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut request = Vec::new();
+    while !request.ends_with(b"\r\n\r\n") {
+        request.push(stream.read_u8().await.unwrap());
+    }
+    let reply = respond(&String::from_utf8_lossy(&request).to_ascii_lowercase());
+    let _ = stream.write_all(&reply).await;
+}
+
+#[tokio::test]
+async fn a_dropped_download_continues_from_where_it_stopped() {
+    const BODY: &[u8] = b"a long installer that the network drops halfway";
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let asset = Asset {
+        name: "ShellfoxSetup.exe".into(),
+        url: format!("{origin}/releases/download/v2.0.0/ShellfoxSetup.exe")
+            .parse()
+            .unwrap(),
+        size: BODY.len() as u64,
+        sha256: format!("{:x}", Sha256::digest(BODY)),
+    };
+    let server = tokio::spawn(async move {
+        serve_once(&listener, |_| {
+            let mut reply =
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", BODY.len()).into_bytes();
+            reply.extend_from_slice(&BODY[..20]);
+            reply
+        })
+        .await;
+        serve_once(&listener, |head| {
+            assert!(head.contains("range: bytes=20-"), "{head}");
+            let mut reply = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 20-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                BODY.len() - 1,
+                BODY.len(),
+                BODY.len() - 20
+            )
+            .into_bytes();
+            reply.extend_from_slice(&BODY[20..]);
+            reply
+        })
+        .await;
+    });
+    let feed = Feed::with_urls(
+        format!("{origin}/latest").parse().unwrap(),
+        format!("{origin}/releases").parse().unwrap(),
+    )
+    .unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let file = scratch.path().join("ShellfoxSetup.exe");
+    let error = feed.download(&asset, &file, |_| {}).await.unwrap_err();
+    assert_eq!(
+        shellfox_service::update_download::Failure::of(&error),
+        shellfox_service::update_download::Failure::Offline
+    );
+    let seen = std::sync::Mutex::new(Vec::new());
+    feed.download(&asset, &file, |received| {
+        seen.lock().unwrap().push(received)
+    })
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), BODY);
+    assert_eq!(seen.lock().unwrap().first(), Some(&20));
+    // A verified file is not downloaded again.
+    feed.download(&asset, &file, |_| {}).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_previous_release_is_found_by_its_tag_even_as_a_prerelease() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let json = serde_json::json!({ "tag_name": "v1.0.0-beta.2", "prerelease": true, "assets": [] })
+        .to_string();
+    let server = tokio::spawn(async move {
+        serve_once(&listener, |head| {
+            assert!(head.starts_with("get /tags/v1.0.0-beta.2 "), "{head}");
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{json}",
+                json.len()
+            )
+            .into_bytes()
+        })
+        .await;
+    });
+    let feed = Feed::with_urls(
+        format!("{origin}/latest").parse().unwrap(),
+        format!("{origin}/releases").parse().unwrap(),
+    )
+    .unwrap();
+    let version = Version::parse("1.0.0-beta.2").unwrap();
+    let release = feed
+        .tagged(&version, |_| "ShellfoxSetup.exe".into())
+        .await
+        .unwrap();
+    assert_eq!(release.version, version);
+    server.await.unwrap();
 }

@@ -32,5 +32,8 @@ fn development_builds_report_an_unsupported_installation() {
 fn unknown_update_arguments_are_usage_errors() {
     let (code, _, stderr) = run(&["--cli-update", "--json"]);
     assert_eq!(code, Some(2));
-    assert_eq!(stderr.trim(), "Usage: shellfox update [--check]");
+    assert_eq!(
+        stderr.trim(),
+        "Usage: shellfox update [--check|--resume|--rollback]"
+    );
 }

@@ -108,6 +108,9 @@ fn main() -> Result<()> {
         std::process::exit(code);
     }
     let options = Options::parse(arguments)?;
+    if options.mode == Mode::Shell && update::after_update::forward(&options.desktop_dir) {
+        return Ok(());
+    }
     if options.mode != Mode::Smoke {
         shellfox_service::crash_report::install(
             &options.data_dir,
@@ -126,9 +129,10 @@ fn main() -> Result<()> {
         return finish_frontend(result);
     }
     let show_startup_error = options.mode == Mode::Shell && !options.ui_acceptance;
+    let desktop_dir = options.desktop_dir.clone();
     let startup = app_startup::prepare(&options).inspect_err(|error| {
         if show_startup_error {
-            desktop_errors::startup(error);
+            update::after_update::report(&desktop_dir, error);
         }
     })?;
     let app_startup::Startup::Graphical(owner) = startup else {
@@ -150,7 +154,7 @@ fn main() -> Result<()> {
                 owner.cleanup_until_confirmed();
             }
             if show_startup_error {
-                desktop_errors::startup(&error);
+                update::after_update::report(&desktop_dir, &error);
             }
             return Err(error);
         }
@@ -161,7 +165,7 @@ fn main() -> Result<()> {
     let updater = if options.ui_acceptance || owner.is_none() {
         None
     } else {
-        update::Updater::start()
+        update::Updater::start(options.desktop_dir.clone())
             .map(std::sync::Arc::new)
             .map_err(|error| {
                 eprintln!("Updater unavailable: {error:#}");
@@ -223,7 +227,7 @@ fn main() -> Result<()> {
     let panicked = graphics.is_err();
     finish_frontend(graphics).inspect_err(|error| {
         if show_startup_error && !panicked {
-            desktop_errors::startup(error);
+            update::after_update::report(&desktop_dir, error);
         }
     })
 }
@@ -300,6 +304,7 @@ fn run_graphics(
                 trace_ui_init(trace, "host wait begin");
                 match app_startup::ready(&host, &config, &options) {
                     Ok(app_startup::Ready::Attach(chrome)) => {
+                        update::after_update::started(&options.desktop_dir);
                         if let Some(chrome) = chrome {
                             chrome.install(cx);
                         }

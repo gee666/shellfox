@@ -2,6 +2,7 @@ use super::Platform;
 #[cfg(any(windows, target_os = "macos"))]
 use anyhow::Context;
 use anyhow::{Result, ensure};
+use semver::Version;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -13,9 +14,12 @@ use std::{
 use tempfile::TempDir;
 #[cfg(unix)]
 mod foreground;
+#[cfg(target_os = "macos")]
+pub(super) use foreground::replace_bundle;
 
 pub(in crate::update) struct Prepared {
     pub(super) platform: Platform,
+    pub(super) version: Version,
     pub(super) work: TempDir,
     pub(super) helper: PathBuf,
     pub(super) file: PathBuf,
@@ -25,6 +29,17 @@ pub(in crate::update) struct Prepared {
     pub(super) stage: Option<TempDir>,
 }
 impl Prepared {
+    pub fn version(&self) -> &Version {
+        &self.version
+    }
+    /// Where the replaced app waits until the new version has started.
+    pub fn backup(&self) -> Option<PathBuf> {
+        #[cfg(target_os = "macos")]
+        if let Some(stage) = &self.stage {
+            return Some(stage.path().join("previous.app"));
+        }
+        None
+    }
     /// Only call after confirmed clean shutdown. The script checks the payload
     /// before acknowledging and again after our PID exits.
     pub fn handoff(self, relaunch: bool) -> Result<()> {
@@ -90,12 +105,12 @@ impl Prepared {
                 Platform::Deb { .. } => foreground::apt(&self.file)?,
                 #[cfg(target_os = "macos")]
                 Platform::Mac { bundle } => {
-                    let stage = self.stage.as_ref().context("Missing staged app")?;
-                    if let Err(error) = foreground::replace_bundle(bundle, stage.path()) {
-                        // A failed rollback leaves the previous app in the stage.
-                        let _ = self.stage.map(TempDir::keep);
-                        return Err(error);
-                    }
+                    let stage = self.stage.context("Missing staged app")?;
+                    let replaced = foreground::replace_bundle(bundle, stage.path());
+                    // Success keeps previous.app for a rollback; a failed
+                    // rollback leaves it there too.
+                    let _ = stage.keep();
+                    replaced?;
                 }
                 Platform::Manual(reason) => anyhow::bail!("{reason}"),
             }

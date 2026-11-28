@@ -50,6 +50,7 @@ pub fn dispatch_supervisor_entry() -> anyhow::Result<Option<u32>> {
 #[cfg(test)]
 mod stop_admission_tests;
 pub mod system;
+pub mod update_download;
 mod tab_stats;
 mod terminal_uploads;
 mod terminals;

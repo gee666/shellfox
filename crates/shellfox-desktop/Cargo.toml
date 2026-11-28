@@ -51,7 +51,7 @@ shellfox-client = { path = "../shellfox-client" }
 shellfox-mobile = { path = "../shellfox-mobile" }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-semver = "1"
+semver = { version = "1", features = ["serde"] }
 sha2 = "0.10"
 tempfile = "3"
 reqwest = { package = "zed-reqwest", version = "=0.12.15-zed", default-features = false, features = ["rustls-tls-native-roots"] }

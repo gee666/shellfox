@@ -1,9 +1,16 @@
-//! `shellfox update [--check]` on desktop installs. shellfox-cli forwards it as
-//! `<desktop> --cli-update [--check]` with its stdio. This runs before any
-//! window or host and uses the in-app checks, without the GUI confirmation.
-use super::{Feed, Platform};
+//! `shellfox update [--check|--resume|--rollback]` on desktop installs.
+//! shellfox-cli forwards it as `<desktop> --cli-update [flag]` with its stdio.
+//! This runs before any window or host and uses the in-app checks, without
+//! the GUI confirmation.
+use super::{
+    after_update, check, current,
+    feed::Feed,
+    journal::{self, Phase},
+    platform::Platform,
+};
+use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
-use std::ffi::OsString;
+use std::{ffi::OsString, path::Path};
 
 pub(crate) const FLAG: &str = "--cli-update";
 
@@ -11,12 +18,16 @@ pub(crate) const FLAG: &str = "--cli-update";
 enum Mode {
     Check,
     Install,
+    Resume,
+    Rollback,
 }
 
 fn mode(args: &[OsString]) -> Option<Mode> {
     match args {
         [] => Some(Mode::Install),
-        [check] if check == "--check" => Some(Mode::Check),
+        [flag] if flag == "--check" => Some(Mode::Check),
+        [flag] if flag == "--resume" => Some(Mode::Resume),
+        [flag] if flag == "--rollback" => Some(Mode::Rollback),
         _ => None,
     }
 }
@@ -26,17 +37,19 @@ pub(crate) fn run(args: &[OsString]) -> i32 {
     #[cfg(windows)]
     use_parent_console();
     let Some(mode) = mode(args) else {
-        eprintln!("Usage: shellfox update [--check]");
+        eprintln!("Usage: shellfox update [--check|--resume|--rollback]");
         return 2;
     };
-    let current: Version = env!("SHELLFOX_VERSION").parse().expect("product version");
+    let current = current();
     println!("Installed Shellfox version: {current}");
     let platform = Platform::detect();
     if let Some(reason) = platform.reason() {
         eprintln!("Shellfox: {reason} See {}", super::RELEASES);
         return 3;
     }
-    match update(&platform, &current, mode) {
+    let result = journal::default_desktop_dir()
+        .and_then(|desktop| update(&platform, &current, &desktop, mode));
+    match result {
         Ok(()) => 0,
         Err(error) => {
             eprintln!("Shellfox: {error:#}");
@@ -45,8 +58,57 @@ pub(crate) fn run(args: &[OsString]) -> i32 {
     }
 }
 
-fn update(platform: &Platform, current: &Version, mode: Mode) -> anyhow::Result<()> {
-    use anyhow::Context;
+fn update(platform: &Platform, current: &Version, desktop: &Path, mode: Mode) -> Result<()> {
+    let running = || {
+        ensure!(
+            !platform.instance_running()?,
+            "Shellfox is running. Quit Shellfox and run this command again."
+        );
+        Ok(())
+    };
+    let journal = journal::load(desktop);
+    match mode {
+        Mode::Rollback => {
+            let journal = journal.filter(|j| j.unproven(current)).context(
+                "nothing to roll back. Rollback works until the new version has started once.",
+            )?;
+            running()?;
+            after_update::rollback(
+                desktop,
+                &journal,
+                "rolled back with shellfox update --rollback",
+                false,
+            )?;
+            println!(
+                "Shellfox {} is back. Start Shellfox to use it.",
+                journal.from
+            );
+            println!("To try {} again, run: shellfox update --resume", journal.to);
+            return Ok(());
+        }
+        Mode::Resume => {
+            if let Some(journal) = journal.filter(|j| j.phase == Phase::RolledBack) {
+                journal::clear(desktop);
+                // Windows keeps the rolled-back version installed.
+                if journal.to == *current {
+                    println!("Start Shellfox to run {} again.", journal.to);
+                    return Ok(());
+                }
+            }
+        }
+        Mode::Install | Mode::Check => {
+            if let Some(journal) = journal.filter(|j| j.restored(current)) {
+                println!(
+                    "Shellfox {} was rolled back: {}",
+                    journal.to,
+                    journal.reason.as_deref().unwrap_or("it did not start")
+                );
+                if mode == Mode::Install {
+                    bail!("run shellfox update --resume to try it again");
+                }
+            }
+        }
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -74,21 +136,27 @@ fn update(platform: &Platform, current: &Version, mode: Mode) -> anyhow::Result<
             super::RELEASES
         )
     })?;
-    anyhow::ensure!(
-        !platform.instance_running()?,
-        "Shellfox is running. Use Update in the app, or quit Shellfox and run shellfox update again."
-    );
+    running()?;
     println!("Updating Shellfox {current} -> {latest}");
+    let file = runtime
+        .block_on(check::download(&feed, asset, desktop, |_| {}))
+        .map_err(|error| {
+            let failure = shellfox_service::update_download::Failure::of(&error);
+            error.context(format!(
+                "{} Run: shellfox update --resume",
+                failure.message()
+            ))
+        })?;
     let work = tempfile::Builder::new()
         .prefix("shellfox-update-")
         .tempdir()?;
-    let file = work.path().join(&asset.name);
-    runtime
-        .block_on(feed.download(asset, &file, |_| {}))
-        .context("the update could not be downloaded or verified")?;
     let prepared = platform.prepare(file, latest, work, asset)?;
-    if prepared.install()? {
-        println!("Shellfox {latest} installed.");
+    after_update::record(desktop, &prepared)?;
+    let installed = prepared
+        .install()
+        .inspect_err(|_| journal::clear(desktop))?;
+    if installed {
+        println!("Shellfox {latest} installed. Its first start checks that it works.");
     } else {
         println!("Installing Shellfox {latest}. Start Shellfox again in a few seconds.");
     }
@@ -163,9 +231,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn accepts_only_update_and_check() {
+    fn accepts_update_check_resume_and_rollback() {
         assert_eq!(mode(&[]), Some(Mode::Install));
         assert_eq!(mode(&["--check".into()]), Some(Mode::Check));
+        assert_eq!(mode(&["--resume".into()]), Some(Mode::Resume));
+        assert_eq!(mode(&["--rollback".into()]), Some(Mode::Rollback));
         assert_eq!(mode(&["--json".into()]), None);
         assert_eq!(mode(&["--check".into(), "--check".into()]), None);
     }

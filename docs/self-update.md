@@ -10,7 +10,23 @@ With **Automatic updates** on (Settings > General, on by default), the app downl
 
 **install and restart** opens a confirmation that defaults to Cancel. If shells are open, it says how many will close and that running commands stop. Cancel leaves the download ready and the shells running. External terminals are never closed.
 
-The installer runs only after a clean quit, once the terminal host has stopped, because the update replaces the files the host runs from. A detached helper script checks the download again, waits for the app and its `shellfox-cli --desktop-host` process to exit, then installs. Quitting installs without relaunching; **install and restart** relaunches. If the install fails, the helper shows an error (on Linux only when `zenity` is installed), keeps `install.log` in the temporary `shellfox-update-*` folder, and reopens the old app if you asked for a restart.
+The installer runs only after a clean quit, once the terminal host has stopped, because the update replaces the files the host runs from. A detached helper script checks the download again, waits for the app and its `shellfox-cli --desktop-host` process to exit, then installs. Quitting installs without relaunching; **install and restart** relaunches. If the install fails, the helper shows an error (on Linux only when `zenity` is installed), keeps `install.log` in the temporary `shellfox-update-*` folder, and reopens the old app if you asked for a restart. If the helper can't even start, the app says so and offers the update again.
+
+### Downloads, health check and rollback
+
+Downloads go to `<data root>.desktop/update/downloads` (beside the host data directory, never inside it). A lost connection keeps the partial file. The next try, five minutes later or from the download button, continues it with an HTTP range request. A file that doesn't match the release digest is deleted. The sidebar names the problem: connection, disk space, permissions or a bad download.
+
+Before the installer runs, the app writes `update/state.json` with the old and new version. The first start of the new version is the health check. Once its terminal host is ready, Shellfox deletes the download, the kept copy of the old version and the state file.
+
+If that first start fails, Shellfox goes back to the old version on its own and shows why:
+
+- Windows: Squirrel keeps `app-<old>` beside the new version. Shellfox starts it, and the new `Shellfox.exe` passes every later start to it.
+- macOS: the replaced bundle stays as `previous.app` in the `.Shellfox-update-*` folder beside the app until the new version has started. Going back swaps the two bundles again.
+- Linux: apt keeps no copy, so Shellfox downloads the old version's `.deb` from its release and installs it with `apt-get --allow-downgrades`.
+
+Startup errors with a fix in place, such as unexpected items in the data directory or another Shellfox still open, don't roll back. Their own recovery applies, because the old version would hit the same problem. The update stays pending until a start succeeds.
+
+The restored version skips the failed release for automatic updates and shows the reason under the sidebar notice. The download button tries it again. A newer release installs as usual. If the failed version had already upgraded the data, the old version can't open it, and its error says to run `shellfox update --resume`.
 
 Supported installs:
 
@@ -22,7 +38,11 @@ Anything else, including the Windows ZIP, the Linux `.tar.gz`, other architectur
 
 ## `shellfox update` on a desktop install
 
-When `shellfox-cli` sits next to a desktop binary, `shellfox update [--check]` runs `Shellfox --cli-update [--check]` in the same console (`crates/shellfox-desktop/src/update/cli.rs`). It uses the same release and package checks as the app, with no dialog. It rejects `--json` and remote `--host`.
+When `shellfox-cli` sits next to a desktop binary, `shellfox update [--check|--resume|--rollback]` runs `Shellfox --cli-update [flag]` in the same console (`crates/shellfox-desktop/src/update/cli.rs`). It uses the same release and package checks as the app, with no dialog. It rejects `--json` and remote `--host`.
+
+- `--resume` retries an interrupted download or a release that was rolled back. On Windows, where the rolled-back version is still installed, it only stops passing starts to the old version.
+- `--rollback` goes back to the version the last update replaced. It works until the new version has started once.
+- Plain `update` refuses a release that was rolled back and names `--resume`.
 
 `update` refuses while this installation's app, its desktop host or another `shellfox` command is running. Use the button in the app, or quit Shellfox and run it again. On Linux it installs with `sudo apt-get` when run in a terminal, otherwise `pkexec`. On macOS it swaps the bundle in the foreground. On Windows the helper finishes in the background, because Setup kills every process under the install root, the CLI included. Start Shellfox again a few seconds later.
 
