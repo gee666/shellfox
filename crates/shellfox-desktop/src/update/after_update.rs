@@ -3,11 +3,10 @@
 use super::{
     check, current,
     feed::Feed,
-    journal::{self, Journal, Phase},
+    journal::{self, Journal, Kept, Phase},
     platform::{Package, Platform, Prepared},
 };
 use anyhow::{Context, Result};
-use semver::Version;
 use shellfox_service::startup_error::StartupError;
 use std::path::Path;
 
@@ -21,6 +20,8 @@ pub(super) fn record(desktop_dir: &Path, prepared: &Prepared) -> Result<()> {
             phase: Phase::Installing,
             reason: None,
             backup: prepared.backup(),
+            package: prepared.previous().cloned(),
+            attempts: 0,
         },
     )
 }
@@ -50,6 +51,8 @@ pub(crate) fn started(desktop_dir: &Path) {
     let Some(mut journal) = journal::load(desktop_dir) else {
         return;
     };
+    // Either version runs from an installed package now.
+    let _ = std::fs::remove_dir_all(super::previous::directory(desktop_dir));
     if journal.restored(&current) {
         // The failed version waited in the backup; keep only why it failed.
         if journal
@@ -106,10 +109,19 @@ fn roll_back_failed_start(
         return None;
     }
     // None: fixable in place. The startup error's own recovery applies, and
-    // the update stays pending until a start succeeds.
-    let reason = rollback_reason(error)?;
+    // the update stays pending until a start succeeds. That start explained
+    // itself, so it is not one of `first_start`'s silent attempts.
+    let Some(reason) = rollback_reason(error) else {
+        super::first_start::explained(desktop_dir);
+        return None;
+    };
+    Some(notice(&journal, &reason, restore(&journal, &reason)))
+}
+
+/// What the user reads after a rollback of `journal.to` for `reason`.
+pub(super) fn notice(journal: &Journal, reason: &str, restored: Result<()>) -> String {
     let headline = format!("Shellfox {} could not start: {reason}", journal.to);
-    Some(match restore(&journal, &reason) {
+    match restored {
         Ok(()) => format!(
             "{headline}\n\nGoing back to Shellfox {}. Retry the update from the sidebar later.",
             journal.from
@@ -118,7 +130,7 @@ fn roll_back_failed_start(
             "{headline}\n\nGoing back to Shellfox {} failed: {failure:#}\nRun: shellfox update --rollback",
             journal.from
         ),
-    })
+    }
 }
 
 /// None when rolling back would not help: the error has an in-place fix
@@ -147,7 +159,7 @@ pub(super) fn rollback(
 ) -> Result<()> {
     let platform = Platform::detect();
     let package = if platform.restore_needs_package() {
-        Some(previous_package(&platform, &journal.from, desktop_dir)?)
+        Some(previous_package(&platform, journal, desktop_dir)?)
     } else {
         None
     };
@@ -157,13 +169,31 @@ pub(super) fn rollback(
         &Journal {
             phase: Phase::RolledBack,
             reason: Some(reason.to_owned()),
+            attempts: 0,
             ..journal.clone()
         },
     )
 }
 
-/// Linux: apt keeps no copy of the replaced package, so fetch it again.
-fn previous_package(platform: &Platform, version: &Version, desktop_dir: &Path) -> Result<Package> {
+/// Linux: the package the update kept, or, when there is none, the release's
+/// package downloaded again.
+fn previous_package(platform: &Platform, journal: &Journal, desktop_dir: &Path) -> Result<Package> {
+    let work = || {
+        tempfile::Builder::new()
+            .prefix("shellfox-update-")
+            .tempdir()
+    };
+    if let Some(kept) = journal
+        .package
+        .as_ref()
+        .filter(|kept| super::previous::verified(kept))
+    {
+        return Ok(Package {
+            kept: kept.clone(),
+            work: work()?,
+        });
+    }
+    let version = &journal.from;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -179,10 +209,15 @@ fn previous_package(platform: &Platform, version: &Version, desktop_dir: &Path) 
             .asset
             .with_context(|| format!("release {version} has no verified package"))?;
         let file = check::download(&feed, &asset, desktop_dir, |_| {}).await?;
-        let work = tempfile::Builder::new()
-            .prefix("shellfox-update-")
-            .tempdir()?;
-        Ok(Package { file, asset, work })
+        let kept = Kept {
+            file,
+            size: asset.size,
+            sha256: asset.sha256,
+        };
+        Ok(Package {
+            kept,
+            work: work()?,
+        })
     })
 }
 

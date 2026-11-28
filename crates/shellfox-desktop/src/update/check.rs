@@ -77,7 +77,9 @@ pub(super) async fn run(worker: Arc<Worker>, current: Version, desktop_dir: Path
                             }),
                             |_| {},
                         );
-                        match stage(&feed, &platform, r, asset, &worker, &desktop_dir).await {
+                        match stage(&feed, &platform, r, asset, &worker, &desktop_dir, &current)
+                            .await
+                        {
                             Ok(staged) => {
                                 worker.publish(Some(Notice::Ready), |s| s.prepared = Some(staged));
                                 return;
@@ -152,7 +154,8 @@ fn publish(
 }
 
 /// Downloads, or continues downloading, into the update directory, then
-/// verifies the package for this platform.
+/// verifies the package for this platform. `current`'s own package is kept
+/// where a rollback needs one.
 async fn stage(
     feed: &Feed,
     platform: &Platform,
@@ -160,6 +163,7 @@ async fn stage(
     asset: &feed::Asset,
     worker: &Worker,
     desktop_dir: &Path,
+    current: &Version,
 ) -> Result<Prepared> {
     let file = download(feed, asset, desktop_dir, |received| {
         worker.publish(
@@ -172,11 +176,16 @@ async fn stage(
         );
     })
     .await?;
+    let previous = super::previous::keep(feed, platform, current, desktop_dir).await?;
     let work = tempfile::Builder::new()
         .prefix("shellfox-update-")
         .tempdir()?;
     let (platform, version, asset) = (platform.clone(), release.version.clone(), asset.clone());
-    tokio::task::spawn_blocking(move || platform.prepare(file, &version, work, &asset)).await?
+    let prepared = tokio::task::spawn_blocking(move || {
+        platform.prepare(file, &version, work, asset.size, &asset.sha256)
+    })
+    .await??;
+    Ok(prepared.with_previous(previous))
 }
 
 /// The release file under `<desktop dir>/update/downloads`. Other downloads

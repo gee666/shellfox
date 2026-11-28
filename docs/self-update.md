@@ -18,11 +18,11 @@ Downloads go to `<data root>.desktop/update/downloads` (beside the host data dir
 
 Before the installer runs, the app writes `update/state.json` with the old and new version. The first start of the new version is the health check. Once its terminal host is ready, Shellfox deletes the download, the kept copy of the old version and the state file.
 
-If that first start fails, Shellfox goes back to the old version on its own and shows why:
+If that first start fails, Shellfox goes back to the old version on its own and shows why. A start that crashes or is killed before its terminal host is ready can't report anything, so each launch counts an attempt in the state file. After two such launches the third stops the new version's host, asking first if terminals still run in it, and goes back with the reason "the new version closed unexpectedly":
 
 - Windows: Squirrel keeps `app-<old>` beside the new version. Shellfox starts it, and the new `Shellfox.exe` passes every later start to it.
 - macOS: the replaced bundle stays as `previous.app` in the `.Shellfox-update-*` folder beside the app until the new version has started. Going back swaps the two bundles again.
-- Linux: apt keeps no copy, so Shellfox downloads the old version's `.deb` from its release and installs it with `apt-get --allow-downgrades`.
+- Linux: apt keeps no copy, so while still online the update also downloads and verifies the old version's `.deb` into `update/previous`. Going back installs it with `apt-get --allow-downgrades`, without the network. If the old release has no package for this machine, going back downloads it instead.
 
 Startup errors with a fix in place, such as unexpected items in the data directory or another Shellfox still open, don't roll back. Their own recovery applies, because the old version would hit the same problem. The update stays pending until a start succeeds.
 

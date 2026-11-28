@@ -1,4 +1,5 @@
 use super::Platform;
+use crate::update::journal::Kept;
 #[cfg(any(windows, target_os = "macos"))]
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -27,10 +28,19 @@ pub(in crate::update) struct Prepared {
     pub(super) size: u64,
     #[cfg(target_os = "macos")]
     pub(super) stage: Option<TempDir>,
+    pub(super) previous: Option<Kept>,
 }
 impl Prepared {
     pub fn version(&self) -> &Version {
         &self.version
+    }
+    /// The replaced version's package, kept for a rollback without the network.
+    pub fn with_previous(mut self, previous: Option<Kept>) -> Self {
+        self.previous = previous;
+        self
+    }
+    pub fn previous(&self) -> Option<&Kept> {
+        self.previous.as_ref()
     }
     /// Where the replaced app waits until the new version has started.
     pub fn backup(&self) -> Option<PathBuf> {

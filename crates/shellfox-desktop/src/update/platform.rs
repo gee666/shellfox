@@ -168,9 +168,10 @@ impl Platform {
         file: PathBuf,
         version: &Version,
         work: TempDir,
-        asset: &super::feed::Asset,
+        size: u64,
+        sha256: &str,
     ) -> Result<Prepared> {
-        let sha256 = asset.sha256.clone();
+        let sha256 = sha256.to_owned();
         // Assigned by the Mac arm; every other arm on macOS bails.
         #[cfg(target_os = "macos")]
         let stage;
@@ -214,9 +215,10 @@ impl Platform {
             helper,
             file,
             sha256,
-            size: asset.size,
+            size,
             #[cfg(target_os = "macos")]
             stage,
+            previous: None,
         })
     }
 }

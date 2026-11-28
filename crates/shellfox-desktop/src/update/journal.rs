@@ -32,6 +32,25 @@ pub(crate) struct Journal {
     /// macOS keeps the replaced app bundle here until `to` has started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<PathBuf>,
+    /// Linux keeps the replaced version's verified .deb here until `to` has started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub package: Option<Kept>,
+    /// Launches of `to` that neither reached a ready host nor explained why;
+    /// see `first_start`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attempts: u32,
+}
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+/// A downloaded release file and the size and SHA-256 it was verified against.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Kept {
+    pub file: PathBuf,
+    pub size: u64,
+    pub sha256: String,
 }
 
 /// `<data root>.desktop/update`: downloads and the journal.
@@ -94,6 +113,8 @@ mod tests {
             phase,
             reason: None,
             backup: None,
+            package: None,
+            attempts: 0,
         }
     }
 

@@ -138,8 +138,12 @@ fn update(platform: &Platform, current: &Version, desktop: &Path, mode: Mode) ->
     })?;
     running()?;
     println!("Updating Shellfox {current} -> {latest}");
-    let file = runtime
-        .block_on(check::download(&feed, asset, desktop, |_| {}))
+    let (file, previous) = runtime
+        .block_on(async {
+            let file = check::download(&feed, asset, desktop, |_| {}).await?;
+            let previous = super::previous::keep(&feed, platform, current, desktop).await?;
+            anyhow::Ok((file, previous))
+        })
         .map_err(|error| {
             let failure = shellfox_service::update_download::Failure::of(&error);
             error.context(format!(
@@ -150,7 +154,9 @@ fn update(platform: &Platform, current: &Version, desktop: &Path, mode: Mode) ->
     let work = tempfile::Builder::new()
         .prefix("shellfox-update-")
         .tempdir()?;
-    let prepared = platform.prepare(file, latest, work, asset)?;
+    let prepared = platform
+        .prepare(file, latest, work, asset.size, &asset.sha256)?
+        .with_previous(previous);
     after_update::record(desktop, &prepared)?;
     let installed = prepared
         .install()

@@ -7,7 +7,7 @@
 //! - Linux: apt keeps no copy, so the previous release's .deb is downloaded
 //!   and installed as a downgrade.
 use super::Platform;
-use crate::update::{feed::Asset, journal::Journal};
+use crate::update::journal::{Journal, Kept};
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use anyhow::Context;
 use anyhow::Result;
@@ -19,8 +19,7 @@ use tempfile::TempDir;
 /// The previous version's verified package, for platforms that need one.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(in crate::update) struct Package {
-    pub file: PathBuf,
-    pub asset: Asset,
+    pub kept: Kept,
     pub work: TempDir,
 }
 
@@ -90,8 +89,13 @@ impl Platform {
             #[cfg(target_os = "linux")]
             Self::Deb { .. } => {
                 let package = _package.context("The previous Shellfox package is missing")?;
-                let prepared =
-                    self.prepare(package.file, &journal.from, package.work, &package.asset)?;
+                let prepared = self.prepare(
+                    package.kept.file,
+                    &journal.from,
+                    package.work,
+                    package.kept.size,
+                    &package.kept.sha256,
+                )?;
                 if relaunch {
                     prepared.handoff(true)
                 } else {
@@ -169,6 +173,8 @@ mod tests {
             phase: Phase::Installing,
             reason: None,
             backup: None,
+            package: None,
+            attempts: 0,
         };
         assert_eq!(platform.previous_executable(&journal), None);
         assert!(platform.restore(&journal, None, false).is_err());

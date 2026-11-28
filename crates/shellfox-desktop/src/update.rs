@@ -3,8 +3,10 @@ pub(crate) mod after_update;
 mod check;
 pub(crate) mod cli;
 mod feed;
+pub(crate) mod first_start;
 mod journal;
 mod platform;
+mod previous;
 
 pub(crate) mod view;
 use anyhow::Result;

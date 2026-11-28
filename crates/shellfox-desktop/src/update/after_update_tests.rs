@@ -1,4 +1,5 @@
 use super::*;
+use semver::Version;
 use std::fs;
 
 fn previous() -> Version {
@@ -14,6 +15,8 @@ fn installing(desktop: &Path, backup: Option<std::path::PathBuf>) {
             phase: Phase::Installing,
             reason: None,
             backup,
+            package: None,
+            attempts: 0,
         },
     )
     .unwrap();
@@ -79,6 +82,8 @@ fn data_upgraded_by_the_failed_version_points_to_resume() {
             phase: Phase::RolledBack,
             reason: None,
             backup: None,
+            package: None,
+            attempts: 0,
         },
     )
     .unwrap();
@@ -134,6 +139,8 @@ fn the_restored_version_keeps_the_reason_but_not_the_failed_bundle() {
             phase: Phase::RolledBack,
             reason: Some("host exited".into()),
             backup: Some(stage.join("previous.app")),
+            package: None,
+            attempts: 0,
         },
     )
     .unwrap();
@@ -152,4 +159,34 @@ fn only_update_stages_are_removed() {
     fs::create_dir_all(other.join("Shellfox.app")).unwrap();
     assert!(!remove_backup(&other.join("Shellfox.app")));
     assert!(other.exists());
+}
+
+#[test]
+fn a_kept_package_rolls_back_offline_and_a_ready_start_deletes_it() {
+    use sha2::Digest;
+    let desktop = tempfile::tempdir().unwrap();
+    let directory = super::super::previous::directory(desktop.path());
+    fs::create_dir_all(&directory).unwrap();
+    let file = directory.join("shellfox_0.0.1_amd64.deb");
+    fs::write(&file, b"deb").unwrap();
+    let kept = Kept {
+        file: file.clone(),
+        size: 3,
+        sha256: format!("{:x}", sha2::Sha256::digest(b"deb")),
+    };
+    let journal = Journal {
+        from: previous(),
+        to: current(),
+        phase: Phase::Installing,
+        reason: None,
+        backup: None,
+        package: Some(kept.clone()),
+        attempts: 0,
+    };
+    // No feed is reached: the kept file is verified and used as it is.
+    let package = previous_package(&Platform::Manual("test"), &journal, desktop.path()).unwrap();
+    assert_eq!(package.kept, kept);
+    journal::save(desktop.path(), &journal).unwrap();
+    started(desktop.path());
+    assert!(!directory.exists());
 }
