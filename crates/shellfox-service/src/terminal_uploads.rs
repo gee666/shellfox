@@ -112,12 +112,13 @@ impl Service {
             .flat_map(|session| &session.tabs)
             .filter_map(|tab| Uuid::parse_str(&tab.id.to_string()).ok())
             .collect();
-        let swept = (|| {
-            if inbox.retention() != settings.upload_retention() {
-                inbox.set_retention(settings.upload_retention())?;
-            }
-            inbox.expire(&|tab| tabs.contains(&tab))
-        })();
+        let retention = settings.upload_retention();
+        let swept = if inbox.retention() == retention {
+            Ok(())
+        } else {
+            inbox.set_retention(retention)
+        }
+        .and_then(|()| inbox.expire(&|tab| tabs.contains(&tab)));
         if let Err(error) = swept {
             eprintln!("Terminal upload cleanup failed; it will retry: {error}");
             return self.retry_uploads(revision);

@@ -28,9 +28,7 @@ pub(crate) fn version<'de, D: serde::Deserializer<'de>>(
 ) -> std::result::Result<u8, D::Error> {
     integer(de, u8::MAX.into()).map(|n| n as u8)
 }
-pub(crate) fn count<'de, D: serde::Deserializer<'de>>(
-    de: D,
-) -> std::result::Result<u32, D::Error> {
+pub(crate) fn count<'de, D: serde::Deserializer<'de>>(de: D) -> std::result::Result<u32, D::Error> {
     integer(de, u32::MAX.into()).map(|n| n as u32)
 }
 pub(crate) fn version_patch<'de, D: serde::Deserializer<'de>>(
