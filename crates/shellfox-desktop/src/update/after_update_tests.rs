@@ -108,6 +108,8 @@ fn errors_with_an_in_place_fix_or_without_an_update_are_not_rolled_back() {
     installing(desktop.path(), None);
     let other = anyhow::Error::new(shellfox_service::local::OtherBuildRunning);
     assert!(roll_back_failed_start(desktop.path(), &other, never).is_none());
+    let quit = anyhow::Error::new(crate::data_repair::Declined).context("Host startup ended.");
+    assert!(roll_back_failed_start(desktop.path(), &quit, never).is_none());
     // The 0.10.0-beta.5 incident: the repair flow fixes it, a rollback would not.
     let foreign = anyhow::anyhow!("refused").context(StartupError::DataDirUnexpectedItems {
         root: desktop.path().into(),

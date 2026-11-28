@@ -122,12 +122,13 @@ fn roll_back_failed_start(
 }
 
 /// None when rolling back would not help: the error has an in-place fix
-/// (a typed recoverable startup error) or another Shellfox is still open.
+/// (a typed recoverable startup error), another Shellfox is still open, or
+/// the user chose Quit at the data folder question.
 fn rollback_reason(error: &anyhow::Error) -> Option<String> {
-    if error
-        .chain()
-        .any(|cause| cause.is::<shellfox_service::local::OtherBuildRunning>())
-    {
+    if error.chain().any(|cause| {
+        cause.is::<shellfox_service::local::OtherBuildRunning>()
+            || cause.is::<crate::data_repair::Declined>()
+    }) {
         return None;
     }
     match StartupError::find(error) {
