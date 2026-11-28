@@ -2,14 +2,16 @@ import { failure, type AppError, type TerminalApi, type TerminalEvent } from '..
 import type { RemoteHostEvent, RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../../../src/shared/remote-contracts';
 import { remotePairResponseSchema, remotePayloadSchemas, remotePeerIdSchema } from '../../../src/shared/remote-schemas';
 import type { HostClient, ClientState, RemoteClientOptions } from '../client/host-client';
-import { RemoteOperations } from '../client/operations';
-import { connectionError, parseResponse, RemoteClientError, waitForRetry } from '../client/protocol';
+import { RemoteOperations, type RequestOptions } from '../client/operations';
+import { connectionError, hostBusy, parseResponse, RemoteClientError, waitForRetry } from '../client/protocol';
 import { z } from 'zod';
 import { RustRemoteClient, rustRemoteMethods, type NativeRemoteBinding } from './remote-adapter';
 import type { NativeTerminalBinding } from './adapter';
 import { OperationPump, NativeOperationError, type NativeClientEvents } from './operation-pump';
 import { coarsePollSchema, type NativeOperation, type CoarseHostEvent } from './native-events';
 import { NativeTerminalDriver, registerNativeTerminal, type NativeExecute } from './native-terminal';
+import { AdmissionAbortError, AdmissionTimeoutError, type AdmissionOptions } from './admission';
+import { LatestOnly, SharedReads } from './request-sharing';
 
 interface Run {
   abort: AbortController; pump?: OperationPump; suspended: boolean;
@@ -23,6 +25,11 @@ interface Run {
   interrupt?: () => void;
 }
 const allowedMethod = z.enum(rustRemoteMethods);
+/** Reads with no host side effect. Identical ones in flight share a request. */
+const sharedReads = new Set<z.infer<typeof allowedMethod>>([
+  'getSnapshot', 'getTerminalProfiles', 'getHomeDirectory', 'getUploadDeleteHours', 'getSessionStats',
+  'listFiles', 'readFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory',
+]);
 
 /** Existing mobile presentation, backed by the remote-only shared Rust client. */
 export class RustHostClient extends RemoteOperations implements HostClient {
@@ -32,6 +39,8 @@ export class RustHostClient extends RemoteOperations implements HostClient {
   private readonly listeners = new Set<(event: RemoteHostEvent) => void>();
   private readonly stateListeners = new Set<(state: ClientState) => void>();
   private readonly driver: NativeTerminalDriver;
+  private readonly reads = new SharedReads();
+  private readonly visibility = new LatestOnly<RemoteRequestPayload<'setVisibleSessions'>, unknown>();
   readonly terminalApi: Pick<TerminalApi, 'attachTerminal' | 'takeTerminalControl' | 'writeTerminal'
     | 'resizeTerminal' | 'acknowledgeTerminal' | 'detachTerminal'> = {
     attachTerminal: input => this.attachTerminal(input), takeTerminalControl: input => this.takeTerminalControl(input),
@@ -93,7 +102,7 @@ export class RustHostClient extends RemoteOperations implements HostClient {
   }
   stop(): void { this.stopRun('disconnected'); }
 
-  async request<M extends RemoteMethod>(method: M, payload: RemoteRequestPayload<M>): Promise<RemoteResponse<M>> {
+  async request<M extends RemoteMethod>(method: M, payload: RemoteRequestPayload<M>, options: RequestOptions = {}): Promise<RemoteResponse<M>> {
     // These operations must use the bound native engine, never raw JS.
     if (method === 'attachTerminal' || method === 'writeTerminal' || method === 'acknowledgeTerminal') {
       return parseResponse(method, failure('UNSUPPORTED', 'Use the native terminal binding for this operation.'));
@@ -102,18 +111,42 @@ export class RustHostClient extends RemoteOperations implements HostClient {
     if (!supported.success) return parseResponse(method, failure('UNSUPPORTED', 'This Rust client does not support this remote operation yet.'));
     const parsed = remotePayloadSchemas[supported.data].safeParse(payload);
     if (!parsed.success) return parseResponse(method, failure('VALIDATION', 'Invalid remote operation.'));
+    const name = supported.data, input = parsed.data;
+    const priority: AdmissionOptions['priority'] = options.background ? 'background' : 'user';
+    const scope = this.state.connectionId;
+    const start = (remote: RustRemoteClient) => remote.operation(name, input);
+    // Interest is a replaceable value: send it in order, only the latest that is waiting.
+    if (name === 'setVisibleSessions') {
+      const sessions = remotePayloadSchemas.setVisibleSessions.parse(input);
+      return this.respond(method, await this.visibility.run(scope, sessions,
+        next => this.execute(remote => remote.operation('setVisibleSessions', next), { priority })));
+    }
+    if (!sharedReads.has(name)) return this.respond(method, await this.execute(start, { priority }));
+    const cancelled = failure('VALIDATION', 'Remote operation cancelled.', true);
+    return this.respond(method, await this.reads.run(`${scope}\n${name}\n${JSON.stringify(input)}`, options.signal,
+      signal => this.execute(start, { priority, signal }), cancelled));
+  }
+
+  /** An invalid host result fails the call like a broken connection would. */
+  private respond<M extends RemoteMethod>(method: M, raw: unknown): RemoteResponse<M> {
+    try { return parseResponse(method, raw); }
+    catch (error) { return parseResponse(method, { ok: false, error: connectionError(error) }); }
+  }
+
+  /** Resolves with the raw host result or a failure; never rejects. */
+  private async execute(start: (remote: RustRemoteClient) => Promise<string>,
+    options: AdmissionOptions): Promise<unknown> {
     const pump = this.run?.pump;
     if (!pump || this.state.status !== 'connected' || this.run?.suspended || this.run?.restart) {
-      return parseResponse(method, this.state.lastError ? { ok: false, error: this.state.lastError }
-        : failure('NATIVE_UNAVAILABLE', 'Remote host is not connected.', true));
+      return this.state.lastError ? { ok: false, error: this.state.lastError }
+        : failure('NATIVE_UNAVAILABLE', 'Remote host is not connected.', true);
     }
     try {
-      const event = await pump.invoke(() => pump.remote.operation(supported.data, parsed.data));
-      return parseResponse(method, event.result);
+      return (await pump.invoke(() => start(pump.remote), options)).result;
     } catch (error) {
-      return parseResponse(method, error instanceof NativeOperationError && error.status === 1
-        ? failure('VALIDATION', 'Too many pending remote operations.', true)
-        : { ok: false, error: connectionError(error) });
+      if (error instanceof AdmissionAbortError) return failure('VALIDATION', error.message, true);
+      return error instanceof AdmissionTimeoutError || error instanceof NativeOperationError && error.status === 1
+        ? { ok: false, error: hostBusy } : { ok: false, error: connectionError(error) };
     }
   }
 

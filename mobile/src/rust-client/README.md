@@ -17,6 +17,14 @@ coarse native results and deduplicates connection notifications. It never reads
 terminal output. Completion origin is explicit through `internal: boolean`;
 internal ACK/input/resize successes are not presentation events.
 
+Native admits only three generic operations at a time, since each reserves an
+8 MiB result, and the long poll holds one. The pump therefore queues work rather
+than failing it: at most eight in flight, user actions ahead of background
+refreshes, FIFO within each, and a start that native refuses retries in its
+place. Work that waits 20 s for a slot fails with "The host is busy"; background
+callers do not show that. Identical reads in flight share one request, and
+`setVisibleSessions` sends in order, only the latest waiting value.
+
 Each Rust client registers a terminal driver by its stable `terminalApi` object.
 `TerminalView` uses that registration to choose `RustTerminalView`, without
 changes to App or SessionScreen props. The driver creates, configures and binds

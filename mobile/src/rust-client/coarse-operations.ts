@@ -1,3 +1,4 @@
+import { Admission, AdmissionAbortError, type AdmissionOptions } from './admission';
 import { positiveDecimalSchema } from './identifiers';
 
 interface Completion { operationId: string; status: number }
@@ -16,7 +17,6 @@ export class CoarseOperationError extends Error {
 interface Pending<E> {
   resolve(event: E): void;
   reject(error: Error): void;
-  timer: ReturnType<typeof setTimeout>;
 }
 
 /** Coarse bounded pull. Native owns all terminal chunks, rendering and ACKs. */
@@ -30,12 +30,13 @@ export class CoarseOperations<E extends Completion> {
   private signalled = false;
   private timer?: ReturnType<typeof setTimeout>;
   private unsubscribe?: () => void;
+  private readonly admission: Admission;
 
   constructor(private readonly bridge: CoarseBridge<E>,
     private readonly observe: (event: E) => void,
     private readonly failed: (error: Error) => void,
-    private readonly limit = 8,
-  ) {}
+    limit = 8,
+  ) { this.admission = new Admission(limit); }
 
   start(): void {
     if (this.started || this.closed) return;
@@ -44,27 +45,60 @@ export class CoarseOperations<E extends Completion> {
     if (this.unsubscribe) this.wake(); else this.schedule();
   }
 
-  async invoke(action: () => Promise<string>): Promise<E> {
+  /**
+   * Waits for a slot rather than failing while this client or native is busy.
+   * The signal also cancels a dispatched operation: pass one only for reads.
+   */
+  async invoke(action: () => Promise<string>, options: AdmissionOptions = {}): Promise<E> {
     if (this.closed) throw new Error('Native client is closed.');
-    if (this.pending.size + this.starting >= this.limit) throw new CoarseOperationError(1);
-    this.starting++;
-    let id: string;
-    try { id = positiveDecimalSchema.parse(await action()); } finally { this.starting--; }
-    if (this.closed) {
-      void this.bridge.cancel(id).catch(() => undefined);
-      throw new Error('Native client is closed.');
-    }
-    const early = this.early.get(id);
-    this.early.delete(id);
-    if (this.starting === 0) this.early.clear();
-    if (early) return this.result(early);
-    return new Promise<E>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
+    const deadline = Date.now() + (options.waitMs ?? 20000);
+    const ticket = this.admission.ticket();
+    for (;;) {
+      await this.admission.acquire(options, deadline, ticket);
+      let released = false;
+      const release = (refused = false) => { if (!released) { released = true; this.admission.release(refused); } };
+      if (this.closed) { release(); throw new Error('Native client is closed.'); }
+      this.starting++;
+      let id: string;
+      try { id = positiveDecimalSchema.parse(await action()); }
+      catch (error) {
+        // Native BUSY at start: nothing was sent. Retry in the same place in line.
+        const refused = error instanceof CoarseOperationError && error.status === 1;
+        release(refused);
+        if (refused) continue;
+        throw error;
+      } finally { this.starting--; }
+      if (this.closed) {
+        release();
         void this.bridge.cancel(id).catch(() => undefined);
-        reject(new Error('Remote operation timed out. Its outcome may be uncertain.'));
-      }, 35000);
-      this.pending.set(id, { resolve, reject, timer });
+        throw new Error('Native client is closed.');
+      }
+      const early = this.early.get(id);
+      this.early.delete(id);
+      if (this.starting === 0) this.early.clear();
+      if (early) { release(); return this.result(early); }
+      return this.completion(id, release, options.signal);
+    }
+  }
+
+  private completion(id: string, release: () => void, signal?: AbortSignal): Promise<E> {
+    return new Promise<E>((resolve, reject) => {
+      const settle = (finish: () => void) => {
+        clearTimeout(timer); signal?.removeEventListener('abort', abort);
+        this.pending.delete(id); release(); finish();
+      };
+      const cancel = (error: Error) => settle(() => {
+        void this.bridge.cancel(id).catch(() => undefined);
+        reject(error);
+      });
+      const abort = () => cancel(new AdmissionAbortError());
+      const timer = setTimeout(() => cancel(new Error('Remote operation timed out. Its outcome may be uncertain.')), 35000);
+      signal?.addEventListener('abort', abort, { once: true });
+      this.pending.set(id, {
+        resolve: event => settle(() => resolve(event)),
+        reject: error => settle(() => reject(error)),
+      });
+      if (signal?.aborted) abort();
     });
   }
 
@@ -73,10 +107,9 @@ export class CoarseOperations<E extends Completion> {
     this.closed = true;
     clearTimeout(this.timer);
     this.unsubscribe?.();
-    for (const work of this.pending.values()) {
-      clearTimeout(work.timer);
-      work.reject(new Error('Remote client stopped.'));
-    }
+    const stopped = new Error('Remote client stopped.');
+    this.admission.close(stopped);
+    for (const work of [...this.pending.values()]) work.reject(stopped);
     this.pending.clear(); this.early.clear();
     await this.bridge.close();
   }
@@ -112,7 +145,6 @@ export class CoarseOperations<E extends Completion> {
         // explicit JS poll call. Resolve that ID; never strand its waiter.
         const work = this.pending.get(event.operationId);
         if (work) {
-          this.pending.delete(event.operationId); clearTimeout(work.timer);
           try { work.resolve(this.result(event)); } catch (error) {
             work.reject(error instanceof Error ? error : new Error('Invalid native result.'));
           }

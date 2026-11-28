@@ -21,6 +21,12 @@ export function connectionError(error: unknown): AppError {
   };
 }
 
+/** The request waited its bound for a free slot and never reached the host. */
+export const hostBusy: AppError = { code: 'VALIDATION', message: 'The host is busy. Try again in a moment.', retryable: true };
+export function isHostBusy(error: AppError): boolean {
+  return error.code === hostBusy.code && error.message === hostBusy.message;
+}
+
 // Keep the method/response relationship without casting a union to a generic result.
 const parsers: { [M in RemoteMethod]: { parse(raw: unknown): RemoteResponse<M> } } = responseSchemas;
 export function parseResponse<M extends RemoteMethod>(method: M, raw: unknown): RemoteResponse<M> {

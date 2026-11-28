@@ -1,9 +1,16 @@
 import type { RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../../../src/shared/remote-contracts';
 import { createFileApi } from '../../../src/shared/file-api';
 
+export interface RequestOptions {
+  /** Refreshes the user did not ask for: they yield to user actions and never warn. */
+  background?: boolean;
+  /** Abandons a read the caller no longer needs, such as on unmount. */
+  signal?: AbortSignal;
+}
+
 /** Convenience methods retain the shared request and Result types. */
 export abstract class RemoteOperations {
-  abstract request<M extends RemoteMethod>(method: M, payload: RemoteRequestPayload<M>): Promise<RemoteResponse<M>>;
+  abstract request<M extends RemoteMethod>(method: M, payload: RemoteRequestPayload<M>, options?: RequestOptions): Promise<RemoteResponse<M>>;
 
   readonly files = createFileApi({
     list: input => this.request('listFiles', input),
@@ -37,7 +44,7 @@ export abstract class RemoteOperations {
   clearSessionError(input: RemoteRequestPayload<'clearSessionError'>) { return this.request('clearSessionError', input); }
   setSessionEnv(input: RemoteRequestPayload<'setSessionEnv'>) { return this.request('setSessionEnv', input); }
   setTerminalEnv(input: RemoteRequestPayload<'setTerminalEnv'>) { return this.request('setTerminalEnv', input); }
-  getUploadDeleteHours() { return this.request('getUploadDeleteHours', {}); }
+  getUploadDeleteHours(options?: RequestOptions) { return this.request('getUploadDeleteHours', {}, options); }
   setUploadDeleteHours(input: RemoteRequestPayload<'setUploadDeleteHours'>) { return this.request('setUploadDeleteHours', input); }
   setVisibleSessions(input: RemoteRequestPayload<'setVisibleSessions'>) { return this.request('setVisibleSessions', input); }
   resolveDirectory(input: RemoteRequestPayload<'resolveDirectory'>) { return this.request('resolveDirectory', input); }
