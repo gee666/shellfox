@@ -151,6 +151,7 @@ fn reselect(anchor: &Path, state: &State) -> Result<PathBuf> {
         &State {
             phase: Phase::Installing,
             reason: None,
+            attempts: 0,
             ..state.clone()
         },
     )?;
@@ -235,6 +236,7 @@ where
                     installation: installation.clone(),
                     phase: Phase::Installing,
                     reason: None,
+                    attempts: 0,
                 },
             )?;
             layout::activate(anchor, &installation).inspect_err(|_| health::clear(anchor))?;

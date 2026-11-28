@@ -26,6 +26,7 @@ fn updated() -> (tempfile::TempDir, PathBuf, State) {
         installation,
         phase: Phase::Installing,
         reason: None,
+        attempts: 0,
     };
     save(&anchor, &state).unwrap();
     (temp, anchor, state)
@@ -89,4 +90,41 @@ fn rollback_without_a_record_selects_the_original_version() {
     assert_eq!(rollback(&anchor, "manual").unwrap(), "0.10.0");
     assert!(!anchor.join(POINTER).exists());
     assert!(load(&anchor).is_none());
+}
+
+#[test]
+fn runs_that_closed_silently_twice_stop_the_host_and_select_the_previous_version() {
+    let (_temp, anchor, state) = updated();
+    for attempt in 1..=SILENT_FAILURES {
+        let state = load(&anchor).unwrap();
+        counted(&anchor, state, || panic!("no stop yet")).unwrap();
+        assert_eq!(load(&anchor).unwrap().attempts, attempt);
+    }
+    // A host that could not be stopped keeps this version selected.
+    let refused = counted(&anchor, load(&anchor).unwrap(), || anyhow::bail!("busy"));
+    assert!(refused.is_err() && anchor.join(POINTER).exists());
+    let mut stopped = false;
+    let error = counted(&anchor, load(&anchor).unwrap(), || {
+        stopped = true;
+        Ok(())
+    })
+    .unwrap_err()
+    .to_string();
+    assert!(stopped && !anchor.join(POINTER).exists());
+    assert!(
+        error.contains("the new version closed unexpectedly"),
+        "{error}"
+    );
+    let saved = load(&anchor).unwrap();
+    assert_eq!((saved.phase, saved.attempts), (Phase::RolledBack, 0));
+    assert_eq!(saved.to, state.to);
+}
+
+#[test]
+fn an_explained_failure_resets_the_silent_count() {
+    let (_temp, anchor, state) = updated();
+    counted(&anchor, state.clone(), || Ok(())).unwrap();
+    let error = anyhow::Error::new(StartupError::OtherVersionRunning);
+    failed_start(&anchor, &load(&anchor).unwrap(), &error);
+    assert_eq!(load(&anchor).unwrap().attempts, 0);
 }

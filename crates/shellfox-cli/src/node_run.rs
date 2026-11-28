@@ -96,6 +96,7 @@ pub fn run(
             }
             drop(runtime);
             let target = target()?;
+            crate::headless_health::host_starting(&target)?;
             return crate::headless_health::host_run_result(host_run(&target, selection, json, watch));
         }
         Action::HostStatus => {
