@@ -54,6 +54,8 @@ export interface SettingsDto {
   version: 1; pythonPath?: string | null; accentColor: string; backgroundColor: string; adapterId: AdapterId; shellId: ShellId;
   shellExecutable: string | null; processRules: ProcessRule[]; historyPageSize: number;
   sessionSettleHours: number; sessionDeleteHours: number;
+  /** Hours the host keeps finished terminal uploads; 0 keeps them. Hosts omit the default, 24. */
+  uploadDeleteHours?: number;
   autoUpdate: boolean;
   terminalProfileId?: string | null;
   /** New terminals inherit these values; session variables override them. */
