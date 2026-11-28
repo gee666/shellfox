@@ -35,14 +35,12 @@ vi.mock('./ConnectionStatus', () => ({ ConnectionStatus: () => null }));
 vi.mock('./StatusIndicator', () => ({ StatusIndicator: () => null }));
 afterEach(cleanup);
 
-function machine(id: string, uploadDeleteHours?: number): MachineView {
+function machine(id: string): MachineView {
   const client = new RemoteClient(id, new TestTransport(), { createClientId: () => ids.client });
-  const hostSnapshot = snapshot([]);
-  if (uploadDeleteHours !== undefined) hostSnapshot.settings = { ...hostSnapshot.settings, uploadDeleteHours };
   return {
     peer: { id, hostname: id, online: true, addresses: [] }, client,
     state: { peerId: id, status: 'connected', lastError: null, connectionId: `${id}:1` },
-    snapshot: hostSnapshot, snapshotConnectionId: `${id}:1`, busyTabIds: {},
+    snapshot: snapshot([]), snapshotConnectionId: `${id}:1`, busyTabIds: {},
   };
 }
 function setup(machines: MachineView[]) {
@@ -62,28 +60,34 @@ describe.each(['android', 'ios'])('host upload retention on %s', os => {
   it('shows each host value and saves a choice to that host only', async () => {
     native.platform.OS = os;
     const first = machine('linux');
-    const second = machine('windows', 0);
+    const second = machine('windows');
+    vi.spyOn(first.client, 'getUploadDeleteHours').mockResolvedValue(success({ hours: 24 }));
+    vi.spyOn(second.client, 'getUploadDeleteHours').mockResolvedValue(success({ hours: 0 }));
     const saveFirst = vi.spyOn(first.client, 'setUploadDeleteHours');
-    const saveSecond = vi.spyOn(second.client, 'setUploadDeleteHours').mockResolvedValue(success(second.snapshot!.settings));
-    const model = setup([first, second]);
-    expect(screen.getByRole('button', { name: 'Delete terminal uploads after: 1 day' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Delete terminal uploads after: Never' }));
+    const saveSecond = vi.spyOn(second.client, 'setUploadDeleteHours').mockResolvedValue(success({ hours: 168 }));
+    setup([first, second]);
+    expect(await screen.findByRole('button', { name: 'Delete terminal uploads after: 1 day' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete terminal uploads after: Never' }));
     expect(screen.queryByRole('button', { name: 'Never' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '7 days' }));
-    await waitFor(() => expect(model.refresh).toHaveBeenCalledExactlyOnceWith(second.client));
+    expect(await screen.findByRole('button', { name: 'Delete terminal uploads after: 7 days' })).toBeInTheDocument();
     expect(saveSecond).toHaveBeenCalledExactlyOnceWith({ hours: 168 });
     expect(saveFirst).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('reports a host that cannot save it', async () => {
+  it('hides the control on a host that predates it and reports a failed save', async () => {
     native.platform.OS = os;
-    const host = machine('old-host');
-    vi.spyOn(host.client, 'setUploadDeleteHours').mockResolvedValue(failure('VALIDATION', 'Remote request could not be completed.'));
-    const model = setup([host]);
-    fireEvent.click(screen.getByRole('button', { name: 'Delete terminal uploads after: 1 day' }));
+    const old = machine('old-host');
+    const current = machine('new-host');
+    vi.spyOn(old.client, 'getUploadDeleteHours').mockResolvedValue(failure('VALIDATION', 'Remote request could not be completed.'));
+    vi.spyOn(current.client, 'getUploadDeleteHours').mockResolvedValue(success({ hours: 24 }));
+    vi.spyOn(current.client, 'setUploadDeleteHours').mockResolvedValue(failure('STORAGE_FAILED', 'Host metadata operation failed.'));
+    const model = setup([old, current]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete terminal uploads after: 1 day' }));
+    expect(screen.getAllByRole('button', { name: /^Delete terminal uploads after/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: '1 hour' }));
     await waitFor(() => expect(model.report).toHaveBeenCalledOnce());
-    expect(model.refresh).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Delete terminal uploads after: 1 day' })).toBeInTheDocument();
   });
 });

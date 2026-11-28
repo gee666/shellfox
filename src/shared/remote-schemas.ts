@@ -1,16 +1,17 @@
 import { z } from 'zod';
-import { changedEventSchema, terminalEventSchema, requestSchemas as managerRequestSchemas, responseSchemas as managerResponseSchemas, resultSchema, envVarsSchemaFor, idSchema, errorSchema, settingsSchema } from './schemas';
+import { changedEventSchema, terminalEventSchema, requestSchemas as managerRequestSchemas, responseSchemas as managerResponseSchemas, resultSchema, envVarsSchemaFor, idSchema, errorSchema } from './schemas';
 import { uploadRequestSchemas, uploadResponseSchemas } from './terminal-upload-schemas';
 
 // Uploads are remote-only. They do not grant local renderer filesystem access.
-// Upload retention is the one host setting besides terminalEnv a peer may change.
+// Hours the host keeps finished terminal uploads, 0 for always. Kept out of the settings
+// DTO, which peers that predate it parse strictly.
 const uploadDeleteHoursSchema = z.object({ hours: z.number().int().min(0).max(720) }).strict();
-export const requestSchemas = { ...managerRequestSchemas, ...uploadRequestSchemas, setUploadDeleteHours: uploadDeleteHoursSchema };
-export const responseSchemas = { ...managerResponseSchemas, ...uploadResponseSchemas, setUploadDeleteHours: resultSchema(settingsSchema) };
+export const requestSchemas = { ...managerRequestSchemas, ...uploadRequestSchemas, getUploadDeleteHours: z.object({}).strict(), setUploadDeleteHours: uploadDeleteHoursSchema };
+export const responseSchemas = { ...managerResponseSchemas, ...uploadResponseSchemas, getUploadDeleteHours: resultSchema(uploadDeleteHoursSchema), setUploadDeleteHours: resultSchema(uploadDeleteHoursSchema) };
 
 // Encoded JSON must fit both loopback and tailnet request readers.
 export const REMOTE_REQUEST_BYTES = 1024 * 1024;
-export const remoteMethods = ['beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk', 'finishFileWrite', 'cancelFileTransfer', 'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset', 'getSnapshot', 'getSessionStats', 'getTerminalProfiles', 'attachTerminal', 'takeTerminalControl', 'writeTerminal', 'resizeTerminal', 'closeTab', 'acknowledgeTerminal', 'detachTerminal', 'createSession', 'addTab', 'activateSession', 'renameSession', 'renameTab', 'reorderTabs', 'setSessionPinned', 'settleSession', 'unsettleSession', 'deleteSession', 'clearSessionError', 'getHomeDirectory', 'resolveDirectory', 'createDirectory', 'completeDirectory', 'setSessionEnv', 'setTerminalEnv', 'setUploadDeleteHours', 'setVisibleSessions', 'beginTerminalUpload', 'writeTerminalUpload', 'finishTerminalUpload', 'cancelTerminalUpload'] as const;
+export const remoteMethods = ['beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk', 'finishFileWrite', 'cancelFileTransfer', 'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset', 'getSnapshot', 'getSessionStats', 'getTerminalProfiles', 'attachTerminal', 'takeTerminalControl', 'writeTerminal', 'resizeTerminal', 'closeTab', 'acknowledgeTerminal', 'detachTerminal', 'createSession', 'addTab', 'activateSession', 'renameSession', 'renameTab', 'reorderTabs', 'setSessionPinned', 'settleSession', 'unsettleSession', 'deleteSession', 'clearSessionError', 'getHomeDirectory', 'resolveDirectory', 'createDirectory', 'completeDirectory', 'setSessionEnv', 'setTerminalEnv', 'getUploadDeleteHours', 'setUploadDeleteHours', 'setVisibleSessions', 'beginTerminalUpload', 'writeTerminalUpload', 'finishTerminalUpload', 'cancelTerminalUpload'] as const;
 export const remoteMethodSchema = z.enum(remoteMethods);
 export const remotePeerIdSchema = z.string().min(1).max(200).regex(/^[a-zA-Z0-9_.:-]+$/);
 export const remoteHostnameSchema = z.string().min(1).max(63).regex(/^[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$/);

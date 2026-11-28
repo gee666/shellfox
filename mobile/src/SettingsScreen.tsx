@@ -163,7 +163,7 @@ export function SettingsScreen({
               {machine?.state.status === 'connected' && machine.snapshot && machine.snapshotConnectionId === machine.state.connectionId && (
                 <React.Fragment key={machine.state.connectionId}>
                   <HostEnvironmentSettings machine={machine} refresh={model.refresh} disabled={busy} />
-                  <HostUploadSettings machine={machine} refresh={model.refresh} run={run} disabled={busy} />
+                  <HostUploadSettings machine={machine} run={run} disabled={busy} />
                 </React.Fragment>
               )}
               {machine?.state.status === 'awaiting-approval' && (

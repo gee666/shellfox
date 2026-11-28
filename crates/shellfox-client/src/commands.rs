@@ -25,6 +25,7 @@ impl<T: OutboundTransport> Client<T> {
             RemoteCommand::ClearSessionError(request) => self.command_response(request).await,
             RemoteCommand::SetSessionEnv(request) => self.command_response(request).await,
             RemoteCommand::SetTerminalEnv(request) => self.command_response(request).await,
+            RemoteCommand::GetUploadDeleteHours(request) => self.command_response(request).await,
             RemoteCommand::SetUploadDeleteHours(request) => self.command_response(request).await,
             RemoteCommand::SetVisibleSessions(request) => self.command_response(request).await,
             RemoteCommand::AttachTerminal(request) => self.command_response(request).await,

@@ -48,7 +48,6 @@ impl RemoteService<'_> {
             .map_err(host_error)?;
         checked(self.session(&snapshot, input.session_id)?)
     }
-    /// The host settings a peer may change: terminal environment and upload retention.
     /// The result must still project to the v1 settings DTO before it is saved.
     fn save_remote_settings(
         &self,
@@ -266,10 +265,23 @@ impl RemoteService<'_> {
                 terminal_env: Some(input.env),
                 ..Default::default()
             }),
+            GetUploadDeleteHours(_) => {
+                let settings = self.service.host().global_settings().map_err(host_error)?;
+                checked(wire::UploadDeleteHours {
+                    hours: settings.upload_delete_hours,
+                })
+            }
             SetUploadDeleteHours(input) => {
-                self.save_remote_settings(shellfox_core::SettingsPatch {
-                    upload_delete_hours: Some(input.hours),
-                    ..Default::default()
+                let settings = self
+                    .service
+                    .host()
+                    .save_global_settings(shellfox_core::SettingsPatch {
+                        upload_delete_hours: Some(input.hours),
+                        ..Default::default()
+                    })
+                    .map_err(host_error)?;
+                checked(wire::UploadDeleteHours {
+                    hours: settings.upload_delete_hours,
                 })
             }
             CloseTab(input) => {

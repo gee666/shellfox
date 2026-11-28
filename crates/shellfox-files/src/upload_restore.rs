@@ -3,6 +3,10 @@
 //! Only an entry shaped like one Shellfox writes is touched: a UUID-named private directory
 //! with one uploaded file, its marker, or the stage of an interrupted upload. Anything else in
 //! the inbox, such as a link or a file the user added, is left alone and never blocks it.
+//!
+//! One accepted limit: a file someone creates, say through the file explorer, as the only
+//! file in a new UUID-named folder of the inbox looks exactly like a 0.10.0-beta.5/6 upload,
+//! which has no marker, and expires by its modification time.
 use crate::{
     content, paths,
     upload_inbox::SavedUpload,

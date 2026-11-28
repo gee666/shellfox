@@ -50,7 +50,6 @@ pub fn facts(platform: &str) -> ManagerFacts {
             history_page_size: 17,
             session_settle_hours: 48.0,
             session_delete_hours: 1440.0,
-            upload_delete_hours: 24,
             auto_update: false,
             terminal_env: vec![core::EnvVar { name: "GLOBAL".into(), value: "kept".into() }],
         }),

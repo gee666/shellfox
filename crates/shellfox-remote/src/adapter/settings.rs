@@ -2,15 +2,23 @@ use super::*;
 
 /// The complete persisted settings DTO has the same validated v1 wire fields.
 /// This preserves omitted vs explicit-null profiles and all host-only settings.
+/// `uploadDeleteHours` is not among them: peers that predate it parse this DTO strictly.
 pub fn persisted_settings(settings: &core::Settings) -> AdapterResult<wire::SettingsDto> {
     settings
         .validate()
         .map_err(|_| AdapterError::InvalidFacts {
             context: "persisted global settings",
         })?;
-    let bytes = serde_json::to_vec(settings).map_err(|_| AdapterError::InvalidFacts {
-        context: "persisted global settings",
-    })?;
+    let bytes = settings
+        .beta_compatible_json()
+        .and_then(|value| {
+            serde_json::to_vec(&value).map_err(|_| {
+                core::Error::new(core::ErrorCode::Internal, "Settings encoding failed.")
+            })
+        })
+        .map_err(|_| AdapterError::InvalidFacts {
+            context: "persisted global settings",
+        })?;
     wire::decode(&bytes).map_err(|_| AdapterError::InvalidFacts {
         context: "global settings wire DTO",
     })
@@ -38,7 +46,6 @@ pub fn manager_snapshot_with_settings_visible(
         history_page_size: settings.history_page_size,
         session_settle_hours: settings.session_settle_hours,
         session_delete_hours: settings.session_delete_hours,
-        upload_delete_hours: settings.upload_delete_hours,
         auto_update: settings.auto_update,
         terminal_env: settings.terminal_env.clone(),
     });

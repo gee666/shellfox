@@ -29,3 +29,16 @@ fn full_persisted_settings_preserve_every_field_and_nullable_profile_state() {
         assert!(persisted_settings(&settings).is_err());
     }
 }
+/// Phones and hosts from the 0.10.0-beta builds parse this DTO strictly, and an updater
+/// rollback can pair them with this build.
+#[test]
+fn upload_retention_never_travels_in_the_settings_dto() {
+    let settings = shellfox_core::Settings {
+        upload_delete_hours: 168,
+        ..Default::default()
+    };
+    let wire = serde_json::to_value(persisted_settings(&settings).unwrap()).unwrap();
+    assert!(wire.get("uploadDeleteHours").is_none());
+    let bytes = serde_json::to_vec(&wire).unwrap();
+    shellfox_protocol::decode::<shellfox_protocol::SettingsDto>(&bytes).unwrap();
+}

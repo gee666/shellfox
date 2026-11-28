@@ -4,7 +4,7 @@ use crate::native_metadata_fixture as native_metadata;
 use shellfox_transport::incoming::PeerIdentity;
 
 #[tokio::test]
-async fn a_peer_sets_the_host_upload_retention_and_reads_it_back() {
+async fn a_peer_sets_and_reads_the_host_upload_retention_outside_the_settings_dto() {
     let data = crate::tests::scratch();
     let approval_data = crate::tests::scratch();
     let mut owner = approval_owner(approval_data.path()).await;
@@ -32,8 +32,12 @@ async fn a_peer_sets_the_host_upload_retention_and_reads_it_back() {
         actor: actor.clone(),
         command: RemoteCommand::SetUploadDeleteHours(wire::SetUploadDeleteHours { hours }),
     };
+    let get = OwnerCommand::Execute {
+        actor: actor.clone(),
+        command: RemoteCommand::GetUploadDeleteHours(wire::GetUploadDeleteHours {}),
+    };
     let saved = dispatch(&mut service, &mut state, set(168)).await.unwrap();
-    assert_eq!(saved["uploadDeleteHours"], 168);
+    assert_eq!(saved, serde_json::json!({"hours": 168}));
     assert_eq!(
         service
             .host()
@@ -42,11 +46,22 @@ async fn a_peer_sets_the_host_upload_retention_and_reads_it_back() {
             .upload_delete_hours,
         168
     );
+    let read = dispatch(&mut service, &mut state, get).await.unwrap();
+    assert_eq!(read, serde_json::json!({"hours": 168}));
+    // Peers that predate the field parse settings strictly, so it never travels in them.
+    let settings = dispatch(
+        &mut service,
+        &mut state,
+        OwnerCommand::Execute {
+            actor: actor.clone(),
+            command: RemoteCommand::SetTerminalEnv(wire::SetTerminalEnv { env: vec![] }),
+        },
+    )
+    .await
+    .unwrap();
+    assert!(settings.get("uploadDeleteHours").is_none());
     let saved = dispatch(&mut service, &mut state, set(0)).await.unwrap();
-    assert_eq!(saved["uploadDeleteHours"], 0);
-    // The default is left out, so peers that predate the field still read the settings.
-    let saved = dispatch(&mut service, &mut state, set(24)).await.unwrap();
-    assert!(saved.get("uploadDeleteHours").is_none());
+    assert_eq!(saved, serde_json::json!({"hours": 0}));
     assert_eq!(
         dispatch(&mut service, &mut state, set(721))
             .await

@@ -164,7 +164,18 @@ impl Validate for SetTerminalEnv {
     }
 }
 method!(SetTerminalEnv, SettingsDto, "setTerminalEnv");
-/// Hours finished terminal uploads are kept on the host; 0 keeps them.
+/// Hours finished terminal uploads are kept on the host; 0 keeps them. Not part of
+/// `SettingsDto`, which peers that predate it parse strictly.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UploadDeleteHours {
+    pub hours: u32,
+}
+impl Validate for UploadDeleteHours {
+    fn validate(&self) -> Result<(), ValidationError> {
+        ensure(self.hours <= 720)
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SetUploadDeleteHours {
@@ -175,7 +186,24 @@ impl Validate for SetUploadDeleteHours {
         ensure(self.hours <= 720)
     }
 }
-method!(SetUploadDeleteHours, SettingsDto, "setUploadDeleteHours");
+method!(
+    SetUploadDeleteHours,
+    UploadDeleteHours,
+    "setUploadDeleteHours"
+);
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GetUploadDeleteHours {}
+impl Validate for GetUploadDeleteHours {
+    fn validate(&self) -> Result<(), ValidationError> {
+        Ok(())
+    }
+}
+method!(
+    GetUploadDeleteHours,
+    UploadDeleteHours,
+    "getUploadDeleteHours"
+);
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SetVisibleSessions {

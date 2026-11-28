@@ -85,12 +85,6 @@ fn default_delete() -> f64 {
 fn yes() -> bool {
     true
 }
-fn upload_delete() -> u32 {
-    24
-}
-fn is_upload_delete_default(hours: &u32) -> bool {
-    *hours == upload_delete()
-}
 
 /// Legacy Manager settings, not core::Preferences. Reads preserve host-specific fields.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -113,13 +107,6 @@ pub struct SettingsDto {
     pub session_settle_hours: f64,
     #[serde(default = "default_delete")]
     pub session_delete_hours: f64,
-    /// Hours a finished terminal upload is kept, 0 for always. Omitted at the default
-    /// of 24, so clients that predate it still read the settings.
-    #[serde(
-        default = "upload_delete",
-        skip_serializing_if = "is_upload_delete_default"
-    )]
-    pub upload_delete_hours: u32,
     #[serde(default = "yes")]
     pub auto_update: bool,
     #[serde(
@@ -142,7 +129,6 @@ impl Validate for SettingsDto {
             self.session_delete_hours.is_finite()
                 && (1.0..=87600.0).contains(&self.session_delete_hours),
         )?;
-        ensure(self.upload_delete_hours <= 720)?;
         color(&self.accent_color)?;
         color(&self.background_color)?;
         for path in [&self.python_path, &self.shell_executable]

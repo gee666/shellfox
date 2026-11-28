@@ -22,7 +22,7 @@ fn all_remote_command_names_match_the_complete_active_ts_allowlist() {
     let expected: Vec<String> =
         serde_json::from_str(include_str!("fixtures/remote-methods.json")).unwrap();
     assert_eq!(REMOTE_METHODS, expected);
-    assert_eq!(REMOTE_METHODS.len(), 44);
+    assert_eq!(REMOTE_METHODS.len(), 45);
 }
 #[test]
 fn remaining_types_roundtrip_active_zod_validated_fixture_shapes() {
@@ -44,6 +44,7 @@ fn remaining_types_roundtrip_active_zod_validated_fixture_shapes() {
             "writeTerminalUpload" => contract::<WriteTerminalUpload>(&fixture),
             "finishTerminalUpload" => contract::<FinishTerminalUpload>(&fixture),
             "cancelTerminalUpload" => contract::<CancelTerminalUpload>(&fixture),
+            "getUploadDeleteHours" => contract::<GetUploadDeleteHours>(&fixture),
             "setUploadDeleteHours" => contract::<SetUploadDeleteHours>(&fixture),
             _ => panic!("Fixture method not covered"),
         }

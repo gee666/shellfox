@@ -108,7 +108,7 @@ fn neither_private_prefixes_nor_native_trust_methods_are_added() {
     reject::<8>(&client);
     reject::<9>(&client);
     assert!(transport.calls.lock().unwrap().is_empty());
-    assert_eq!(REMOTE_METHODS.len(), 44);
+    assert_eq!(REMOTE_METHODS.len(), 45);
     assert!(!REMOTE_METHODS.contains(&DESKTOP_LAUNCH_NAMESPACE));
     assert!(serde_json::from_value::<RemoteCommand>(
         json!({"method":DESKTOP_LAUNCH_NAMESPACE,"payload":{"operation":"discover"}})

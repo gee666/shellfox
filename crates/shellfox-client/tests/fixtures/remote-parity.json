@@ -314,6 +314,16 @@
     }
   },
   {
+    "method": "getUploadDeleteHours",
+    "payload": {},
+    "response": {
+      "ok": true,
+      "value": {
+        "hours": 168
+      }
+    }
+  },
+  {
     "method": "setUploadDeleteHours",
     "payload": {
       "hours": 168
@@ -321,34 +331,7 @@
     "response": {
       "ok": true,
       "value": {
-        "version": 1,
-        "terminalEnv": [],
-        "autoUpdate": true,
-        "accentColor": "#ec4899",
-        "backgroundColor": "#111016",
-        "adapterId": "embedded-pty",
-        "shellId": "pwsh",
-        "terminalProfileId": "pwsh",
-        "shellExecutable": null,
-        "historyPageSize": 10,
-        "sessionSettleHours": 1.5,
-        "sessionDeleteHours": 36.5,
-        "processRules": [
-          {
-            "id": "00000000-0000-4000-8000-000000000099",
-            "label": "Pi",
-            "enabled": true,
-            "executableBasenames": [
-              "node.exe"
-            ],
-            "executablePaths": [],
-            "scriptPathSuffixes": [
-              "pi/dist/cli.js"
-            ]
-          }
-        ],
-        "pythonPath": null,
-        "uploadDeleteHours": 168
+        "hours": 168
       }
     }
   }
