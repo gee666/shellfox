@@ -123,7 +123,7 @@ impl Root {
                         window,
                         cx,
                     ),
-                    Err(error) => root.error = Some(error.message),
+                    Err(error) => root.notifications.error(error.message),
                 }
                 cx.notify();
             });
@@ -196,10 +196,10 @@ impl Root {
                 match result {
                     Ok((session, snapshot, tab_error)) => {
                         if let Some(error) = tab_error {
-                            root.error = Some(error);
+                            root.notifications.error(error);
                         }
                         if let Err(error) = root.peers.catalog(&cycle, snapshot) {
-                            root.error = Some(error.to_string());
+                            root.notifications.error(error.to_string());
                         } else if current && same_dialog {
                             root.dialogs.current = None;
                             root.select_peer_session(cycle.clone(), session, None, _window, cx);

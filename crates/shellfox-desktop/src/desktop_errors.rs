@@ -1,4 +1,4 @@
-//! Native startup/shutdown errors, even when no renderer exists.
+//! Native startup errors, shown before any window exists.
 
 use shellfox_service::startup_error::StartupError;
 
@@ -30,21 +30,6 @@ fn startup_text(error: &anyhow::Error) -> Option<String> {
         },
     };
     Some(format!("{}\n\n{}", typed.message(), typed.advice()))
-}
-
-pub(crate) fn shutdown(cx: &gpui::App) -> bool {
-    #[cfg(windows)]
-    {
-        cx.foreground_executor().spawn(async {
-            crate::native_dialog::alert("Shutdown could not be confirmed. Shellfox is still open. Retry quit after pending work finishes.");
-        }).detach();
-        true
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = cx;
-        false
-    }
 }
 
 #[cfg(test)]

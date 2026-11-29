@@ -207,8 +207,8 @@ impl Root {
             if let Some(files) = &mut self.files.panel {
                 files.visible = true;
             }
-            self.error =
-                Some("Wait for the original save to finish before changing sources.".into());
+            self.notifications
+                .error("Wait for the original save to finish before changing sources.".into());
             cx.notify();
             return None;
         }
@@ -216,7 +216,7 @@ impl Root {
             if let Some(files) = &mut self.files.panel {
                 files.visible = true;
             }
-            self.error=Some("The original draft is retained. Explicitly discard it before opening Files for another source.".into());
+            self.notifications.error("The original draft is retained. Explicitly discard it before opening Files for another source.".into());
             cx.notify();
             return None;
         }
@@ -286,8 +286,9 @@ impl Root {
         }
         self.cancel_file_operation(cx);
         if self.files.panel.as_ref().is_some_and(Files::busy) {
-            self.error =
-                Some("Wait for the original save to complete before discarding its draft.".into());
+            self.notifications.error(
+                "Wait for the original save to complete before discarding its draft.".into(),
+            );
             cx.notify();
             return;
         }

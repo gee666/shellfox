@@ -2,7 +2,7 @@ use super::{
     Editor, EditorFile, FileOperation, Preview, editor_state::SaveSnapshot, pending::FileAction,
     terminal_links::SourcePosition,
 };
-use crate::{field::Field, root::Root};
+use crate::{chrome::Condition, field::Field, root::Root};
 use gpui::{AppContext, Context};
 use shellfox_files::{EditorCancellation, ErrorCode, FileError, ReadResult};
 
@@ -303,14 +303,16 @@ impl Root {
                         files.document_error = Some(error.to_string());
                     }
                 }
+                let failure = files.document_error.clone();
                 if presented
                     && continue_on_save
-                    && files.document_error.is_none()
+                    && failure.is_none()
                     && !editor.dirty(cx)
                     && let Some(action) = files.pending_file_action.take()
                 {
                     root.perform_file_action(action, cx);
                 }
+                root.notifications.outcome(Condition::FileSave, failure);
                 cx.notify();
             });
         })

@@ -39,7 +39,7 @@ impl Root {
         let binding = match binding {
             Ok(binding) => binding,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 cx.notify();
                 return;
             }
@@ -56,7 +56,7 @@ impl Root {
         let cycle = match self.peers.begin(&peer) {
             Ok(value) => value,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 cx.notify();
                 return;
             }
@@ -102,7 +102,7 @@ impl Root {
                             }
                             Ok(false) => return,
                             Err(error) => {
-                                root.error = Some(error.to_string());
+                                root.notifications.error(error.to_string());
                                 root.peers.phase(
                                     &cycle,
                                     source::Phase::Reconnecting,

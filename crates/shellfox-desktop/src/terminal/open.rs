@@ -174,7 +174,7 @@ impl TerminalView {
                 semantic_refresh: None,
                 cursor_reset_epoch: 0,
                 status: status.into(),
-                notice: None,
+                notices: Vec::new(),
                 failed: false,
                 control_blocked: false,
                 closing: false,

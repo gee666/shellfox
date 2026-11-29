@@ -38,7 +38,7 @@ impl Root {
             return true;
         }
         if let Err(error) = self.sync_app_guard(cx) {
-            self.error = Some(error.to_string());
+            self.notifications.error(error.to_string());
             cx.notify();
             return false;
         }
@@ -75,21 +75,21 @@ impl Root {
                     _ if system_end => 0,
                     Ok(count) => count,
                     Err(error) => {
-                        root.error = Some(format!("Owned terminal status is unavailable; cleanup is not confirmed: {error:#}"));
+                        root.notifications.sticky(format!("Owned terminal status is unavailable; cleanup is not confirmed: {error:#}"));
                         cx.notify();
                         return;
                     }
                 };
                 if root.block_close(cx) { return; }
                 if let Err(error) = root.sync_app_guard(cx) {
-                    root.error = Some(error.to_string());
+                    root.notifications.error(error.to_string());
                     cx.notify();
                     return;
                 }
                 let restart = restart && !system_end;
                 let target = if restart || system_end {
                     if let Err(error) = OtherWindows::inspect(window.window_handle(), cx) {
-                        root.error = Some(error.to_string());
+                        root.notifications.error(error.to_string());
                         cx.notify();
                         return;
                     }
@@ -114,8 +114,8 @@ impl Root {
                         root.close.confirmation = Some(confirmation);
                         root.open_quit_dialog(window, cx);
                     }
-                    Ok(CloseDecision::Blocked(_)) => root.error = Some("Save/discard files and await pending operations before closing.".into()),
-                    Err(error) => root.error = Some(error.to_string()),
+                    Ok(CloseDecision::Blocked(_)) => root.notifications.error("Save/discard files and await pending operations before closing.".into()),
+                    Err(error) => root.notifications.error(error.to_string()),
                 }
                 cx.notify();
             });

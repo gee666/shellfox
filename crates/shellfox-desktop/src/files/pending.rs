@@ -81,6 +81,9 @@ impl Root {
         }
         files.document_error = None;
         files.image_editor = None;
+        // The unsaved draft is gone by choice; its save failure no longer applies.
+        self.notifications
+            .release(&crate::chrome::Condition::FileSave);
         self.perform_file_action(action, cx);
         cx.notify();
     }

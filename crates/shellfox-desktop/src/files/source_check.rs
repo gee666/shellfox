@@ -54,7 +54,7 @@ impl Root {
         if self.files_source_current() {
             true
         } else {
-            self.error = Some(
+            self.notifications.error(
                 "Files belong to another or retired source. Return to it or reopen explicitly."
                     .into(),
             );

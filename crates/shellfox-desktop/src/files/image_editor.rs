@@ -303,6 +303,9 @@ impl Root {
                         draft.error = Some(error.to_string());
                     }
                 }
+                let failure = draft.error.clone();
+                root.notifications
+                    .outcome(crate::chrome::Condition::FileSave, failure);
                 cx.notify();
             });
         })

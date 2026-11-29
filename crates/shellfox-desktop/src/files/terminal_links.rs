@@ -119,7 +119,7 @@ impl Root {
             match scope.guest_from(&target.path, live_directory.as_deref()) {
                 Ok(path) => path,
                 Err(error) => {
-                    self.error = Some(error.to_string());
+                    self.notifications.error(error.to_string());
                     cx.notify();
                     return;
                 }
@@ -188,7 +188,7 @@ impl Root {
             match scope.guest(&target.path) {
                 Ok(path) => path,
                 Err(error) => {
-                    self.error = Some(error.to_string());
+                    self.notifications.error(error.to_string());
                     cx.notify();
                     return;
                 }

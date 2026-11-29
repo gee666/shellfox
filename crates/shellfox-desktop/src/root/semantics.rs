@@ -225,7 +225,10 @@ impl Root {
         if let Err(error) = result {
             // Do not leave an old native tree representing a different dialog/document.
             self.semantics.native = None;
-            self.error = Some(format!("Native accessibility unavailable: {error}"));
+            self.notifications.raise(
+                crate::chrome::Condition::Accessibility,
+                format!("Native accessibility unavailable: {error}"),
+            );
             cx.notify();
         }
     }

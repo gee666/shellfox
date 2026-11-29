@@ -119,7 +119,7 @@ impl Root {
             return;
         }
         let Some(client) = self.host.clone() else {
-            self.error = Some("Shared host is not ready.".into());
+            self.notifications.error("Shared host is not ready.".into());
             cx.notify();
             return;
         };
@@ -235,9 +235,6 @@ impl Root {
                             }
                         }
                         if root.accept_snapshot(snapshot, cx) {
-                            if !matches!(after, AfterAction::Refresh | AfterAction::Remember) {
-                                root.error = None;
-                            }
                             if preferences_changed {
                                 root.apply_terminal_preferences(window, cx);
                             }
@@ -266,7 +263,7 @@ impl Root {
                                 }
                             }
                             if receipt_unavailable {
-                                root.error = Some("Session reply received, but its original target receipt is unavailable; this window's selection was not changed.".into());
+                                root.notifications.error("Session reply received, but its original target receipt is unavailable; this window's selection was not changed.".into());
                             }
                             if let Some((id, _)) = open_history {
                                 root.add_tab(id, window, cx);
@@ -274,7 +271,7 @@ impl Root {
                         }
                     }
                     Ok(_) => {
-                        root.error = Some("Host returned an unexpected metadata response.".into())
+                        root.notifications.error("Host returned an unexpected metadata response.".into())
                     }
                     Err(error) if matches!(after, AfterAction::Remember) => {
                         if activated_session.is_some_and(|(id, fence)| {
@@ -341,7 +338,8 @@ impl Root {
             .and_then(|session| self.profile_for_directory(&session.cwd))
             .and_then(|profile| ProfileId::new(profile).ok());
         let Some(profile_id) = profile else {
-            self.error = Some("No discovered interactive terminal profile is available.".into());
+            self.notifications
+                .error("No discovered interactive terminal profile is available.".into());
             cx.notify();
             return;
         };

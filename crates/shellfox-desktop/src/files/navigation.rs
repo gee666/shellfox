@@ -19,7 +19,7 @@ impl Root {
             .get(&id)
             .and_then(|view| view.read(cx).working_directory())
         else {
-            self.error = Some("The shell has not reported a local current directory. Open Files to browse manually.".into());
+            self.notifications.error("The shell has not reported a local current directory. Open Files to browse manually.".into());
             cx.notify();
             return;
         };
@@ -63,7 +63,8 @@ impl Root {
         } else if let Some(cwd) = cwd {
             cwd
         } else {
-            self.error = Some("The remote tab has no reported current directory.".into());
+            self.notifications
+                .error("The remote tab has no reported current directory.".into());
             cx.notify();
             return;
         };
@@ -121,7 +122,7 @@ impl Root {
             return;
         };
         if !files.backend.is_local() {
-            self.error = Some(
+            self.notifications.error(
                 "Enter a folder path on the selected peer; the local OS picker cannot browse it."
                     .into(),
             );
@@ -144,7 +145,8 @@ impl Root {
             let result = prompt.await;
             let _ = root.update_in(cx, |root, _, cx| {
                 if !root.files_result_current(epoch, &backend) {
-                    root.error = Some("Folder selection belongs to a retired local source.".into());
+                    root.notifications
+                        .error("Folder selection belongs to a retired local source.".into());
                     cx.notify();
                     return;
                 }
@@ -156,7 +158,7 @@ impl Root {
                         root.list_files(path.to_string_lossy().into_owned(), cx);
                     }
                     Ok(None) => {}
-                    Err(_) => root.error = Some("Folder picker failed.".into()),
+                    Err(_) => root.notifications.error("Folder picker failed.".into()),
                 }
                 cx.notify();
             });
@@ -182,8 +184,8 @@ impl Root {
             return;
         };
         if !files.backend.is_local() {
-            self.error =
-                Some("A peer path cannot be opened in this machine's file explorer.".into());
+            self.notifications
+                .error("A peer path cannot be opened in this machine's file explorer.".into());
             cx.notify();
             return;
         }
@@ -197,7 +199,8 @@ impl Root {
             let result = task.await;
             let _ = root.update(cx, |root, cx| {
                 if !root.files_result_current(epoch, &backend) {
-                    root.error = Some("Explorer result belongs to a retired source.".into());
+                    root.notifications
+                        .error("Explorer result belongs to a retired source.".into());
                     cx.notify();
                     return;
                 }
@@ -206,19 +209,17 @@ impl Root {
                         if stat.kind == EntryKind::Directory {
                             match url::Url::from_directory_path(&stat.path) {
                                 Ok(uri) => cx.open_url(uri.as_str()),
-                                Err(()) => {
-                                    root.error = Some(
-                                        "Cannot open this directory in the system explorer.".into(),
-                                    )
-                                }
+                                Err(()) => root.notifications.error(
+                                    "Cannot open this directory in the system explorer.".into(),
+                                ),
                             }
                         } else if stat.kind == EntryKind::File {
                             cx.reveal_path(std::path::Path::new(&stat.path));
                         } else {
-                            root.error = Some("Unsupported file type.".into());
+                            root.notifications.error("Unsupported file type.".into());
                         }
                     }
-                    Err(error) => root.error = Some(error.to_string()),
+                    Err(error) => root.notifications.error(error.to_string()),
                 }
                 cx.notify();
             });

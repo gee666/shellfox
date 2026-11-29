@@ -48,7 +48,7 @@ impl Root {
     pub(crate) fn select_local_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.peer_ui.pending_create = None;
         if let Err(error) = self.peers.choose(source::Source::Local) {
-            self.error = Some(error.to_string());
+            self.notifications.error(error.to_string());
             return;
         }
         self.hide_v1_terminals(cx);
@@ -153,7 +153,7 @@ impl Root {
         self.tabs.profile_menu = None;
         self.hide_settings(cx);
         if let Err(error) = self.peers.choose(source::Source::Peer(peer.clone())) {
-            self.error = Some(error.to_string());
+            self.notifications.error(error.to_string());
             return;
         }
         if self.peers.peers.get(&peer).is_some_and(|state| {
@@ -223,7 +223,8 @@ impl Root {
             .entry(cycle.peer.clone())
             .or_default();
         let Some(next) = nav.checked_add(1) else {
-            self.error = Some("Peer navigation epoch exhausted.".into());
+            self.notifications
+                .error("Peer navigation epoch exhausted.".into());
             return;
         };
         *nav = next;
@@ -234,7 +235,7 @@ impl Root {
         };
         let previous = selection(self);
         if let Err(error) = self.peers.select(&cycle, session, tab) {
-            self.error = Some(error.to_string());
+            self.notifications.error(error.to_string());
         } else {
             self.reveal_peer_session(&cycle, session);
             if selection(self) != previous {
@@ -259,7 +260,7 @@ impl Root {
         let owner_connected = state.owner_connected;
         self.retire_peer_views(&peer, cx);
         if let Err(error) = self.peers.retire(&peer) {
-            self.error = Some(error.to_string());
+            self.notifications.error(error.to_string());
         }
         self.peer_ui.legacy.remove(&peer);
         self.retire_v1_terminals(&peer);
@@ -286,13 +287,16 @@ impl Root {
             };
             let _ = root.update_in(cx, |root, window, cx| {
                 if let Err(error) = local {
-                    root.error = Some(format!("Peer withdrawal failed: {error:#}"));
+                    root.notifications
+                        .error(format!("Peer withdrawal failed: {error:#}"));
                 }
                 match owner {
                     Ok(Some(NativeResponse::Remote(state))) => {
                         root.accept_peer_remote(state, window, cx)
                     }
-                    Err(error) => root.error = Some(format!("Peer withdrawal failed: {error:#}")),
+                    Err(error) => root
+                        .notifications
+                        .error(format!("Peer withdrawal failed: {error:#}")),
                     _ => {}
                 }
                 cx.notify();

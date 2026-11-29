@@ -2,6 +2,8 @@ mod clipboard;
 mod link_gesture;
 mod link_menu;
 mod links;
+mod notices;
+pub(crate) use notices::TerminalNotice;
 mod open;
 mod peer;
 mod pointer;
@@ -55,7 +57,7 @@ pub struct TerminalView {
     pub(crate) semantic_refresh: Option<gpui::Task<()>>,
     pub(crate) cursor_reset_epoch: u64,
     status: String,
-    notice: Option<String>,
+    notices: Vec<TerminalNotice>,
     failed: bool,
     control_blocked: bool,
     closing: bool,
@@ -92,7 +94,7 @@ impl TerminalView {
 
     fn reject(&mut self, error: impl std::fmt::Display) {
         let error = error.to_string();
-        self.notice = Some(error.clone());
+        self.post(TerminalNotice::Error(error.clone()));
         self.status = error;
     }
 
@@ -328,18 +330,12 @@ impl Render for TerminalView {
             .children(peer_overlay)
             .children(self.render_status_overlay(cx))
             .when(
-                !self.control_blocked
-                    && (self.failed || self.notice.is_some() || !self.preedit.is_empty()),
+                !self.control_blocked && (self.failed || !self.preedit.is_empty()),
                 |terminal| {
-                    let error = if self.failed {
-                        Some(self.status.clone())
-                    } else {
-                        self.notice.clone()
-                    };
-                    let text = match (error, self.preedit.is_empty()) {
-                        (Some(error), false) => format!("{error} | {}", self.preedit),
-                        (Some(error), true) => error,
-                        (None, _) => self.preedit.clone(),
+                    let text = match (self.failed, self.preedit.is_empty()) {
+                        (true, false) => format!("{} | {}", self.status, self.preedit),
+                        (true, true) => self.status.clone(),
+                        (false, _) => self.preedit.clone(),
                     };
                     terminal.child(
                         div()

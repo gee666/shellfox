@@ -113,9 +113,6 @@ impl TerminalView {
             self.reject(error);
             return false;
         }
-        if user_input {
-            self.notice = None;
-        }
         self.flush_outbox()
     }
     pub(super) fn flush_outbox(&mut self) -> bool {
@@ -181,9 +178,9 @@ impl TerminalView {
                     // Drop this stale intent. A fresh native pull/publication is
                     // scheduled by the existing poll; never retry old coordinates.
                     self.semantic_binding = None;
-                    self.notice = Some(
+                    self.post(super::TerminalNotice::Info(
                         "Selection view changed; requesting a fresh accessibility frame".into(),
-                    );
+                    ));
                     cx.notify();
                 } else if control_required(&error) {
                     self.block_control();
@@ -206,7 +203,6 @@ impl TerminalView {
     fn block_control(&mut self) {
         self.control_blocked = true;
         self.status = "Terminal controlled by another view".into();
-        self.notice = Some(self.status.clone());
     }
     fn recover(&mut self) {
         if self.failed || self.closing || self.delivery.recovering {

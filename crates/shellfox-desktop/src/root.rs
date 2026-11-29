@@ -56,7 +56,10 @@ pub struct Root {
     pub(crate) window_tracker: Option<crate::desktop_geometry::WindowTracker>,
     pub(crate) fixture: Option<Entity<TerminalView>>,
     pub(crate) run_dir: PathBuf,
-    pub(crate) error: Option<String>,
+    /// Host startup failed: this window will not get a host.
+    pub(crate) startup_failed: bool,
+    /// The last window-guard sync failure, reported once.
+    pub(crate) guard_error: Option<String>,
     pub(crate) notifications: crate::chrome::Notifications,
     pub(crate) layout_focus: FocusHandle,
     /// Host change subscriptions; dropped with the window.
@@ -202,12 +205,17 @@ impl Root {
     pub(crate) fn after_render(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.poll_peer_sources(window, cx);
         self.resume_peer_files(cx);
-        if let Err(error) = self.sync_app_guard(cx) {
-            let message = error.to_string();
-            if self.error.as_ref() != Some(&message) {
-                self.error = Some(message);
+        let guard_error = self.sync_app_guard(cx).err().map(|error| error.to_string());
+        if guard_error != self.guard_error {
+            if let Some(message) = &guard_error {
+                self.notifications.error(message.clone());
                 cx.notify();
             }
+            self.guard_error = guard_error;
+        }
+        self.collect_terminal_notices(cx);
+        if self.hold_peer_notices() {
+            cx.notify();
         }
     }
     /// Re-renders once `deadline` has passed, so after_render sees it.

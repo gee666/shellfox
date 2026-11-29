@@ -213,7 +213,7 @@ impl Root {
             Ok(view) => view,
             Err(mut error) => {
                 detach(client, id, attachment, cx);
-                self.error = Some(error.message.clone());
+                self.notifications.error(error.message.clone());
                 error.generation = self.terminal_generation(id);
                 self.tabs.failures.insert(id, error);
                 return;
@@ -231,8 +231,8 @@ impl Root {
             .map(|session| session.settled_at.clone());
         let Some(marker) = marker else {
             detach(client, id, attachment, cx);
-            self.error =
-                Some("Session input context is unavailable; the view was not admitted.".into());
+            self.notifications
+                .error("Session input context is unavailable; the view was not admitted.".into());
             return;
         };
         view.update(cx, |view, cx| view.set_captured_settlement(marker, cx));
@@ -310,7 +310,8 @@ fn detach(client: HostClient, id: TabId, attachment: NativeViewAttachment, cx: &
         };
         if let Err(error) = result {
             let _ = root.update(cx, |root, cx| {
-                root.error = Some(format!("View detach failed: {error:#}"));
+                root.notifications
+                    .error(format!("View detach failed: {error:#}"));
                 cx.notify();
             });
         }

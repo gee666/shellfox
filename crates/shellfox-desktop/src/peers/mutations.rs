@@ -5,7 +5,7 @@ impl Root {
         let (cycle, api) = match self.selected_peer_api() {
             Ok(value) => value,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 return;
             }
         };
@@ -75,12 +75,12 @@ impl Root {
                             }
                             Ok(())
                         }) {
-                            root.error = Some(error.to_string());
+                            root.notifications.error(error.to_string());
                         }
                     }
-                    Err(error) => {
-                        root.error = Some(format!("Remote tab creation failed: {error:#}"))
-                    }
+                    Err(error) => root
+                        .notifications
+                        .error(format!("Remote tab creation failed: {error:#}")),
                 }
                 cx.notify();
             });

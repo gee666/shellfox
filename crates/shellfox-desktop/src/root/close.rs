@@ -82,7 +82,7 @@ impl Root {
         } else if let Some(files) = &mut self.files.panel {
             files.visible = true;
         }
-        self.error = Some(
+        self.notifications.error(
             match guard {
                 WindowCloseGuard::DirtyFile => "Save or discard the edited file before closing.",
                 WindowCloseGuard::FileOperation => {
@@ -98,7 +98,8 @@ impl Root {
     fn freeze_inputs(&mut self, frozen: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(panel) = &self.settings.panel {
             if frozen && !panel.update(cx, |panel, cx| panel.try_freeze_for_close(cx)) {
-                self.error = Some("Wait for settings operations to finish before closing.".into());
+                self.notifications
+                    .error("Wait for settings operations to finish before closing.".into());
                 cx.notify();
                 return false;
             }
@@ -147,7 +148,7 @@ impl Root {
                 Ok(windows) => windows,
                 Err(error) => {
                     self.dismiss_dialog(window, cx);
-                    self.error = Some(error.to_string());
+                    self.notifications.error(error.to_string());
                     cx.notify();
                     return;
                 }
@@ -278,11 +279,7 @@ impl Root {
                         );
                         let message =
                             format!("Close failed; resources retained for retry: {error:#}");
-                        if crate::desktop_errors::shutdown(cx) {
-                            eprintln!("{message}");
-                        } else {
-                            root.error = Some(message);
-                        }
+                        root.notifications.sticky(message);
                         cx.notify();
                     });
                 }

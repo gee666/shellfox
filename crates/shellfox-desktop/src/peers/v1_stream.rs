@@ -61,7 +61,8 @@ impl Root {
                 .v1_views
                 .retain(|_, view| !view.read(cx).peer_released());
             if self.peer_ui.v1_views.len() >= 24 {
-                self.error = Some("Waiting for previous peer terminal views to detach.".into());
+                self.notifications
+                    .error("Waiting for previous peer terminal views to detach.".into());
                 return;
             }
         }
@@ -100,7 +101,7 @@ impl Root {
                 self.peer_ui.v1_views.insert(key, view);
             }
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 self.peer_ui.v1_failed = Some(key);
             }
         }

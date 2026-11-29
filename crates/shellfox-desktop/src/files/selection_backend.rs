@@ -20,7 +20,7 @@ impl Root {
                 profile == "wsl" || profile.starts_with("wsl:")
             }) {
                 let Some(account) = tab.wsl_account() else {
-                    self.error = Some("This terminal has no verified WSL launch user. Open a new WSL tab to use Files.".into());
+                    self.notifications.error("This terminal has no verified WSL launch user. Open a new WSL tab to use Files.".into());
                     cx.notify();
                     return None;
                 };
@@ -36,7 +36,7 @@ impl Root {
                         ))
                     }
                     Err(error) => {
-                        self.error = Some(format!(
+                        self.notifications.error(format!(
                             "WSL Files cannot use this tab's directory: {error}"
                         ));
                         cx.notify();
@@ -52,7 +52,7 @@ impl Root {
                     Some((DocumentBackend::local(backend), cwd.cloned()))
                 }
                 outcome => {
-                    self.error = Some(files_unavailable(outcome).into());
+                    self.notifications.error(files_unavailable(outcome).into());
                     cx.notify();
                     None
                 }
@@ -61,7 +61,8 @@ impl Root {
         match self.peer_file_backend() {
             Ok(value) => Some(value),
             Err(error) => {
-                self.error = Some(format!("Peer Files unavailable: {error:#}"));
+                self.notifications
+                    .error(format!("Peer Files unavailable: {error:#}"));
                 cx.notify();
                 None
             }

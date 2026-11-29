@@ -57,13 +57,14 @@ impl Root {
             return;
         }
         if self.tab_close_identity(target.tab_id) != Some(target) {
-            self.error = Some("Terminal generation is no longer current.".into());
+            self.notifications
+                .error("Terminal generation is no longer current.".into());
             cx.notify();
             return;
         }
         if self.wsl_tab_has_draft(target.tab_id, cx) {
-            self.error =
-                Some("Save or close this tab's Files draft before closing the terminal.".into());
+            self.notifications
+                .error("Save or close this tab's Files draft before closing the terminal.".into());
             cx.notify();
             return;
         }

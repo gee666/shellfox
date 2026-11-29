@@ -1,6 +1,7 @@
 use crate::{
     accessibility::Role,
     assets::{icon_sized, tooltip},
+    chrome::Condition,
     host_client::HostClient,
     root::Root,
     theme::Palette,
@@ -117,9 +118,13 @@ impl Root {
                 let shown = root.update(cx, |root, cx| {
                     if let Some(updates) = cx.try_global::<Updates>() {
                         let (serial, notice) = updates.0.notice_snapshot();
+                        let held = root
+                            .notifications
+                            .hold_while(Condition::Update, problem(notice.as_ref()));
                         if root
                             .update_ui
                             .observe_notice(serial, notice, Instant::now())
+                            || held
                         {
                             cx.notify();
                         }
@@ -179,9 +184,7 @@ impl Root {
         Some(
             match notice {
                 Notice::Available {
-                    version,
-                    reason,
-                    error,
+                    version, reason, ..
                 } => {
                     let hint = reason.map_or_else(
                         || format!("Download v{version}"),
@@ -216,19 +219,6 @@ impl Root {
                             )
                             .child(button),
                     )
-                    .when_some(error, |pane, error| {
-                        pane.child(
-                            self.semantic_region(
-                                "workspace/update-error",
-                                Role::Alert,
-                                error.message(),
-                                div()
-                                    .text_size(px(10.))
-                                    .line_height(px(13.5))
-                                    .child(error.message()),
-                            ),
-                        )
-                    })
                 }
                 Notice::Downloading {
                     received, total, ..
@@ -290,9 +280,39 @@ impl Root {
     }
 }
 
+/// An update problem stays up as a sticky notice until the next phase.
+fn problem(notice: Option<&Notice>) -> Option<String> {
+    match notice {
+        Some(Notice::Available {
+            error: Some(problem),
+            ..
+        }) => Some(problem.message()),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_available_update_with_an_error_is_a_problem() {
+        let available = |error| Notice::Available {
+            version: "9.9.9".parse().unwrap(),
+            reason: None,
+            error,
+        };
+        let rolled_back = crate::update::Problem::RolledBack {
+            reason: "no window".into(),
+        };
+        assert_eq!(
+            problem(Some(&available(Some(rolled_back.clone())))),
+            Some(rolled_back.message())
+        );
+        assert_eq!(problem(Some(&available(None))), None);
+        assert_eq!(problem(Some(&Notice::Ready)), None);
+        assert_eq!(problem(None), None);
+    }
 
     #[test]
     fn eta_needs_increasing_progress_and_resets_at_phase_boundary() {

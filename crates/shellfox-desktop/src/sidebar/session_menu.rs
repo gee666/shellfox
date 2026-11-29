@@ -288,7 +288,7 @@ impl Root {
         cx.spawn(async move |root, cx| {
             if let Err(message) = task.await {
                 let _ = root.update(cx, |root, cx| {
-                    root.error = Some(message);
+                    root.notifications.error(message);
                     cx.notify();
                 });
             }

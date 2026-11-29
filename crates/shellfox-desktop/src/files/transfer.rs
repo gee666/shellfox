@@ -286,7 +286,10 @@ impl Root {
                 }
             }
             _ if call.state.cancel.is_cancelled() => self.notify_info(cx, "Transfer cancelled"),
-            Err(error) => self.error = Some(error.to_string()),
+            Err(error) => self.notifications.sticky(format!(
+                "{} failed: {error}",
+                if upload { "Upload" } else { "Download" }
+            )),
             Ok(None) => {}
         }
         cx.notify();

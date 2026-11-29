@@ -1,5 +1,8 @@
 use super::*;
-use crate::options::{Mode, Options};
+use crate::{
+    chrome::Condition,
+    options::{Mode, Options},
+};
 
 impl Root {
     pub fn open(
@@ -31,17 +34,24 @@ impl Root {
             window_tracker: None,
             fixture: None,
             run_dir: options.run_dir,
-            error: None,
+            startup_failed: false,
+            guard_error: None,
             notifications: Default::default(),
             layout_focus: cx.focus_handle(),
             watches: Vec::new(),
             panes: panes::Panes::new(cx),
         };
         root.sidebar.visibility.trace = options.ui_acceptance;
+        if let Some(report) = crate::crash_notice::take(cx) {
+            root.notifications.sticky(report);
+        }
         match native {
             Ok(provider) => root.semantics.native = Some(provider),
             Err(error) => {
-                root.error = Some(format!("Native accessibility attachment failed: {error}"));
+                root.fail_startup(
+                    Condition::Accessibility,
+                    format!("Native accessibility attachment failed: {error}"),
+                );
                 return root;
             }
         }
@@ -50,7 +60,7 @@ impl Root {
         if options.mode == Mode::Fixture {
             match TerminalView::open(Mode::Fixture, &root.run_dir, window, cx) {
                 Ok(view) => root.fixture = Some(view),
-                Err(error) => root.error = Some(error.message),
+                Err(error) => root.fail_startup(Condition::Startup, error.message),
             }
             return root;
         }
@@ -59,17 +69,26 @@ impl Root {
         cx.on_focus_lost(window, |root, window, _| root.layout_focus.focus(window))
             .detach();
         let Some(config) = options.endpoint else {
-            root.error = Some(
+            root.fail_startup(
+                Condition::Startup,
                 "The shared host requires --helper PATH and --helper-sha256 TRUSTED_DIGEST.".into(),
             );
             return root;
         };
         if config.data_dir != options.data_dir {
-            root.error = Some("Endpoint and workspace data directories must match.".into());
+            root.fail_startup(
+                Condition::Startup,
+                "Endpoint and workspace data directories must match.".into(),
+            );
             return root;
         }
         root.pending_boot = Some(config);
         root
+    }
+    /// This window will not get a host; the user must know why.
+    fn fail_startup(&mut self, condition: Condition, message: String) {
+        self.startup_failed = true;
+        self.notifications.raise(condition, message);
     }
     pub(crate) fn start_services(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let root = self;
@@ -89,7 +108,8 @@ impl Root {
                         match ready {
                             Ok(registered) => {
                                 if !app_host.is_window_available(registered.id).unwrap_or(false) {
-                                    root.error = Some(
+                                    root.startup_failed = true;
+                                    root.notifications.error(
                                         "Application close superseded this window startup.".into(),
                                     );
                                     cx.notify();
@@ -101,17 +121,21 @@ impl Root {
                                     crate::settings::SettingsPanel::new(client.clone(), window, cx);
                                 match crate::device_prefs::get(cx).and_then(|store| panel.update(cx, |panel, cx| panel.install_device_colors(store, cx))) {
                                     Ok(()) => {}
-                                    Err(error) => root.error = Some(format!("Device color storage unavailable: {error}")),
+                                    Err(error) => root.notifications.error(format!("Device color storage unavailable: {error}")),
                                 }
                                 cx.subscribe_in(&panel, window, |root, _, event, window, cx| {
                                     match event {
                                         crate::settings::SettingsEvent::Saved(settings) => {
+                                            root.notifications.release(&Condition::Settings);
                                             let size = settings.history_page_size as usize;
                                             root.apply_history_page_size(size);
                                             root.refresh_snapshot(window, cx);
                                             root.refresh_catalog(window, cx);
                                         }
-                                        crate::settings::SettingsEvent::BackgroundSaveFailed(error) => root.notify_operation_error(error, cx),
+                                        crate::settings::SettingsEvent::BackgroundSaveFailed(error) => {
+                                            root.notifications.raise(Condition::Settings, format!("Settings were not saved: {error:#}"));
+                                            cx.notify();
+                                        }
                                         crate::settings::SettingsEvent::CloseRequested => {
                                             root.hide_settings(cx);
                                             root.focus_selected(window, cx);
@@ -133,7 +157,10 @@ impl Root {
                                 root.refresh_snapshot(window, cx);
                             }
                             Err(error) => {
-                                root.error = Some(format!("Host startup failed: {error:#}"))
+                                root.fail_startup(
+                                    Condition::Startup,
+                                    format!("Host startup failed: {error:#}"),
+                                )
                             }
                         }
                         root.accept_catalog(catalog, cx);
@@ -141,7 +168,7 @@ impl Root {
                 })
                 .detach();
             }
-            Err(error) => root.error = Some(format!("Host startup failed: {error:#}")),
+            Err(error) => root.fail_startup(Condition::Startup, format!("Host startup failed: {error:#}")),
         }
     }
 }

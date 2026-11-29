@@ -119,7 +119,8 @@ impl Root {
         if let Err(error) = view.update(cx, |view, cx| {
             view.apply_preferences(&prefs.font_family, prefs.font_size, theme, window, cx)
         }) {
-            self.error = Some(format!("Could not apply terminal preferences: {error:#}"));
+            self.notifications
+                .error(format!("Could not apply terminal preferences: {error:#}"));
         }
     }
 }

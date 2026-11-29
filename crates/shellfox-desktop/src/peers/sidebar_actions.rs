@@ -203,7 +203,7 @@ impl Root {
                     Ok(snapshot) => match root.peers.catalog(&cycle, snapshot) {
                         Ok(true) => root.select_peer_session(cycle, id, None, window, cx),
                         Ok(false) => {}
-                        Err(error) => root.error = Some(error.to_string()),
+                        Err(error) => root.notifications.error(error.to_string()),
                     },
                     Err(message) => root.notify_machine_error(&message, cx),
                 }
@@ -281,13 +281,13 @@ impl Root {
                 match result {
                     Ok(snapshot) => {
                         if let Err(error) = root.peers.catalog(&cycle, snapshot) {
-                            root.error = Some(error.to_string());
+                            root.notifications.error(error.to_string());
                         }
                         if closes_dialog {
                             root.dismiss_completed_peer_dialog(&cycle, id, window, cx);
                         }
                     }
-                    Err(message) => root.error = Some(message),
+                    Err(message) => root.notifications.error(message),
                 }
                 cx.notify();
             });

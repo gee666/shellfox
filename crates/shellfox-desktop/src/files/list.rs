@@ -179,7 +179,8 @@ impl Root {
                     .update(cx, |field, cx| field.set_read_only(false, cx));
                 if !current || obsolete {
                     if !current {
-                        root.error = Some("Folder result belongs to a retired source.".into());
+                        root.notifications
+                            .error("Folder result belongs to a retired source.".into());
                     }
                     cx.notify();
                     return;

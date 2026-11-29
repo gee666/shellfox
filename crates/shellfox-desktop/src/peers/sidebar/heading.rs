@@ -100,7 +100,7 @@ impl Root {
                         }
                         if let Err(error) = root.peers.choose(source::Source::Peer(target.clone()))
                         {
-                            root.error = Some(error.to_string());
+                            root.notifications.error(error.to_string());
                         }
                         root.hide_settings(cx);
                         root.peer_ui.pending_create = None;

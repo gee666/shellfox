@@ -80,6 +80,9 @@ fn dot(session: &SessionDto, busy: impl Fn(TabId) -> bool) -> AgentState {
     }
 }
 
+pub(crate) const ACCESS_DENIED: &str =
+    "The host declined the request. You can request access again.";
+
 fn connection_label(peer: &source::PeerState) -> (&'static str, String) {
     use source::Phase;
     let host = &peer.hostname;
@@ -98,9 +101,7 @@ fn connection_label(peer: &source::PeerState) -> (&'static str, String) {
         ),
         Phase::Rejected => (
             "Access denied",
-            peer.error.clone().unwrap_or_else(|| {
-                "The host declined the request. You can request access again.".into()
-            }),
+            peer.error.clone().unwrap_or_else(|| ACCESS_DENIED.into()),
         ),
         Phase::Disconnected if peer.online => ("Disconnected", "Ready to connect".into()),
         Phase::Disconnected => ("Offline", "This machine is offline.".into()),

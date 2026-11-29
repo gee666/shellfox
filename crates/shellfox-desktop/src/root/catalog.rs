@@ -32,7 +32,7 @@ impl Root {
                         panel.set_catalog_unavailable(reason.clone(), cx)
                     });
                 }
-                self.error = Some(reason);
+                self.notifications.error(reason);
             }
         }
         cx.notify();

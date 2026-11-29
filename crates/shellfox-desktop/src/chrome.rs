@@ -2,7 +2,7 @@ use crate::{root::Root, theme::Palette};
 use gpui::{Context, Div, Render, Window, div, prelude::*, px};
 
 mod notifications;
-pub(crate) use notifications::Notifications;
+pub(crate) use notifications::{Action, Condition, Notifications};
 
 #[cfg(target_os = "linux")]
 mod linux_chrome;
@@ -161,8 +161,7 @@ impl Render for Root {
         {
             content = content.child(self.render_dialog(palette, window, cx));
         }
-        self.collect_errors(cx);
-        content = content.child(self.render_toasts(palette, window, cx));
+        content = content.child(self.render_notices(palette, window, cx));
         let weak = cx.weak_entity();
         content = content.child(
             gpui::canvas(

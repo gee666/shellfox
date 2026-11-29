@@ -71,7 +71,7 @@ impl Root {
         let cycle = match self.peers.begin(&peer) {
             Ok(cycle) => cycle,
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 cx.notify();
                 return;
             }

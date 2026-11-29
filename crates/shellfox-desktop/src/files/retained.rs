@@ -279,8 +279,10 @@ impl Root {
             if let Some(editor) = &mut files.editor {
                 editor.reload_required = true;
             }
-            files.document_error =
-                Some("The terminal tab closed. The draft has not been saved.".into());
+            let lost = "The terminal tab closed. The draft has not been saved.";
+            files.document_error = Some(lost.into());
+            self.notifications
+                .raise(crate::chrome::Condition::FileSave, lost.into());
         }
         if self.files.panel.as_ref().is_some_and(clean) {
             self.files.panel.take();

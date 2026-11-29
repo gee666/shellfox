@@ -49,7 +49,7 @@ impl Root {
             self.retire_peer_views(&peer, cx);
             self.retire_v1_terminals(&peer);
             if let Err(error) = self.peers.retire(&peer) {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
             }
         }
         cx.notify();

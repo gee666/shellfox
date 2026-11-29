@@ -125,12 +125,13 @@ impl Root {
                 });
                 if root.power.complete(request, result) {
                     if let Some(error) = &root.power.error {
-                        root.error = Some(error.clone());
+                        root.notifications.error(error.clone());
                     } else if let Some(report) = &root.power.report {
                         if let Some(error) = &report.error {
-                            root.error = Some(error.clone());
+                            root.notifications.error(error.clone());
                         } else if let Some(reason) = &report.partial_reason {
-                            root.error = Some(format!("Keep awake is partial: {reason}"));
+                            root.notifications
+                                .error(format!("Keep awake is partial: {reason}"));
                         }
                     }
                     cx.notify();

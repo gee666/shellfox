@@ -96,7 +96,7 @@ impl TerminalView {
             self.phase,
             self.mouse_tracking,
             self.status.clone(),
-            self.notice.clone(),
+            self.notices.len(),
         );
         self.delivery.consumed = self.delivery.consumed.max(frame.frame.sequence);
         self.delivery.delivered = frame.highest_delivered;
@@ -130,7 +130,7 @@ impl TerminalView {
                     self.phase,
                     self.mouse_tracking,
                     self.status.clone(),
-                    self.notice.clone(),
+                    self.notices.len(),
                 )
         {
             cx.notify();

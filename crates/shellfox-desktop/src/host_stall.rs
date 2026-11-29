@@ -1,8 +1,12 @@
 //! A host that stops answering for a while is waited for, never ended: its
 //! terminals and the programs in them are worth more than a responsive UI.
-//! A small notice says so and goes away once the host answers again.
-use crate::dialogs::dialog_button;
-use gpui::{App, Context, Global, Window, WindowHandle, div, prelude::*, px};
+//! A sticky notice in every window says so and goes away once the host
+//! answers again.
+use crate::{
+    chrome::{Action, Condition},
+    root::Root,
+};
+use gpui::App;
 
 /// Unanswered pings in a row before the notice shows.
 pub(crate) const MISSED_PINGS: u32 = 3;
@@ -30,12 +34,19 @@ impl Responsiveness {
     }
 }
 
-struct Shown(WindowHandle<Notice>);
-impl Global for Shown {}
+const WAITING: &str = "The Shellfox host isn't answering. Waiting for it…";
 
 pub(crate) fn apply(change: Change, cx: &mut App) {
     match change {
-        Change::Stalled => show(cx),
+        Change::Stalled => {
+            eprintln!("Shellfox host isn't answering; waiting for it.");
+            // Only a host this UI started can be restarted from here.
+            let action = crate::host_process::started_host().then_some(Action::AskRestartHost);
+            each_root(cx, |root| {
+                root.notifications
+                    .hold(Condition::HostStall, WAITING.into(), action)
+            });
+        }
         Change::Answering => {
             eprintln!("Shellfox host answers again.");
             hide(cx);
@@ -43,90 +54,20 @@ pub(crate) fn apply(change: Change, cx: &mut App) {
     }
 }
 
-fn show(cx: &mut App) {
-    eprintln!("Shellfox host isn't answering; waiting for it.");
-    if cx.has_global::<Shown>() {
-        return;
-    }
-    // Only a host this UI started can be restarted from here.
-    let restart = crate::host_process::started_host();
-    let options = crate::host_lost::notice_options(cx);
-    match cx.open_window(options, |_, cx| {
-        cx.new(|_| Notice {
-            restart,
-            confirming: false,
-        })
-    }) {
-        Ok(handle) => cx.set_global(Shown(handle)),
-        Err(error) => eprintln!("Shellfox host notice unavailable: {error:#}"),
-    }
-}
-
-/// Closes the notice, if it is still open.
+/// Takes the notice down, if it is still up.
 pub(crate) fn hide(cx: &mut App) {
-    if let Some(Shown(handle)) = cx.try_global::<Shown>().map(|shown| Shown(shown.0)) {
-        cx.remove_global::<Shown>();
-        let _ = handle.update(cx, |_, window, _| window.remove_window());
-    }
+    each_root(cx, |root| root.notifications.release(&Condition::HostStall));
 }
 
-struct Notice {
-    restart: bool,
-    confirming: bool,
-}
-impl Render for Notice {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let palette = crate::host_lost::notice_palette(cx);
-        let message = if self.confirming {
-            "Restarting ends every terminal and the programs running in them."
-        } else {
-            "The Shellfox host isn't answering. Waiting for it…"
-        };
-        let mut buttons = div().flex().justify_end().gap(px(8.));
-        if self.confirming {
-            buttons = buttons
-                .child(
-                    dialog_button("host-stall-restart", "Restart", palette).on_click(|_, _, cx| {
-                        // The host is hung, so it can't stop in order.
-                        crate::host_process::announce_quit();
-                        crate::host_process::kill_started();
-                        crate::host_lost::relaunch(cx);
-                    }),
-                )
-                .child(
-                    dialog_button("host-stall-cancel", "Cancel", palette).on_click(cx.listener(
-                        |notice, _, _, cx| {
-                            notice.confirming = false;
-                            cx.notify();
-                        },
-                    )),
-                );
-        } else {
-            if self.restart {
-                buttons = buttons.child(
-                    dialog_button("host-stall-ask", "Restart…", palette).on_click(cx.listener(
-                        |notice, _, _, cx| {
-                            notice.confirming = true;
-                            cx.notify();
-                        },
-                    )),
-                );
-            }
-            buttons = buttons.child(
-                dialog_button("host-stall-hide", "Hide", palette).on_click(|_, _, cx| hide(cx)),
-            );
+fn each_root(cx: &mut App, mut update: impl FnMut(&mut Root) -> bool) {
+    for window in cx.windows() {
+        if let Some(root) = window.downcast::<Root>() {
+            let _ = root.update(cx, |root, _, cx| {
+                if update(root) {
+                    cx.notify();
+                }
+            });
         }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .justify_between()
-            .p(px(16.))
-            .bg(palette.background)
-            .text_color(palette.foreground)
-            .text_size(px(12.))
-            .child(message)
-            .child(buttons)
     }
 }
 

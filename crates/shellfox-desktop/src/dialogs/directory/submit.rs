@@ -138,7 +138,8 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let Some(profile_id) = self.profile_for_directory(&cwd) else {
-            self.error = Some("No discovered interactive terminal profile is available.".into());
+            self.notifications
+                .error("No discovered interactive terminal profile is available.".into());
             cx.notify();
             return;
         };
@@ -158,7 +159,7 @@ impl Root {
                 );
             }
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.notifications.error(error.to_string());
                 cx.notify();
             }
         }

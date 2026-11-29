@@ -236,7 +236,7 @@ impl Windows {
                     if root.close.closing || root.close.check_pending {
                         return Err(LaunchError::Busy);
                     }
-                    if root.host.is_none() && root.error.is_some() {
+                    if root.host.is_none() && root.startup_failed {
                         return Err(LaunchError::Unavailable);
                     }
                     if root.dialogs.user_action_pending || root.dialogs.current.is_some() {
