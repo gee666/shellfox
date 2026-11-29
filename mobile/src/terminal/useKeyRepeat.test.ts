@@ -2,7 +2,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { KEY_REPEAT_DELAY_MS as DELAY, KEY_REPEAT_INTERVAL_MS as INTERVAL, useKeyRepeat } from './useKeyRepeat';
-import type { TerminalKey } from './protocol';
+import { useStickyModifiers } from './useStickyModifiers';
+import { emptyModifiers, type TerminalKey, type TerminalModifiers } from './protocol';
 
 const app = vi.hoisted(() => ({ listeners: new Set<(state: string) => void>() }));
 vi.mock('react-native', () => ({
@@ -14,9 +15,9 @@ vi.mock('react-native', () => ({
   },
 }));
 
-function setup(key: TerminalKey, send = vi.fn<(key: TerminalKey) => Promise<void> | void>()) {
-  const hook = renderHook(() => useKeyRepeat(key, send));
-  return { ...hook, send, repeat: hook.result.current };
+function setup(key: TerminalKey, send = vi.fn<(key: TerminalKey) => Promise<void> | void>(), onHold = vi.fn()) {
+  const hook = renderHook(() => useKeyRepeat(key, send, onHold));
+  return { ...hook, send, onHold, repeat: hook.result.current };
 }
 const elapse = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
 
@@ -109,9 +110,54 @@ describe('useKeyRepeat', () => {
   });
 
   it('tap sends one key without arming a repeat', async () => {
-    const { repeat, send } = setup('ArrowUp');
+    const { repeat, send, onHold } = setup('ArrowUp');
     repeat.tap();
     await elapse(1000);
     expect(send).toHaveBeenCalledOnce();
+    expect(onHold).not.toHaveBeenCalled();
+  });
+
+  it('brackets a repeating hold once, across restarts, and not for keys that never repeat', async () => {
+    const { repeat, onHold } = setup('ArrowUp');
+    repeat.start();
+    repeat.start();
+    expect(onHold.mock.calls).toEqual([[true]]);
+    repeat.stop();
+    repeat.stop();
+    expect(onHold.mock.calls).toEqual([[true], [false]]);
+    const other = setup('Escape');
+    other.repeat.start();
+    other.repeat.stop();
+    expect(other.onHold).not.toHaveBeenCalled();
+  });
+
+  it.each(['release', 'background'])('keeps a latched Ctrl on every repeat of a hold with slow writes, then releases 430 ms after %s', async end => {
+    const WRITE_MS = 700;
+    const sent: TerminalModifiers[] = [];
+    const hook = renderHook(() => {
+      const sticky = useStickyModifiers(() => undefined);
+      const send = (_key: TerminalKey) => {
+        sent.push(sticky.current.current);
+        sticky.activity();
+        return new Promise<void>(resolve => { setTimeout(resolve, WRITE_MS); });
+      };
+      return { sticky, repeat: useKeyRepeat('ArrowLeft', send, sticky.hold) };
+    });
+    const ctrl = { ...emptyModifiers, ctrl: true };
+    act(() => hook.result.current.sticky.toggle('ctrl'));
+    act(() => hook.result.current.repeat.start());
+    await elapse(WRITE_MS * 4);
+    expect(sent.length).toBeGreaterThanOrEqual(4);
+    expect(sent.every(modifiers => modifiers.ctrl)).toBe(true);
+    expect(hook.result.current.sticky.modifiers).toEqual(ctrl);
+    if (end === 'release') act(() => hook.result.current.repeat.stop());
+    else act(() => app.listeners.forEach(listener => listener('background')));
+    const count = sent.length;
+    await elapse(429);
+    expect(hook.result.current.sticky.modifiers).toEqual(ctrl);
+    await elapse(1);
+    expect(hook.result.current.sticky.modifiers).toEqual(emptyModifiers);
+    await elapse(1000);
+    expect(sent).toHaveLength(count);
   });
 });

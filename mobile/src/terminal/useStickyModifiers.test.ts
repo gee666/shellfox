@@ -68,6 +68,23 @@ it('uses the latest callback without restarting a pending release on rerender', 
   expect(first).toHaveBeenCalledExactlyOnceWith({ ...emptyModifiers, ctrl: true });
   expect(next).toHaveBeenCalledExactlyOnceWith(emptyModifiers);
 });
+it('suspends the release while a key is held and starts it when the last hold ends', () => {
+  vi.useFakeTimers();
+  const { result } = renderHook(() => useStickyModifiers(vi.fn()));
+  act(() => result.current.toggle('ctrl'));
+  act(() => result.current.activity());
+  act(() => { result.current.hold(true); result.current.hold(true); });
+  act(() => result.current.activity());
+  act(() => vi.advanceTimersByTime(5000));
+  act(() => result.current.hold(false));
+  act(() => vi.advanceTimersByTime(5000));
+  expect(result.current.modifiers.ctrl).toBe(true);
+  act(() => result.current.hold(false));
+  act(() => vi.advanceTimersByTime(429));
+  expect(result.current.modifiers.ctrl).toBe(true);
+  act(() => vi.advanceTimersByTime(1));
+  expect(result.current.modifiers).toEqual(emptyModifiers);
+});
 it('does not schedule a release without armed modifiers', () => {
   vi.useFakeTimers();
   const send = vi.fn();

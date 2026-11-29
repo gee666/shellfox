@@ -29,6 +29,8 @@ interface Props {
   onSelect: () => void;
   /** Resolves when the key is written; a held arrow waits for it before repeating. */
   onKey: (key: TerminalKey) => Promise<void> | void;
+  /** Brackets a held repeating key; latched modifiers stay on until it ends. */
+  onHold: (held: boolean) => void;
   systemKeyboard: boolean;
   specialKeyboard: boolean;
   onKeyboard: () => void;
@@ -47,8 +49,9 @@ const arrows = [
 ] as const;
 
 /** Unmounting (read-only, closed bar) stops a hold that never saw its release. */
-function RepeatingKey({ label, name, onKey }: { label: string; name: TerminalKey; onKey: Props['onKey'] }) {
-  const repeat = useKeyRepeat(name, onKey);
+function RepeatingKey({ label, name, onKey, onHold }:
+  { label: string; name: TerminalKey } & Pick<Props, 'onKey' | 'onHold'>) {
+  const repeat = useKeyRepeat(name, onKey, onHold);
   return <AccessoryButton label={label} onPress={repeat.tap} hold={repeat} />;
 }
 export function TerminalKeys(props: Props) {
@@ -96,7 +99,7 @@ export function TerminalKeys(props: Props) {
           {!props.readOnly && button('Ctrl', props.onControl, props.control)}
           {!props.readOnly && keys.map(([label, data]) => button(label, () => { void props.onKey(data); }))}
           {!props.readOnly && arrows.map(([label, data]) =>
-            <RepeatingKey key={label} label={label} name={data} onKey={props.onKey} />)}
+            <RepeatingKey key={label} label={label} name={data} onKey={props.onKey} onHold={props.onHold} />)}
           {button('Select', props.onSelect, props.selecting)}
           {!props.readOnly && button('Paste', () => { void openPaste(); })}
           {!props.readOnly && props.attach}

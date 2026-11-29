@@ -32,7 +32,7 @@ vi.mock('@react-native-clipboard/clipboard', () => ({ default: { getString: () =
 function setup(attach?: ReactNode, onKey = vi.fn()) {
   const onPaste = vi.fn();
   const result = render(<TerminalKeys attach={attach} bottomInset={0} control={false} selecting={false} selection=""
-    onControl={vi.fn()} onSelect={vi.fn()} onKey={onKey} systemKeyboard={false} specialKeyboard={false}
+    onControl={vi.fn()} onSelect={vi.fn()} onKey={onKey} onHold={vi.fn()} systemKeyboard={false} specialKeyboard={false}
     onKeyboard={vi.fn()} onSpecialKeyboard={vi.fn()} onPaste={onPaste} />);
   return { ...result, onPaste };
 }
