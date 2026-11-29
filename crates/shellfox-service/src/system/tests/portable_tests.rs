@@ -173,7 +173,7 @@ fn portable_launcher_routes_desktop_verbs_and_cli_commands() {
     }
     portable.services().ensure_cli().unwrap();
     let run = |args: &[&str]| {
-        let status = std::process::Command::new(portable.launcher())
+        let status = shellfox_test_support::hidden_command(portable.launcher())
             .args(args)
             .env("OUT", &out)
             .status()

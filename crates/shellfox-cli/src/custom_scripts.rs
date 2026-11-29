@@ -115,7 +115,7 @@ pub fn resolve(input: &str) -> Result<Location> {
                 .filter(|cwd| posix_absolute(cwd))
                 .context("Missing WSL caller directory. Run shellfox from its WSL shim.")?;
             let guest = if windows_absolute(input) && !posix_absolute(input) {
-                capture(Command::new(wsl()).args([
+                capture(shellfox_terminal::process::hidden_command(wsl()).args([
                     "--distribution",
                     &distro,
                     "--exec",
@@ -126,7 +126,7 @@ pub fn resolve(input: &str) -> Result<Location> {
             } else {
                 posix_resolve(&cwd, input)
             };
-            capture(Command::new(wsl()).args([
+            capture(shellfox_terminal::process::hidden_command(wsl()).args([
                 "--distribution",
                 &distro,
                 "--exec",
@@ -185,7 +185,7 @@ fn git_bash_path(input: &str) -> Result<Option<String>> {
     }
     let bash = git_bash()?;
     let cygpath = bash.with_file_name("cygpath.exe");
-    let mut command = Command::new(cygpath);
+    let mut command = shellfox_terminal::process::hidden_command(cygpath);
     use std::os::windows::process::CommandExt;
     command
         .raw_arg(quote_msys("-wa"))
@@ -286,7 +286,7 @@ fn invocation(location: &Location, args: &[String]) -> Result<Command> {
         let guest_cwd = match (env("SHELLFOX_CLI_DISTRO"), env("SHELLFOX_CLI_WSL_CWD")) {
             (Some(current), Some(cwd)) if &current == distro => cwd,
             _ => capture(
-                Command::new(wsl())
+                shellfox_terminal::process::hidden_command(wsl())
                     .args(["--distribution", distro, "--exec", "wslpath", "-u"])
                     .arg(&cwd),
             )?,

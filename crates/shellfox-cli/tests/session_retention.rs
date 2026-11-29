@@ -14,7 +14,7 @@ use shellfox_core::{CreateSession, ProfileId, SessionId, SettingsPatch};
 use shellfox_host::Host;
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -38,7 +38,7 @@ fn the_host_settles_and_deletes_idle_sessions() -> Result<()> {
     let [idle, settled, pinned, activated] = seed(&data)?;
 
     let cli = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--data-dir")
             .arg(&data)

@@ -169,18 +169,16 @@ fn retained_device_proof_refuses_a_replaced_plain_directory() {
 
 #[cfg(windows)]
 fn junction(link: &Path, target: &Path) {
-    use std::os::windows::process::CommandExt;
     for path in [link, target] {
         assert!(!path.to_string_lossy().chars().any(|ch| matches!(
             ch,
             '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '\r' | '\n'
         )));
     }
-    let output = std::process::Command::new("cmd.exe")
+    let output = shellfox_test_support::hidden_command("cmd.exe")
         .args(["/d", "/c", "mklink", "/J"])
         .arg(link)
         .arg(target)
-        .creation_flags(0x08000000)
         .output()
         .expect("Windows junction fixture needs cmd.exe and an NTFS-capable owned tmp directory");
     assert!(

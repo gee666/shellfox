@@ -9,13 +9,10 @@ pub fn settings(
     digest: [u8; 32],
     words: &[&str],
 ) -> Result<shellfox_core::Settings> {
-    use std::{
-        io::Read,
-        process::{Command, Stdio},
-    };
+    use std::{io::Read, process::Stdio};
     let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
     let mut command = OwnedHost(
-        Command::new(cli)
+        shellfox_test_support::hidden_command(cli)
             .arg("--data-dir")
             .arg(data)
             .arg("--helper")

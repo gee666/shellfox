@@ -7721,6 +7721,7 @@ dependencies = [
  "shellfox-service",
  "shellfox-ssh",
  "shellfox-terminal",
+ "shellfox-test-support",
  "socket2",
  "tempfile",
  "thiserror 2.0.21",
@@ -7795,6 +7796,7 @@ dependencies = [
  "shellfox-runtime",
  "shellfox-service",
  "shellfox-terminal",
+ "shellfox-test-support",
  "sys-locale",
  "tempfile",
  "tokio",
@@ -7847,6 +7849,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shellfox-ghostty-vt-sys",
+ "shellfox-test-support",
  "url",
 ]
 
@@ -7926,6 +7929,7 @@ dependencies = [
  "shellfox-core",
  "shellfox-ghostty-vt",
  "shellfox-terminal",
+ "shellfox-test-support",
  "windows-sys 0.59.0",
 ]
 
@@ -7996,6 +8000,7 @@ dependencies = [
  "sha1 0.10.6",
  "sha2 0.10.9",
  "shellfox-files",
+ "shellfox-test-support",
  "ssh-key 0.6.7",
  "tempfile",
  "thiserror 2.0.21",
@@ -8014,6 +8019,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "shellfox-test-support",
  "windows-sys 0.59.0",
 ]
 

@@ -189,7 +189,7 @@ mod tests {
         let tab = root.join(uuid::Uuid::new_v4().to_string());
         std::fs::create_dir_all(&tab).unwrap();
         let link = tab.join(uuid::Uuid::new_v4().to_string());
-        let status = std::process::Command::new("cmd")
+        let status = shellfox_test_support::hidden_command("cmd")
             .args(["/c", "mklink", "/J"])
             .arg(&link)
             .arg(&outside)

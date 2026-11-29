@@ -2,7 +2,7 @@
 //! sibling desktop binary. The stub desktop is a copy of this CLI: it rejects
 //! `--cli-update --check` with a usage error on stderr and exit code 2, which
 //! proves the arguments, inherited output and exit code are passed through.
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 fn install(root: &Path) -> std::path::PathBuf {
     let built = Path::new(env!("CARGO_BIN_EXE_shellfox-cli"));
@@ -44,7 +44,7 @@ fn desktop_update_and_cold_launch_reach_the_sibling_desktop() {
     let cli = install(temp.path());
     let data = temp.path().join("user data");
     let run = |args: &[&str]| {
-        Command::new(&cli)
+        shellfox_test_support::hidden_command(&cli)
             .args(args)
             .env("SHELLFOX_USER_DATA", &data)
             .output()

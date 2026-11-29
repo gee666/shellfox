@@ -56,7 +56,7 @@ fn alias(target: &Path, link: &Path) {
         }
         let command =
             PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/cmd.exe");
-        let output = std::process::Command::new(command)
+        let output = shellfox_test_support::hidden_command(command)
             .args(["/D", "/C", "mklink", "/J"])
             .arg(link)
             .arg(target)

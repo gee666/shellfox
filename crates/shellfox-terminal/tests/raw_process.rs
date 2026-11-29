@@ -241,13 +241,11 @@ fn caller_path_resolution_is_literal_and_cmd_requires_explicit_no_profile_invoca
     command
         .env
         .insert("TMP".into(), f.directory.to_str().unwrap().into());
-    use std::os::windows::process::CommandExt;
-    let reference = std::process::Command::new(&command.executable)
+    let reference = shellfox_test_support::hidden_command(&command.executable)
         .args(&command.args)
         .env_clear()
         .envs(&command.env)
         .current_dir(&command.cwd)
-        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
         .output()
         .unwrap();
     let mut process = RawProcess::spawn(&f.helper, command).unwrap();

@@ -6,7 +6,7 @@ use shellfox_service::system::posix_router;
 use std::ffi::OsString;
 #[cfg(target_os = "macos")]
 use std::path::PathBuf;
-#[cfg(any(unix, test))]
+#[cfg(unix)]
 use std::process::Command;
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use {anyhow::ensure, std::path::Path};

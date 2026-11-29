@@ -17,6 +17,7 @@ mod isolation;
 pub mod launch_privilege;
 pub use launch_privilege::{NativeLaunchBinding, NativeLaunchEvidence};
 mod output;
+pub mod process;
 mod profile;
 pub mod raw_process;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]

@@ -115,14 +115,12 @@ fn relaunch_after_exit(program: &std::path::Path, args: &[&std::ffi::OsStr]) -> 
     let pid = std::process::id().to_string();
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
         anyhow::ensure!(args.is_empty(), "Windows relaunch takes no arguments");
         let system =
             std::env::var_os("SystemRoot").context("Windows system root is unavailable")?;
-        std::process::Command::new(
+        shellfox_terminal::process::hidden_command(
             PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
         )
-        .creation_flags(0x0800_0000)
         .env_remove("PSModulePath")
         .env("SHELLFOX_WAIT_PID", pid)
         .env("SHELLFOX_RELAUNCH", program)

@@ -6,7 +6,7 @@ use shellfox_ssh::{
     keys::{parse_private_key, KeyStore},
     Error, Secret,
 };
-use std::{fs, process::Command};
+use std::fs;
 use zeroize::Zeroizing;
 
 #[derive(Deserialize)]
@@ -31,7 +31,7 @@ struct Case {
 fn all_active_algorithms_and_containers_match_independent_node_fixtures() {
     let fixture = Fixture::new();
     let helper = root().join("tmp/dev-helper/shellfox-tailscale.exe");
-    let result = Command::new("node")
+    let result = shellfox_test_support::hidden_command("node")
         .arg("--experimental-strip-types")
         .arg(root().join("crates/shellfox-ssh/tests/generate-fixtures.mjs"))
         .arg(&fixture.path)

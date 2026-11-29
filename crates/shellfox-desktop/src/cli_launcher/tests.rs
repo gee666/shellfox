@@ -40,7 +40,7 @@ fn windows_shims_forward_cli_output_and_exit_status() {
     let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
     // ssh and --version are console programs too, never the GUI binary.
     for args in [&["session", "list"][..], &["ssh", "host"], &["--version"]] {
-        let cmd = Command::new(system.join("cmd.exe"))
+        let cmd = shellfox_test_support::hidden_command(system.join("cmd.exe"))
             .arg("/d")
             .arg("/c")
             .arg(root.path().join("shellfox.cmd"))
@@ -53,13 +53,14 @@ fn windows_shims_forward_cli_output_and_exit_status() {
             format!("cli:{}", args.join(" "))
         );
     }
-    let ps = Command::new(system.join("WindowsPowerShell/v1.0/powershell.exe"))
-        .env_remove("PSModulePath")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(root.path().join("shellfox.ps1"))
-        .args(["session", "list"])
-        .output()
-        .unwrap();
+    let ps =
+        shellfox_test_support::hidden_command(system.join("WindowsPowerShell/v1.0/powershell.exe"))
+            .env_remove("PSModulePath")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(root.path().join("shellfox.ps1"))
+            .args(["session", "list"])
+            .output()
+            .unwrap();
     assert_eq!(ps.status.code(), Some(7));
     assert_eq!(
         String::from_utf8_lossy(&ps.stdout).trim(),
@@ -111,7 +112,7 @@ fn wsl_folders_reach_windows_as_wsl_paths() {
     let shims = windows_shims(desktop.to_str().unwrap(), cli.to_str().unwrap());
     let shim = script("shellfox", shims.posix.trim_start_matches("#!/bin/sh\n"));
     let run = |args: &[&str]| {
-        let output = Command::new(&shell)
+        let output = shellfox_test_support::hidden_command(&shell)
             .arg(&shim)
             .args(args)
             .current_dir(&work)
@@ -178,7 +179,7 @@ fn wsl_folders_reach_windows_as_wsl_paths() {
     );
     assert_eq!(run(&["session", "list"]), ["session", "list"]);
     // The tab marker goes back to the Windows CLI through WSLENV.
-    let forwarded = Command::new(&shell)
+    let forwarded = shellfox_test_support::hidden_command(&shell)
         .arg("-c")
         .arg(format!(
             "{}\nprintf '%s\\n' \"$WSLENV\"",

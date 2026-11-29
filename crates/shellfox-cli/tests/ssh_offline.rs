@@ -1,4 +1,4 @@
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 #[test]
 fn ssh_offline_empty_and_help_do_not_start_or_create_a_host() {
@@ -13,7 +13,7 @@ fn ssh_offline_empty_and_help_do_not_start_or_create_a_host() {
         .unwrap();
     let data = scratch.path().join("absent");
     let run = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(&data)
             .arg("ssh")

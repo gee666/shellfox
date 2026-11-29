@@ -18,7 +18,7 @@ use shellfox_service::{
 use std::{
     os::windows::process::CommandExt,
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -43,8 +43,8 @@ fn conpty_shells_edit_lines_with_ghostty_keys() -> Result<()> {
     // tab the "ignore Ctrl+C" flag unless the supervisor clears it.
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     let mut host = OwnedHost(
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
-            .creation_flags(CREATE_NEW_PROCESS_GROUP)
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
+            .creation_flags(shellfox_test_support::CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
             .arg("--data-dir")
             .arg(&data)
             .arg("--helper")
@@ -504,7 +504,7 @@ fn latin_layout() -> bool {
 }
 
 fn which(exe: &str) -> bool {
-    Command::new("where.exe")
+    shellfox_test_support::hidden_command("where.exe")
         .arg(exe)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -514,7 +514,10 @@ fn which(exe: &str) -> bool {
 
 /// The first installed distribution. `wsl -l -q` prints UTF-16.
 fn wsl_distribution() -> Option<String> {
-    let out = Command::new("wsl.exe").args(["-l", "-q"]).output().ok()?;
+    let out = shellfox_test_support::hidden_command("wsl.exe")
+        .args(["-l", "-q"])
+        .output()
+        .ok()?;
     let units: Vec<u16> = out
         .stdout
         .chunks_exact(2)

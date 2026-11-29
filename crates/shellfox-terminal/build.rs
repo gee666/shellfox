@@ -47,7 +47,10 @@ fn main() -> Result<()> {
         Some(system) if cfg!(windows) => PathBuf::from(system).join("System32/tar.exe"),
         _ => PathBuf::from("bsdtar"),
     };
-    let status = Command::new(tar)
+    let mut command = Command::new(tar);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
+    let status = command
         .arg("-xf")
         .arg(&package)
         .arg("-C")

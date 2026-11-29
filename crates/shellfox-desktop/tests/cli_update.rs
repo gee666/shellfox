@@ -1,9 +1,8 @@
 //! `shellfox update` reaches the desktop binary as `--cli-update`. Its output
 //! must reach the CLI's stdio even from the Windows GUI-subsystem binary.
-use std::process::Command;
 
 fn run(args: &[&str]) -> (Option<i32>, String, String) {
-    let output = Command::new(env!("CARGO_BIN_EXE_shellfox"))
+    let output = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox"))
         .args(args)
         .output()
         .unwrap();

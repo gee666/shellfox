@@ -18,15 +18,13 @@ fn others(processes: impl IntoIterator<Item = u32>, parent: Option<u32>) -> bool
 /// Setup.exe would otherwise kill.
 #[cfg(windows)]
 pub(super) fn running(root: &Path) -> Result<bool> {
-    use std::os::windows::process::CommandExt;
     let system = std::env::var_os("SystemRoot").map(std::path::PathBuf::from);
     let powershell = system
         .ok_or_else(|| anyhow::anyhow!("Windows system root is unavailable"))?
         .join("System32/WindowsPowerShell/v1.0/powershell.exe");
     let script = "$root = $env:SHELLFOX_UPDATE_ROOT.TrimEnd('\\') + '\\'
 Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }";
-    let output = std::process::Command::new(powershell)
-        .creation_flags(0x0800_0000)
+    let output = shellfox_terminal::process::hidden_command(powershell)
         .env_remove("PSModulePath")
         .env("SHELLFOX_UPDATE_ROOT", root)
         .args([
@@ -112,7 +110,7 @@ mod tests {
         let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap());
         std::fs::copy(system.join("System32/cmd.exe"), &probe).unwrap();
         assert!(!running(root.path()).unwrap());
-        let mut child = std::process::Command::new(&probe)
+        let mut child = shellfox_test_support::hidden_command(&probe)
             .args(["/d", "/c", "ping -n 30 127.0.0.1 >nul"])
             .spawn()
             .unwrap();

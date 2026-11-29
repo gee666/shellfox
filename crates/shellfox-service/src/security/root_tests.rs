@@ -170,7 +170,7 @@ fn links_are_refused_with_their_path_and_deleted_only_as_links() {
 #[test]
 fn junctions_are_refused_with_their_path_and_deleted_only_as_links() {
     let junction = |link: &Path, target: &Path| {
-        let status = std::process::Command::new("cmd")
+        let status = shellfox_test_support::hidden_command("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(link)
             .arg(target)

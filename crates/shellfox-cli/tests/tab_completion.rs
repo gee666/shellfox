@@ -16,7 +16,6 @@ use shellfox_service::{
 };
 use std::{
     path::Path,
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -74,7 +73,7 @@ fn prepare(root: &Path) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
         script
     };
     for (name, path) in [("buildall", &script), ("lint", &script)] {
-        let status = Command::new(cli)
+        let status = shellfox_test_support::hidden_command(cli)
             .args(["cmd", "--register", name])
             .arg(path)
             .env("SHELLFOX_USER_DATA", &user_data)

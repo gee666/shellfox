@@ -244,10 +244,11 @@ fn own_supervisor_is_usable_from_headless_executable() {
         .join("../../tmp")
         .join(format!("runtime-headless-{}", Generation::new()));
     std::fs::create_dir_all(&root).unwrap();
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_shellfox-runtime-fixture"))
-        .args([std::ffi::OsStr::new("--headless-check"), root.as_os_str()])
-        .output()
-        .unwrap();
+    let output =
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-runtime-fixture"))
+            .args([std::ffi::OsStr::new("--headless-check"), root.as_os_str()])
+            .output()
+            .unwrap();
     std::fs::remove_dir_all(root).unwrap();
     assert!(
         output.status.success(),

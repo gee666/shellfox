@@ -21,7 +21,6 @@ fn v1_snapshot_restores_alternate_buffer_cursor_and_reported_modes() {
 }
 use shellfox_ghostty_vt::key::{KeyEvent, KeyModifiers, PhysicalKey};
 use shellfox_ghostty_vt::Screen;
-use std::process::Command;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -105,7 +104,7 @@ fn legacy_xterm(
     suffix: &[u8],
 ) -> TestResult {
     let project = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = Command::new("node")
+    let output = shellfox_test_support::hidden_command("node")
         .current_dir(project)
         .args([
             "-e",

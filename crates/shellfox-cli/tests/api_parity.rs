@@ -33,7 +33,7 @@ fn api_calls_are_validated_without_a_host() -> Result<()> {
         .prefix("cli-api-validation-")
         .tempdir_in(&tmp)?;
     let run = |words: &[&str]| -> Result<(Option<i32>, Value)> {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        let output = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(scratch.path())
             .args(words)

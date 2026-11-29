@@ -16,7 +16,7 @@ use std::{
     ffi::OsString,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -74,7 +74,7 @@ impl Fixture {
         let marker = scratch.path().join("relaunched.txt");
         let (ui, relaunch) = fake_ui(&marker);
         let mut host = OwnedHost(
-            Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+            shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
                 .arg(LocalBootstrap::DESKTOP_HOST_FLAG)
                 .arg(&ui)
                 .arg(relaunch.len().to_string())
@@ -201,7 +201,7 @@ fn a_ui_that_quits_is_not_relaunched() -> Result<()> {
         );
         // host status reports the desktop owner, as in 0.9.
         let hex: String = fixture.digest.iter().map(|b| format!("{b:02x}")).collect();
-        let output = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        let output = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(&fixture.data)
             .arg("--helper")
@@ -404,12 +404,12 @@ impl Terminal {
 
 fn kill(pid: u32) -> Result<()> {
     let status = if cfg!(windows) {
-        Command::new("taskkill")
+        shellfox_test_support::hidden_command("taskkill")
             .args(["/F", "/PID", &pid.to_string()])
             .stdout(Stdio::null())
             .status()?
     } else {
-        Command::new("kill")
+        shellfox_test_support::hidden_command("kill")
             .args(["-KILL", &pid.to_string()])
             .status()?
     };

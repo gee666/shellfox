@@ -71,7 +71,7 @@ impl Desktop {
     /// The desktop command on this data dir, with `extra` launch arguments.
     pub fn command(&self, extra: &[&str]) -> Command {
         let hex: String = self.digest.iter().map(|b| format!("{b:02x}")).collect();
-        let mut command = Command::new(&self.binary);
+        let mut command = shellfox_test_support::hidden_command(&self.binary);
         command
             .arg("--data-dir")
             .arg(&self.data)

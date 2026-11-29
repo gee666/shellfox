@@ -128,7 +128,7 @@ fn natural_root_exit_terminates_remaining_job_descendants_only() {
     let scratch = Scratch::new();
     let unrelated = Scratch::new();
     let mut independent =
-        std::process::Command::new(env!("CARGO_BIN_EXE_shellfox-pty-test-helper"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-pty-test-helper"))
             .arg("--delayed-child")
             .current_dir(&unrelated.0)
             .spawn()
@@ -236,17 +236,18 @@ fn failed_startup_and_shutdown_retain_owners_and_disable_input_until_retry() {
 #[test]
 fn direct_supervisor_invocation_without_valid_parent_gate_cannot_spawn() {
     let scratch = Scratch::new();
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_shellfox-pty-test-helper"))
-        .args([
-            OsString::from("--shellfox-pty-supervisor"),
-            "malformed".into(),
-            "malformed".into(),
-            env!("CARGO_BIN_EXE_shellfox-pty-test-helper").into(),
-            "--delayed-child".into(),
-        ])
-        .current_dir(&scratch.0)
-        .status()
-        .unwrap();
+    let status =
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-pty-test-helper"))
+            .args([
+                OsString::from("--shellfox-pty-supervisor"),
+                "malformed".into(),
+                "malformed".into(),
+                env!("CARGO_BIN_EXE_shellfox-pty-test-helper").into(),
+                "--delayed-child".into(),
+            ])
+            .current_dir(&scratch.0)
+            .status()
+            .unwrap();
     assert!(!status.success());
     assert!(!scratch.0.join("descendant-survived").exists());
 }

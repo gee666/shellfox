@@ -7,8 +7,7 @@ use shellfox_files::{
 use shellfox_terminal::wsl::OsWsl;
 use std::{
     io::{BufReader, Write},
-    os::windows::process::CommandExt,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::mpsc::{self, Receiver, SyncSender},
     thread,
     time::Duration,
@@ -33,7 +32,7 @@ impl Worker {
             _ => bail!("WSL Files requires x64 or ARM64 Windows."),
         };
         let wsl = OsWsl::discover()?;
-        let mut child = Command::new(wsl.path())
+        let mut child = shellfox_terminal::process::hidden_command(wsl.path())
             .args([
                 "--distribution",
                 distro,
@@ -56,7 +55,6 @@ impl Worker {
             ])
             .env_remove("WSLENV")
             .env_remove("SHELLFOX_TERMINAL_MARKER")
-            .creation_flags(0x08000000)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

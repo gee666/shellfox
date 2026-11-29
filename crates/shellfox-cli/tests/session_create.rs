@@ -9,7 +9,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -35,7 +35,7 @@ fn session_create_with_a_positional_path_or_the_caller_directory() -> Result<()>
         std::fs::create_dir(dir)?;
     }
     let cli = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--data-dir")
             .arg(&data)

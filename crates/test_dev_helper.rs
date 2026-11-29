@@ -4,7 +4,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
     sync::OnceLock,
 };
 
@@ -44,7 +43,7 @@ fn prepare() -> Result<(PathBuf, [u8; 32])> {
             .open(dir.join("cargo-test-build.lock"))?;
         lock.lock()?;
         if !path.is_file() {
-            let status = Command::new("node")
+            let status = shellfox_test_support::hidden_command("node")
                 .arg(workspace.join("scripts/tailscale.mjs"))
                 .arg("build")
                 .status()

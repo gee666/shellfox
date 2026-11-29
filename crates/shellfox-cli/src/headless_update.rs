@@ -162,7 +162,7 @@ fn reselect(anchor: &Path, state: &State) -> Result<PathBuf> {
 /// The new CLI runs and reports the version it should be.
 fn probe(installation: &Path, version: &str) -> Result<()> {
     let cli = installation.join("bin").join(layout::exe("shellfox-cli"));
-    let mut child = std::process::Command::new(&cli)
+    let mut child = shellfox_terminal::process::hidden_command(&cli)
         .args(["--version", "--json"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())

@@ -3,20 +3,14 @@ use anyhow::{ensure, Context, Result};
 use std::{
     fs::File,
     io::Read,
-    os::windows::{
-        io::{AsRawHandle, FromRawHandle},
-        process::CommandExt,
-    },
-    process::{Command, Stdio},
+    os::windows::io::{AsRawHandle, FromRawHandle},
+    process::Stdio,
 };
 use windows_sys::Win32::{
     Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS},
     System::{
         JobObjects::IsProcessInJob,
-        Threading::{
-            GetCurrentProcess, SetEvent, CREATE_NO_WINDOW, EVENT_MODIFY_STATE,
-            SYNCHRONIZATION_SYNCHRONIZE,
-        },
+        Threading::{GetCurrentProcess, SetEvent, EVENT_MODIFY_STATE, SYNCHRONIZATION_SYNCHRONIZE},
     },
 };
 
@@ -66,7 +60,7 @@ fn run(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u32> {
         "Raw supervisor is uncontained."
     );
     let command = read_command()?;
-    let mut child = Command::new(&command.executable)
+    let mut child = crate::process::hidden_command(&command.executable)
         .args(&command.args)
         .current_dir(&command.cwd)
         .env_clear()
@@ -74,7 +68,6 @@ fn run(mut args: impl Iterator<Item = std::ffi::OsString>) -> Result<u32> {
         .stdin(Stdio::inherit())
         .stdout(Stdio::inherit())
         .stderr(Stdio::inherit())
-        .creation_flags(CREATE_NO_WINDOW)
         .spawn()
         .context("Raw target launch failed.")?;
     ensure!(

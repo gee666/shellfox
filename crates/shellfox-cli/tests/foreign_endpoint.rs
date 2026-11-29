@@ -10,7 +10,7 @@ use anyhow::{ensure, Context, Result};
 use shellfox_service::local::{LocalClient, OtherBuildRunning};
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -29,7 +29,7 @@ fn an_unreadable_record_is_another_build_only_while_its_host_answers() -> Result
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let mut host = OwnedHost(
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(&data)
             .arg("--helper")

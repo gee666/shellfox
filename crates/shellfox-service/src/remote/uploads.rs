@@ -239,9 +239,8 @@ impl files::UploadPathResolver for WslUploadPath {
         }
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
             let wsl = shellfox_terminal::wsl::OsWsl::discover().map_err(|_| unavailable())?;
-            let output = std::process::Command::new(wsl.path())
+            let output = shellfox_terminal::process::hidden_command(wsl.path())
                 .args([
                     "--distribution",
                     distro,
@@ -251,7 +250,6 @@ impl files::UploadPathResolver for WslUploadPath {
                     "-u",
                 ])
                 .arg(native)
-                .creation_flags(0x0800_0000)
                 .stdin(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .output()

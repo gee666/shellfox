@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 fn command(data: &Path, helper: &Path, hash: &str, cwd: &Path) -> Result<Command> {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+    let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
     command.env_clear();
     if cfg!(windows) {
         command

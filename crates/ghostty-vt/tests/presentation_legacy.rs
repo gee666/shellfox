@@ -1,7 +1,6 @@
 //! Public DOM-xterm comparison. Run explicitly with --ignored after installing
 //! this repository's Playwright Chromium. Never downloads browsers during tests.
 use shellfox_ghostty_vt::{Selection, Terminal, ViewportPoint};
-use std::process::Command;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 fn hex(value: &str) -> String {
@@ -154,7 +153,7 @@ fn real_dom_xterm_word_line_wide_history_and_reflow_differential() -> TestResult
         .view_copy(&mut view)?
         .ok_or("missing reflowed selection")?;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = Command::new("node")
+    let output = shellfox_test_support::hidden_command("node")
         .current_dir(root)
         .args([
             "-e",

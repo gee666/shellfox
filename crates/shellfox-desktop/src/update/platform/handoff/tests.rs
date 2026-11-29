@@ -1,7 +1,6 @@
 use std::{
     fs,
     os::windows::process::CommandExt,
-    process::Command,
     time::{Duration, Instant},
 };
 
@@ -16,11 +15,11 @@ fn windows_helper_installs_only_after_the_desktop_host_exits() {
     let cli = bin.join("shellfox-cli.exe");
     fs::copy(system.join("cmd.exe"), &cli).unwrap();
     // Stand-in desktop host under the install root, alive ~2 s.
-    let mut host = Command::new(&cli)
+    let mut host = shellfox_test_support::hidden_command(&cli)
         .raw_arg("/d /c ping -n 3 127.0.0.1 >nul")
         .spawn()
         .unwrap();
-    let mut ui = Command::new(system.join("cmd.exe"))
+    let mut ui = shellfox_test_support::hidden_command(system.join("cmd.exe"))
         .args(["/d", "/c", "exit"])
         .spawn()
         .unwrap();

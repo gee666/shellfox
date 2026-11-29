@@ -95,7 +95,7 @@ impl Fixture {
         argv
     }
     pub fn command(&self, words: &[&str]) -> Command {
-        let mut command = Command::new(&self.exe);
+        let mut command = shellfox_test_support::hidden_command(&self.exe);
         command
             .args(self.argv(words))
             .current_dir(self.scratch.path())

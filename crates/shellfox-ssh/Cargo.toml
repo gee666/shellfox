@@ -37,6 +37,7 @@ zeroize = { version = "1", features = ["derive"] }
 libc = "0.2"
 
 [dev-dependencies]
+shellfox-test-support = { path = "../shellfox-test-support" }
 tempfile = "3"
 anyhow.workspace = true
 rand = "0.8"

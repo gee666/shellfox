@@ -14,7 +14,7 @@ use shellfox_service::{
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -40,7 +40,7 @@ fn same_client_deferred_stdin_and_consumption_acked_output_have_no_head_of_line_
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let mut host = support::OwnedHost(
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .args([
                 "--data-dir",
                 data.to_str().context("Unicode fixture path")?,

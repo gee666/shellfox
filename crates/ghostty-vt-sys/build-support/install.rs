@@ -55,6 +55,8 @@ pub fn windows_archive(root: &Path, out: &Path) -> Result<PathBuf> {
         // A cross-build host needs bsdtar: GNU tar does not read ZIP archives.
         Command::new("bsdtar")
     };
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000); // CREATE_NO_WINDOW
     let mut child = command
         .arg("-xf")
         .arg(&archive)

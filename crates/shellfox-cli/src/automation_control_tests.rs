@@ -4,7 +4,7 @@ use super::*;
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -42,7 +42,7 @@ fn actual_fast_natural_status_and_injected_interrupt_preserve_correlated_outcome
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let mut host = owned::OwnedHost(
-        Command::new(&cli)
+        shellfox_test_support::hidden_command(&cli)
             .args([
                 "--data-dir",
                 data.to_str().context("Unicode fixture")?,

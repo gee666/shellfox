@@ -8,7 +8,7 @@ fn archive(source_parent: &Path, output: &Path) {
     } else {
         "/usr/bin/tar".into()
     };
-    let mut command = std::process::Command::new(tar);
+    let mut command = shellfox_test_support::hidden_command(tar);
     if cfg!(windows) {
         command.args(["-a", "-cf"]);
     } else {

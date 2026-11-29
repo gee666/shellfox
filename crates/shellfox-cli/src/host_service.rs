@@ -4,7 +4,7 @@
 //! from the anchor's `service/` directory, so startup follows future updates.
 use anyhow::{bail, ensure, Context, Result};
 use sha2::{Digest, Sha256};
-use std::{path::Path, process::Command};
+use std::path::Path;
 
 pub fn service_name(user_data: &Path) -> String {
     let digest = Sha256::digest(user_data.to_string_lossy().as_bytes());
@@ -68,7 +68,7 @@ fn stop_host(user_data: &Path, host: &crate::node_run::Target) {
 }
 
 fn invoke(program: &str, args: &[&str]) -> Result<()> {
-    let status = Command::new(program)
+    let status = shellfox_terminal::process::hidden_command(program)
         .args(args)
         .status()
         .with_context(|| format!("Could not run {program}"))?;
@@ -173,7 +173,12 @@ mod platform {
         let plist = file
             .to_str()
             .context("LaunchAgent path must be valid Unicode.")?;
-        let uid = String::from_utf8(Command::new("/usr/bin/id").arg("-u").output()?.stdout)?;
+        let uid = String::from_utf8(
+            std::process::Command::new("/usr/bin/id")
+                .arg("-u")
+                .output()?
+                .stdout,
+        )?;
         let domain = format!("gui/{}", uid.trim());
         if install {
             std::fs::create_dir_all(&directory)?;

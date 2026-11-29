@@ -6,9 +6,7 @@
 use anyhow::{Context, Result, bail};
 use std::{
     ffi::OsStr,
-    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 
@@ -16,7 +14,6 @@ use winreg::{RegKey, enums::HKEY_CURRENT_USER};
 /// install beside it and must never touch the shared PATH or Explorer verbs.
 const PACKAGE_ID: &str = "shellfox";
 const EXE: &str = "Shellfox.exe";
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Event {
@@ -150,8 +147,7 @@ pub(crate) fn set_app_user_model_id() {
 /// refreshes the ones the user kept: Squirrel points their working directory
 /// at the versioned folder it is about to delete.
 fn shortcuts(install: &Install, event: Event) -> Result<()> {
-    let mut command = Command::new(install.root.join("Update.exe"));
-    command.creation_flags(CREATE_NO_WINDOW);
+    let mut command = shellfox_terminal::process::hidden_command(install.root.join("Update.exe"));
     match event {
         Event::Install => command.args(["--createShortcut", EXE]),
         Event::Uninstall => command.args(["--removeShortcut", EXE]),

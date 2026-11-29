@@ -102,7 +102,7 @@ pub fn ensure_integration(kind: crate::manager::Integration) -> Result<serde_jso
             false,
         )
     })?;
-    let output = std::process::Command::new(&desktop)
+    let output = shellfox_terminal::process::hidden_command(&desktop)
         .env_remove("SHELLFOX_TERMINAL_MARKER")
         .args(["--ensure-integration", kind.argument()])
         .stdin(std::process::Stdio::null())

@@ -10,7 +10,7 @@ fn main() {
 #[cfg(windows)]
 fn embed_windows_icon(product: &product_version::ProductVersion) {
     let version = &product.version;
-    use std::{env, fs, path::PathBuf, process::Command};
+    use std::{env, fs, os::windows::process::CommandExt, path::PathBuf, process::Command};
     let manifest =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"));
     let icon = manifest
@@ -63,6 +63,7 @@ END
     .expect("write Windows Shellfox resource source");
     let compiler=resource_compiler().expect("Windows SDK rc.exe is required; use a Developer PowerShell or set SHELLFOX_RC to its absolute path");
     let status = Command::new(compiler)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .arg("/nologo")
         .arg("/fo")
         .arg(&resource)

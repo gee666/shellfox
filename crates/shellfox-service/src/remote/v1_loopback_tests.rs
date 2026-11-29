@@ -82,13 +82,14 @@ async fn mobile_v1_client_drives_the_real_rust_owner() -> Result<()> {
         ));
         let (_, server) = backend.bind_until(fixture.lost.clone()).await?;
         let result = async {
-            let mut child = tokio::process::Command::new("node")
-                .arg(script)
-                .env("SHELLFOX_TEST_ADDR", server.address().to_string())
-                .env("SHELLFOX_TEST_SECRET", secret)
-                .env("SHELLFOX_TEST_CWD", &file_root)
-                .kill_on_drop(true)
-                .spawn()?;
+            let mut child =
+                tokio::process::Command::from(shellfox_test_support::hidden_command("node"))
+                    .arg(script)
+                    .env("SHELLFOX_TEST_ADDR", server.address().to_string())
+                    .env("SHELLFOX_TEST_SECRET", secret)
+                    .env("SHELLFOX_TEST_CWD", &file_root)
+                    .kill_on_drop(true)
+                    .spawn()?;
             let timeout = tokio::time::timeout(Duration::from_secs(35), async {
                 let mut approved = false;
                 let mut revoked = false;

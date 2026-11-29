@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use shellfox_host::Host;
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -36,7 +36,7 @@ fn session_changes_survive_a_killed_host() -> Result<()> {
         std::fs::create_dir(dir)?;
     }
     let cli = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--data-dir")
             .arg(&data)

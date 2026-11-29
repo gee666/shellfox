@@ -11,7 +11,7 @@ use anyhow::{ensure, Context, Result};
 use shellfox_service::{local::LocalClient, local_api::LocalApiRequest};
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -35,7 +35,7 @@ fn a_short_run_returns_promptly() -> Result<()> {
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let cli = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--data-dir")
             .arg(&data)

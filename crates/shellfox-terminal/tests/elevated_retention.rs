@@ -9,7 +9,7 @@ use shellfox_terminal::elevated::{
 };
 use std::{
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -19,7 +19,7 @@ const CHILD_ROOT: &str = "SHELLFOX_OWNED_ELEVATED_RETENTION_TEST";
 #[test]
 fn unconfirmed_peer_keeps_resource_hold_until_test_host_process_death() {
     let fixture = Fixture::new();
-    let mut command = Command::new(std::env::current_exe().unwrap());
+    let mut command = shellfox_test_support::hidden_command(std::env::current_exe().unwrap());
     command
         .args([
             "--ignored",

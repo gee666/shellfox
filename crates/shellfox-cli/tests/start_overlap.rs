@@ -17,7 +17,7 @@ use shellfox_service::{
 };
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -36,7 +36,7 @@ fn a_snapshot_is_answered_while_an_attach_starts_its_shell() -> Result<()> {
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let mut host = OwnedHost(
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(&data)
             .arg("--helper")

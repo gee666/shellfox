@@ -48,3 +48,6 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Securit
 name = "shellfox-wsl-test-helper"
 path = "tests/support/wsl_fake.rs"
 required-features = ["test-support"]
+
+[dev-dependencies]
+shellfox-test-support = { path = "../shellfox-test-support" }

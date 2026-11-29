@@ -191,14 +191,13 @@ fn wait_for(child: &mut Child, signal: &Path, timeout: Duration) -> Result<()> {
 }
 #[cfg(windows)]
 fn windows_helper(helper: &Path, config: &Path) -> Result<Command> {
-    use std::os::windows::process::CommandExt;
     let system = std::env::var_os("SystemRoot").context("Windows system root is unavailable")?;
-    let mut command =
-        Command::new(PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+    let mut command = shellfox_terminal::process::hidden_command(
+        PathBuf::from(system).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
+    );
     // A PowerShell 7 PSModulePath inherited from a pwsh terminal hides
     // Windows PowerShell's own modules, such as Get-FileHash.
     command
-        .creation_flags(0x0800_0000)
         .env_remove("PSModulePath")
         .args([
             "-NoLogo",

@@ -41,7 +41,7 @@ impl Root {
         })
     }
     fn command(&self, first: &[&str], words: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .args(first)
             .arg("--data-dir")
@@ -127,7 +127,7 @@ fn the_desktop_host_exits_3_only_for_a_typed_start_failure() -> Result<()> {
     std::fs::write(root.data.join("notes.txt"), b"mine")?;
     let ui = root.scratch.path().join("ui");
     let desktop_host = |ui: &Path| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--desktop-host")
             .arg(ui)

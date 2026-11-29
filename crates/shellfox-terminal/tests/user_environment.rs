@@ -20,7 +20,7 @@ struct Probe {
 
 /// Plain REG_SZ values of HKCU\Environment, never edited by this test.
 fn registry_values() -> Vec<(String, String)> {
-    let output = std::process::Command::new("reg")
+    let output = shellfox_test_support::hidden_command("reg")
         .args(["query", r"HKCU\Environment"])
         .output()
         .unwrap();

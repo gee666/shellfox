@@ -10,7 +10,7 @@ use anyhow::{ensure, Context, Result};
 use serde_json::Value;
 use std::{
     path::Path,
-    process::{Command, Stdio},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -36,7 +36,7 @@ fn wsl_share_sessions_and_tabs_default_to_the_distro_profile() -> Result<()> {
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let cli = |args: &[&str]| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_shellfox-cli"));
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
         command
             .arg("--data-dir")
             .arg(&data)

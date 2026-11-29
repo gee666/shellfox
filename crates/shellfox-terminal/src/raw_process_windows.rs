@@ -9,9 +9,9 @@ use super::{
 use crate::windows::{Job, StartupGate, STARTUP_TIMEOUT_MS};
 use anyhow::{ensure, Context, Result};
 use std::{
-    os::windows::{io::AsRawHandle, process::CommandExt},
+    os::windows::io::AsRawHandle,
     path::Path,
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{
         mpsc::{self, SyncSender},
         Mutex,
@@ -21,7 +21,7 @@ use std::{
 };
 use windows_sys::Win32::System::{
     JobObjects::{AssignProcessToJobObject, IsProcessInJob, TerminateJobObject},
-    Threading::{TerminateProcess, CREATE_NO_WINDOW},
+    Threading::TerminateProcess,
 };
 
 // A private forced-termination code distinguishes confirmed host termination
@@ -117,7 +117,7 @@ impl RawProcess {
             })
             .map_err(anyhow::Error::from)?;
         let system = crate::windows::system_directory()?;
-        let child = Command::new(supervisor)
+        let child = crate::process::hidden_command(supervisor)
             .args([
                 super::supervisor::FLAG,
                 &gate.release_name,
@@ -133,7 +133,6 @@ impl RawProcess {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|_| anyhow::anyhow!("Trusted raw supervisor launch failed."))?;
         let mut process = Self {

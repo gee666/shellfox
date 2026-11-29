@@ -52,5 +52,6 @@ test = false
 bench = false
 
 [dev-dependencies]
+shellfox-test-support = { path = "../shellfox-test-support" }
 # Moves stored session times back in the retention test.
 rusqlite = { version = "=0.41.0", features = ["bundled"] }

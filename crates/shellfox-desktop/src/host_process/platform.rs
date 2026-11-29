@@ -6,7 +6,7 @@ mod os {
     use std::{ffi::OsString, os::windows::process::CommandExt, path::Path, process::Command};
     // A hidden console of its own: its console children never flash a window,
     // and closing the terminal that started the UI does not end the host.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    use shellfox_terminal::process::{CREATE_NO_WINDOW, hidden_command};
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
     /// Break away from a job the UI may run in, such as a launcher's kill-on-close job.
@@ -18,7 +18,7 @@ mod os {
         Some(command)
     }
     pub fn direct(cli: &Path, arguments: &[OsString]) -> Command {
-        let mut command = Command::new(cli);
+        let mut command = hidden_command(cli);
         command
             .args(arguments)
             .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);

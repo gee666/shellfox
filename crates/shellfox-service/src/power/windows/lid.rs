@@ -3,9 +3,8 @@ use crate::system::{NativeSystemFiles, SystemFile, SystemFiles};
 use std::{
     ffi::OsString,
     io,
-    os::windows::{ffi::OsStringExt, process::CommandExt},
+    os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 use uuid::Uuid;
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
@@ -124,9 +123,8 @@ impl PowerCfg {
         &self,
         args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>,
     ) -> Result<Vec<u8>, PowerError> {
-        let output = Command::new(&self.0)
+        let output = shellfox_terminal::process::hidden_command(&self.0)
             .args(args)
-            .creation_flags(0x0800_0000)
             .output()
             .map_err(|error| PowerError::operation("PowerCfg", error))?;
         if !output.status.success() {

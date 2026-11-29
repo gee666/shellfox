@@ -24,7 +24,7 @@ use std::{
     future::Future,
     path::Path,
     pin::Pin,
-    process::{Command, Stdio},
+    process::Stdio,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -53,7 +53,7 @@ fn an_idle_attached_client_gets_few_answers() -> Result<()> {
     let data = scratch.path().join("data");
     std::fs::create_dir(&data)?;
     let mut host = OwnedHost(
-        Command::new(env!("CARGO_BIN_EXE_shellfox-cli"))
+        shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
             .arg("--data-dir")
             .arg(&data)
             .arg("--helper")

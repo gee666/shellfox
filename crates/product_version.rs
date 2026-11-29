@@ -10,7 +10,7 @@ pub struct ProductVersion {
 }
 
 pub fn export() -> ProductVersion {
-    use std::{env, path::PathBuf, process::Command};
+    use std::{env, path::PathBuf};
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("Cargo manifest directory"))
         .join("../..");
     let package = root.join("package.json");
@@ -19,7 +19,7 @@ pub fn export() -> ProductVersion {
     println!("cargo:rerun-if-changed={}", mapping.display());
     println!("cargo:rerun-if-env-changed=NODE_BINARY");
     let node = env::var_os("NODE_BINARY").unwrap_or_else(|| "node".into());
-    let output = Command::new(node)
+    let output = hidden_command(node)
         .arg("-e")
         .arg(
             "import(require('node:url').pathToFileURL(process.argv[2]).href).then(({ releaseVersion }) => {
@@ -54,7 +54,7 @@ pub fn export() -> ProductVersion {
 /// built without a git checkout share an id per version.
 fn source_commit(root: &std::path::Path) -> String {
     let git = |args: &[&str]| {
-        std::process::Command::new("git")
+        hidden_command("git")
             .arg("-C")
             .arg(root)
             .args(args)
@@ -78,4 +78,14 @@ fn source_commit(root: &std::path::Path) -> String {
     } else {
         commit
     }
+}
+
+/// Build scripts have no shellfox dependencies, so this repeats
+/// `shellfox_terminal::process::hidden_command`: no console window on Windows.
+fn hidden_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    command
 }

@@ -99,16 +99,11 @@ impl OsWsl {
     }
 
     pub(crate) fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.0);
+        let mut command = crate::process::hidden_command(&self.0);
         command.args(args);
         // Do not transfer ambient marker, credentials or custom loader settings.
         command.env_remove("WSLENV");
         command.env_remove("SHELLFOX_TERMINAL_MARKER");
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
         command
     }
     pub(crate) fn guest_command(

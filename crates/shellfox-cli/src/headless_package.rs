@@ -8,7 +8,7 @@
 use crate::headless_layout::read_build;
 use anyhow::{bail, ensure, Context, Result};
 use serde::Deserialize;
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -132,7 +132,7 @@ fn tar() -> std::path::PathBuf {
     }
 }
 fn run_tar(args: &[&std::ffi::OsStr]) -> Result<String> {
-    let output = Command::new(tar())
+    let output = shellfox_terminal::process::hidden_command(tar())
         .args(args)
         .env_remove("TAR_OPTIONS")
         .env_remove("TAPE")
