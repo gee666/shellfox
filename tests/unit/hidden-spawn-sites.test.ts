@@ -63,6 +63,9 @@ const nodeAllowed: Record<string, string> = {
 // Unit tests run against a child_process model (tests/unit/setup-app-boundary.ts).
 // iOS scripts run only on macOS.
 const nodeSkip = /^(?:tests\/(?:unit|config)\/|mobile\/ios\/)|\/node_modules\//;
+// Each scan reads every source file. The default 5 s budget is meant for in-memory
+// tests; a disk scan under parallel load can exceed it without being wrong.
+const SCAN_TIMEOUT = 60_000;
 const childProcess = /(?:^|\n)\s*import\s+(?!type\b)[^;]*?from\s+['"](?:node:)?child_process['"]|require\(\s*['"](?:node:)?child_process['"]\s*\)/;
 
 it('starts Rust console processes through hidden_command', () => {
@@ -73,7 +76,7 @@ it('starts Rust console processes through hidden_command', () => {
   }
   const expected = Object.fromEntries(Object.entries(rustAllowed).map(([file, [count]]) => [file, count]));
   expect(found).toEqual(expected);
-});
+}, SCAN_TIMEOUT);
 
 it('starts Node processes through scripts/child-process.mjs', () => {
   const sources = ['scripts', 'tests', 'mobile/e2e'].flatMap(directory => files(directory, /\.(?:[cm]?js|ts)$/, nodeSkip));
@@ -81,4 +84,4 @@ it('starts Node processes through scripts/child-process.mjs', () => {
     .filter(file => childProcess.test(readFileSync(path.join(root, file), 'utf8')))
     .sort();
   expect(found).toEqual(Object.keys(nodeAllowed).sort());
-});
+}, SCAN_TIMEOUT);
