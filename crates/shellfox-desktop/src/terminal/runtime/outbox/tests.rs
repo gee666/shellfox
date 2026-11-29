@@ -1,4 +1,5 @@
 mod limits;
+mod settings;
 mod typing;
 mod wheel;
 use super::*;

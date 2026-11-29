@@ -131,6 +131,9 @@ impl Outbox {
         if self.physical.unmatched(&command) {
             return Ok(());
         }
+        if matches!(pending, Pending::Applied) && self.supersede(&mut command) {
+            return Ok(());
+        }
         let is_wheel = wheel(&command);
         if matches!(pending, Pending::Applied)
             && let Some(tail) = self.queue.back_mut()
@@ -191,6 +194,27 @@ impl Outbox {
         self.wheel_entries += usize::from(is_wheel);
         self.controls += usize::from(is_control);
         Ok(())
+    }
+
+    /// Latest wins for unsent settings: new colors replace queued colors, and a
+    /// resize replaces a resize at the tail, so a backlog holds one of each.
+    fn supersede(&mut self, command: &mut Command) -> bool {
+        let queued = match command {
+            Command::Colors { lease, .. } => self.queue.iter_mut().find(|work| {
+                matches!(work.pending, Pending::Applied)
+                    && matches!(work.command, Command::Colors { lease: queued, .. } if queued == *lease)
+            }),
+            Command::Resize { lease, .. } => self.queue.back_mut().filter(|work| {
+                matches!(work.pending, Pending::Applied)
+                    && matches!(work.command, Command::Resize { lease: queued, .. } if queued == *lease)
+            }),
+            _ => None,
+        };
+        let Some(work) = queued else {
+            return false;
+        };
+        std::mem::swap(&mut work.command, command);
+        true
     }
 
     #[cfg(test)]

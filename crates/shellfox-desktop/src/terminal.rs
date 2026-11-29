@@ -43,6 +43,7 @@ pub struct TerminalView {
     pub line_height: f32,
     pub(crate) font_size: f32,
     pub(crate) theme: TerminalTheme,
+    colors: runtime::ColorSync,
     bounds: Option<gpui::Bounds<gpui::Pixels>>,
     selection_drag: selection::SelectionDrag,
     link_press: Option<ViewportPoint>,
@@ -218,11 +219,13 @@ impl TerminalView {
         }
         Ok(())
     }
+    /// Applies a terminal setting. Ok(false): the runtime cannot take it now
+    /// and the caller keeps it due (see runtime::config).
     fn apply_terminal(
         &mut self,
         command: impl FnOnce(Lease) -> Command,
         fixture: impl FnOnce(&mut Terminal) -> shellfox_ghostty_vt::Result<()>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         anyhow::ensure!(!self.failed && !self.closing, "terminal has stopped");
         match &mut self.backend {
             Backend::Fixture(terminal) => {
@@ -235,13 +238,10 @@ impl TerminalView {
             }
             Backend::Attached(_) => {
                 let lease = self.lease.context("This terminal view is read-only")?;
-                anyhow::ensure!(
-                    self.submit(command(lease), runtime::Pending::Applied),
-                    "terminal command queue is full"
-                );
+                return Ok(self.submit_setting(command(lease)));
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

@@ -1,3 +1,4 @@
+mod config;
 mod frames;
 mod input;
 mod input_context;
@@ -7,6 +8,7 @@ mod outbox;
 pub(in crate::terminal) mod physical;
 mod retire;
 use super::{Backend, TerminalView, links};
+pub(super) use config::ColorSync;
 use gpui::Context;
 pub(super) use outbox::{Outbox, PAUSED};
 use shellfox_runtime::{Command, ErrorCode, Response, SubmitError};
@@ -229,28 +231,6 @@ impl TerminalView {
             Backend::Fixture(_) | Backend::Peer(_) => return,
         };
         self.delivery.recovering = self.submit(command, Pending::Recovery);
-    }
-    pub(super) fn sync_configuration(&mut self) {
-        if self.failed || self.closing {
-            return;
-        }
-        if let Some(lease) = self.lease {
-            self.submit(
-                Command::Colors {
-                    lease,
-                    colors: Box::new(self.theme.colors()),
-                },
-                Pending::Applied,
-            );
-            self.submit(
-                Command::Resize {
-                    lease,
-                    cols: self.grid.0,
-                    rows: self.grid.1,
-                },
-                Pending::Applied,
-            );
-        }
     }
 }
 #[cfg(test)]

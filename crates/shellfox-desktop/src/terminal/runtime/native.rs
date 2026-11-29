@@ -269,6 +269,9 @@ pub(in crate::terminal) fn start_worker(
                 let pending = view.pending.remove(&request.id.0);
                 view.reply(pending, result, cx);
                 view.flush_outbox();
+                // A reply frees room; colors deferred while busy go now. The
+                // notify re-lays out the view, which offers a deferred size.
+                view.sync_colors_or_reject();
                 cx.notify();
             });
         }

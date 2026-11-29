@@ -53,30 +53,31 @@ impl TerminalView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        ensure!(!self.failed && !self.closing, "terminal has stopped");
+        // A stopped view has nothing to restyle; it is replaced, not reconfigured.
+        if self.failed || self.closing {
+            return Ok(());
+        }
         ensure!(theme.valid(), "theme colors must be 24-bit RGB");
         let (font, cell_width, line_height) =
             renderer::choose_font(window, preferred_font, font_size)?;
-        let colors = theme.colors();
-        // Observer fonts/themes are local. Only a controller changes parser colors.
-        if !matches!(self.backend, Backend::Attached(_)) || self.lease.is_some() {
-            self.apply_terminal(
-                |lease| Command::Colors {
-                    lease,
-                    colors: Box::new(colors.clone()),
-                },
-                |terminal| terminal.set_colors(&colors),
-            )?;
-        }
+        let changed = self.font != font
+            || self.cell_width != cell_width
+            || self.font_size != font_size
+            || self.line_height != line_height
+            || self.theme != theme;
         self.font = font;
         self.cell_width = cell_width;
         self.font_size = font_size;
         self.line_height = line_height;
         self.theme = theme;
-        if let Some(bounds) = self.bounds {
-            self.set_terminal_bounds(bounds, cx);
+        // Sends parser colors only when they differ from what the terminal has.
+        self.sync_colors()?;
+        if changed {
+            if let Some(bounds) = self.bounds {
+                self.set_terminal_bounds(bounds, cx);
+            }
+            cx.notify();
         }
-        cx.notify();
         Ok(())
     }
 
@@ -120,8 +121,10 @@ impl TerminalView {
                 Ok(())
             },
         );
+        // A deferred size stays due: the next layout or reply offers the then-current grid.
         match result {
-            Ok(()) => self.grid = grid,
+            Ok(true) => self.grid = grid,
+            Ok(false) => return,
             Err(error) => self.status = format!("Resize rejected: {error}"),
         }
         self.selection_drag.finish();

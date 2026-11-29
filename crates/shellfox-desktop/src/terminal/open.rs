@@ -162,6 +162,7 @@ impl TerminalView {
                 line_height,
                 font_size: renderer::FONT_SIZE,
                 theme,
+                colors: Default::default(),
                 bounds: None,
                 selection_drag: super::selection::SelectionDrag::default(),
                 link_press: None,
