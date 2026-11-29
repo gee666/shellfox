@@ -8,7 +8,10 @@ const release = {
   assets: [{ name: 'shellfox-mobile-0.9.0-android.apk', size: 123, browser_download_url: url, digest: `sha256:${'ab'.repeat(32)}` }],
 };
 function fixture(platform = 'android') {
-  const bridge = { getVersion: vi.fn(async () => '0.8.0'), download: vi.fn(async () => {}), install: vi.fn(async () => {}) };
+  const bridge = {
+    getVersion: vi.fn(async () => '0.8.0'), download: vi.fn(async () => {}), install: vi.fn(async () => {}),
+    progress: vi.fn(async () => ({ received: 10, size: 123 })),
+  };
   const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(JSON.stringify(release)));
   return { bridge, fetch, client: createUpdateClient({ platform, bridge, fetch, timeoutMs: 10 }) };
 }
@@ -18,10 +21,19 @@ describe('mobile update client', () => {
     const { client, bridge } = fixture();
     expect(await client.download()).toMatchObject({ version: '0.9.0' });
     await client.download();
-    expect(bridge.download).toHaveBeenCalledExactlyOnceWith(url, 'ab'.repeat(32));
+    expect(bridge.download).toHaveBeenCalledExactlyOnceWith(url, 'ab'.repeat(32), 123);
     expect(bridge.install).not.toHaveBeenCalled();
     expect(await client.install()).toBe(true);
-    expect(bridge.install).toHaveBeenCalledExactlyOnceWith(url, 'ab'.repeat(32));
+    expect(bridge.install).toHaveBeenCalledExactlyOnceWith(url, 'ab'.repeat(32), 123);
+  });
+  it('passes the release size so native code can resume and verify it', async () => {
+    const { client, bridge } = fixture();
+    expect(await client.progress()).toEqual({ received: 10, size: 123 });
+    const failure = Object.assign(new Error('The update download stopped.'), { code: 'OFFLINE' });
+    bridge.download.mockRejectedValueOnce(failure);
+    await expect(client.download()).rejects.toBe(failure);
+    await client.download();
+    expect(bridge.download.mock.calls).toEqual([[url, 'ab'.repeat(32), 123], [url, 'ab'.repeat(32), 123]]);
   });
   it('checks the setting again after an in-flight lookup', async () => {
     const { client, bridge } = fixture();
@@ -57,7 +69,7 @@ describe('mobile update client', () => {
     await client.check();
     expect(await client.install()).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(2);
-    expect(bridge.install).toHaveBeenCalledWith(url, 'ab'.repeat(32));
+    expect(bridge.install).toHaveBeenCalledWith(url, 'ab'.repeat(32), 123);
   });
   it('does not install stale metadata after an offline check', async () => {
     const { client, bridge, fetch } = fixture();
@@ -76,8 +88,12 @@ describe('mobile update client', () => {
     const { client, bridge, fetch } = fixture(platform);
     expect(await client.check()).toBeNull();
     await expect(client.install()).rejects.toThrow('only supported on Android');
+    expect(await client.download()).toBeNull();
+    expect(await client.progress()).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
     expect(bridge.getVersion).not.toHaveBeenCalled();
+    expect(bridge.download).not.toHaveBeenCalled();
+    expect(bridge.progress).not.toHaveBeenCalled();
   });
   it('propagates installer/permission failures and allows retry', async () => {
     const { client, bridge } = fixture();

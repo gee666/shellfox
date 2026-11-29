@@ -7,6 +7,7 @@ import { ColorSwatches } from './ColorSwatches';
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND } from './theme';
 import type { PromptConfig } from './Prompt';
 import { updates } from './updates/native';
+import { progressMessage, updateFailureMessage, watchProgress } from './updates/status';
 import { updateConstraint, type MobileUpdateStatus } from './updates/useUpdates';
 import { useBrowserLogin } from './browser-login';
 import { StatusIndicator } from './StatusIndicator';
@@ -237,14 +238,20 @@ export function SettingsScreen({
                   disabled={busy}
                   onPress={() =>
                     run(async () => {
-                      setUpdateMessage('Downloading and verifying APK...');
-                      const installed = await updates.install();
-                      setUpdateMessage(
-                        installed
-                          ? 'Confirm the update in the Android installer.'
-                          : 'No newer release is available.',
-                      );
-                      if (!installed) setUpdateAvailable(false);
+                      setUpdateMessage(progressMessage(null));
+                      const stop = watchProgress(updates, setUpdateMessage);
+                      try {
+                        const installed = await updates.install().finally(stop);
+                        setUpdateMessage(
+                          installed
+                            ? 'Confirm the update in the Android installer.'
+                            : 'No newer release is available.',
+                        );
+                        if (!installed) setUpdateAvailable(false);
+                      } catch (cause) {
+                        setUpdateMessage(updateFailureMessage(cause, 'Could not install the update. Try again.'));
+                        throw cause;
+                      }
                     })
                   }
                 />

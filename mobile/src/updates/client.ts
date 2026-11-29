@@ -1,16 +1,24 @@
 import { LATEST_RELEASE_URL, parseAndroidRelease, type AndroidUpdate } from './releases';
 
+export interface UpdateProgress { received: number; size: number }
+/**
+ * Native downloads continue an earlier partial file of the same release and
+ * reject with a code that `updateFailureMessage` explains.
+ */
 export interface UpdatesBridge {
   getVersion(): Promise<string>;
   /** Downloads and verifies privately without opening permission or installer UI. */
-  download(url: string, sha256: string): Promise<void>;
+  download(url: string, sha256: string, size: number): Promise<void>;
   /** Resolves when the system installer opens, not when installation finishes. */
-  install(url: string, sha256: string): Promise<void>;
+  install(url: string, sha256: string, size: number): Promise<void>;
+  /** Bytes saved for the download in flight, or null when none runs. */
+  progress(): Promise<UpdateProgress | null>;
 }
 export interface UpdateClient {
   check(): Promise<AndroidUpdate | null>;
   download(enabled?: () => boolean): Promise<AndroidUpdate | null>;
   install(): Promise<boolean>;
+  progress(): Promise<UpdateProgress | null>;
 }
 
 export function createUpdateClient(options: {
@@ -47,9 +55,9 @@ export function createUpdateClient(options: {
       downloading ??= (async () => {
         const update = await check();
         if (!update || !enabled()) return null;
-        const key = `${update.url}:${update.sha256}`;
+        const key = `${update.url}:${update.sha256}:${update.size}`;
         if (staged !== key) {
-          await options.bridge.download(update.url, update.sha256);
+          await options.bridge.download(update.url, update.sha256, update.size);
           staged = key;
         }
         return update;
@@ -65,9 +73,12 @@ export function createUpdateClient(options: {
         // Never authorize installation using a stale notice or a caller-supplied asset.
         const update = await check();
         if (!update) return false;
-        await options.bridge.install(update.url, update.sha256);
+        await options.bridge.install(update.url, update.sha256, update.size);
         return true;
       } finally { installing = false; }
+    },
+    async progress() {
+      return options.platform === 'android' ? options.bridge.progress() : null;
     },
   };
 }

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellfoxModel } from './useShellfox';
 import { defaultPreferences } from './preferences';
 
-const native = vi.hoisted(() => ({ openURL: vi.fn(), appState: { currentState: 'active' as string | null }, platform: { OS: 'ios' }, updates: { check: vi.fn(), install: vi.fn() } }));
+const native = vi.hoisted(() => ({ openURL: vi.fn(), appState: { currentState: 'active' as string | null }, platform: { OS: 'ios' }, updates: { check: vi.fn(), install: vi.fn(), progress: vi.fn() } }));
 vi.mock('react-native', () => ({
   Alert: { alert: vi.fn() }, AppState: native.appState, Linking: { openURL: native.openURL }, Platform: native.platform,
   ScrollView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
@@ -38,7 +38,7 @@ function setup(loginUrl: string | null = valid, returnedUrl: string | null = val
   if (click) fireEvent.click(screen.getByRole('button', { name: /sign in.*browser/i }));
   return { ...model, rerender, unmount: view.unmount, source: model };
 }
-beforeEach(() => { vi.resetAllMocks(); native.openURL.mockResolvedValue(undefined); native.appState.currentState = 'active'; native.platform.OS = 'ios'; native.updates.check.mockResolvedValue({ version: '0.9.8' }); native.updates.install.mockResolvedValue(true); });
+beforeEach(() => { vi.resetAllMocks(); native.openURL.mockResolvedValue(undefined); native.appState.currentState = 'active'; native.platform.OS = 'ios'; native.updates.check.mockResolvedValue({ version: '0.9.8' }); native.updates.install.mockResolvedValue(true); native.updates.progress.mockResolvedValue(null); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 it.each(['android', 'ios'])('does not offer a modifier release delay setting on %s', os => {
   native.platform.OS = os;
@@ -57,9 +57,24 @@ describe('explicit browser sign-in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
     await waitFor(() => expect(screen.getByText('Version 0.9.8 is available.')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Download and install' }));
-    await waitFor(() => expect(native.updates.install).toHaveBeenCalledTimes(1));
-    expect(screen.getByText('Confirm the update in the Android installer.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Confirm the update in the Android installer.')).toBeInTheDocument());
+    expect(native.updates.install).toHaveBeenCalledTimes(1);
     expect(screen.getByText(/Android requires your permission and installer confirmation/)).toBeInTheDocument();
+  });
+  it('shows manual download progress and a specific failure', async () => {
+    native.platform.OS = 'android';
+    const model = setup(null, null, false);
+    fireEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
+    await waitFor(() => expect(screen.getByText('Version 0.9.8 is available.')).toBeInTheDocument());
+    let fail!: (cause: unknown) => void;
+    native.updates.install.mockImplementation(() => new Promise((_resolve, reject) => { fail = reject; }));
+    native.updates.progress.mockResolvedValue({ received: 30, size: 100 });
+    fireEvent.click(screen.getByRole('button', { name: 'Download and install' }));
+    await waitFor(() => expect(screen.getByText('Downloading APK... 30%')).toBeInTheDocument());
+    const failure = Object.assign(new Error('native'), { code: 'INSTALLER_UNAVAILABLE' });
+    fail(failure);
+    await waitFor(() => expect(screen.getByText('No Android package installer is available on this device.')).toBeInTheDocument());
+    expect(model.report).toHaveBeenCalledWith(failure);
   });
   it('shows the iOS update restriction and saves the default-on toggle without offering APK installation', async () => {
     const model = setup(null, null, false);

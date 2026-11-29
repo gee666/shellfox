@@ -3,16 +3,17 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const native = vi.hoisted(() => ({ platform: { OS: 'android' }, state: { currentState: 'active' }, subscribe: vi.fn(), remove: vi.fn() }));
-const client = vi.hoisted(() => ({ check: vi.fn(), download: vi.fn() }));
+const client = vi.hoisted(() => ({ check: vi.fn(), download: vi.fn(), progress: vi.fn() }));
 vi.mock('react-native', () => ({ Platform: native.platform, AppState: { ...native.state, addEventListener: native.subscribe } }));
 vi.mock('./native', () => ({ updates: client }));
-import { updateConstraint, useUpdates } from './useUpdates';
+import { RESUME_RETRY_MS, updateConstraint, useUpdates } from './useUpdates';
 
 beforeEach(() => {
   vi.resetAllMocks(); native.platform.OS = 'android';
   native.subscribe.mockReturnValue({ remove: native.remove });
   client.check.mockResolvedValue({ version: '0.9.8' });
   client.download.mockResolvedValue({ version: '0.9.8' });
+  client.progress.mockResolvedValue(null);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -49,6 +50,33 @@ describe('mobile automatic update policy', () => {
     const { result } = renderHook(() => useUpdates(true, true));
     await waitFor(() => expect(result.current.message).toContain('manual update buttons'));
     expect(result.current.version).toBe('0.9.8');
+  });
+  it('shows download progress', async () => {
+    let finish!: (value: { version: string }) => void;
+    client.download.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    client.progress.mockResolvedValue({ received: 25, size: 100 });
+    const { result } = renderHook(() => useUpdates(true, true));
+    await waitFor(() => expect(result.current.message).toBe('Downloading APK... 25%'));
+    await act(async () => { finish({ version: '0.9.8' }); });
+    expect(result.current.message).toBe('Update downloaded. Confirm installation when ready.');
+  });
+  it('explains specific failures without retrying them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    client.download.mockRejectedValue(Object.assign(new Error('native'), { code: 'DISK_FULL' }));
+    const { result } = renderHook(() => useUpdates(true, true));
+    await waitFor(() => expect(result.current.message).toContain('Not enough storage'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESUME_RETRY_MS); });
+    expect(client.download).toHaveBeenCalledTimes(1);
+  });
+  it('resumes soon after the connection drops', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    client.download.mockRejectedValueOnce(Object.assign(new Error('native'), { code: 'OFFLINE' }));
+    const { result, unmount } = renderHook(() => useUpdates(true, true));
+    await waitFor(() => expect(result.current.message).toContain('continues where it left off'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(RESUME_RETRY_MS); });
+    await waitFor(() => expect(result.current.message).toBe('Update downloaded. Confirm installation when ready.'));
+    expect(client.download).toHaveBeenCalledTimes(2);
+    unmount();
   });
   it('checks again on foreground and cleans up its subscription', async () => {
     const { result, unmount } = renderHook(() => useUpdates(true, false));

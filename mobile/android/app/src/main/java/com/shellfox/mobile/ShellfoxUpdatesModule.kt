@@ -1,6 +1,7 @@
 package com.shellfox.mobile
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -9,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -20,29 +22,34 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.net.ssl.HttpsURLConnection
 
 /** Downloads stay private until verified. Only Android's interactive installer may install them. */
 class ShellfoxUpdatesModule(private val context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
     private val busy = AtomicBoolean(false)
     private val stopped = AtomicBoolean(false)
     private val executor = Executors.newSingleThreadExecutor()
+    private val root get() = File(context.cacheDir, "updates")
+    private val downloader = UpdateDownloader(HttpsUpdateHttp, DOWNLOAD_HOSTS, { stopped.get() || Thread.currentThread().isInterrupted })
     private var pending: Pending? = null
-    private var staged: Staged? = null
-    private data class Staged(val file: File, val sha256: String, val version: String)
-    private data class Pending(val file: File, val sha256: String, val version: String, val promise: Promise)
+    @Volatile private var progress: Progress? = null
+    private data class Progress(val received: Long, val size: Long)
+    private data class Pending(val file: File, val sha256: String, val size: Long, val version: String, val promise: Promise)
     private val listener = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
             if (requestCode != PERMISSION_REQUEST) return
             val update = pending ?: return
             pending = null
             if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                fail(update, "INSTALL_PERMISSION", "Allow installation from Shellfox, then retry.")
+                fail(update, UpdateFailure("INSTALL_PERMISSION", "Allow installation from Shellfox, then retry."))
             } else verifyAndLaunch(update)
         }
     }
 
-    init { context.addActivityEventListener(listener) }
+    init {
+        context.addActivityEventListener(listener)
+        // After an install the app restarts here, so its APK and older downloads go.
+        executor.execute { runCatching { installed().versionName?.let { UpdateFiles.prune(root, it) } } }
+    }
     override fun getName() = "ShellfoxUpdates"
 
     @ReactMethod
@@ -52,40 +59,46 @@ class ShellfoxUpdatesModule(private val context: ReactApplicationContext) : Reac
     }
 
     @ReactMethod
-    fun install(url: String, sha256: String, promise: Promise) = prepare(url, sha256, promise, true)
+    fun progress(promise: Promise) {
+        val current = progress
+        promise.resolve(current?.let {
+            Arguments.createMap().apply { putDouble("received", it.received.toDouble()); putDouble("size", it.size.toDouble()) }
+        })
+    }
 
     @ReactMethod
-    fun download(url: String, sha256: String, promise: Promise) = prepare(url, sha256, promise, false)
+    fun install(url: String, sha256: String, size: Double, promise: Promise) = prepare(url, sha256, size, promise, true)
 
-    private fun prepare(url: String, sha256: String, promise: Promise, interactive: Boolean) {
+    @ReactMethod
+    fun download(url: String, sha256: String, size: Double, promise: Promise) = prepare(url, sha256, size, promise, false)
+
+    private fun prepare(url: String, sha256: String, size: Double, promise: Promise, interactive: Boolean) {
         val match = ASSET_URL.matchEntire(url)
-        if (match == null || !sha256.matches(Regex("[a-fA-F0-9]{64}"))) {
+        if (match == null || !sha256.matches(Regex("[a-fA-F0-9]{64}")) || size % 1.0 != 0.0 || size !in 1.0..MAX_BYTES.toDouble()) {
             promise.reject("VALIDATION", "Invalid Shellfox release asset.")
             return
         }
         if (stopped.get()) {
-            promise.reject("CANCELLED", "Updater stopped.")
+            promise.reject(UpdateFailure.CANCELLED, "Updater stopped.")
             return
         }
         if (!busy.compareAndSet(false, true)) {
             promise.reject("BUSY", "An update is already in progress.")
             return
         }
+        val update = Pending(File(""), sha256.lowercase(), size.toLong(), match.groupValues[1], promise)
         executor.execute {
-            var file: File? = null
             try {
-                val directory = File(context.cacheDir, "updates")
-                if (!directory.exists() && !directory.mkdirs()) error("Cannot create update directory.")
-                // An earlier system installer may still be reading its APK.
-                val expired = System.currentTimeMillis() - 24L * 60 * 60 * 1000
-                directory.listFiles()?.filter { it.isFile && it.lastModified() < expired }?.forEach { it.delete() }
-                val cached = staged?.takeIf { it.sha256 == sha256.lowercase() && it.version == match.groupValues[1] && it.file.isFile }
-                file = cached?.file ?: File.createTempFile("shellfox-", ".apk", directory)
-                if (cached == null) download(url, file, sha256.lowercase())
-                val update = Pending(file, sha256.lowercase(), match.groupValues[1], promise)
-                verify(update)
-                check(!stopped.get()) { "Updater stopped." }
-                staged = Staged(update.file, update.sha256, update.version)
+                val file = UpdateFiles.slot(root, update.version, update.sha256)
+                if (file.isFile && !UpdateFiles.matches(file, update.size, update.sha256)) file.delete()
+                if (!file.isFile) {
+                    progress = Progress(0, update.size)
+                    downloader.download(URL(url), file, update.size, update.sha256) { progress = Progress(it, update.size) }
+                }
+                val ready = update.copy(file = file)
+                verify(ready)
+                if (stopped.get()) throw UpdateFailure(UpdateFailure.CANCELLED, "Updater stopped.")
+                progress = null
                 if (!interactive) {
                     busy.set(false)
                     promise.resolve(null)
@@ -93,101 +106,53 @@ class ShellfoxUpdatesModule(private val context: ReactApplicationContext) : Reac
                 }
                 UiThreadUtil.runOnUiThread {
                     try {
-                        val activity = context.currentActivity ?: error("Open Shellfox before installing an update.")
+                        val activity = context.currentActivity ?: throw UpdateFailure("INSTALL", "Open Shellfox before installing an update.")
                         if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
-                            pending = update
+                            pending = ready
                             activity.startActivityForResult(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                 Uri.parse("package:${context.packageName}")), PERMISSION_REQUEST)
-                        } else launch(update)
-                    } catch (error: Exception) { fail(update, "INSTALL", error.message ?: "Cannot open installer.") }
+                        } else launch(ready)
+                    } catch (error: Exception) { fail(ready, error) }
                 }
-            } catch (error: Exception) {
-                file?.delete()
-                busy.set(false)
-                promise.reject("UPDATE", error.message ?: "Update verification failed.", error)
-            }
+            } catch (error: Exception) { fail(update, error) }
         }
     }
 
     private fun verifyAndLaunch(update: Pending) {
         executor.execute {
             try {
+                if (!UpdateFiles.matches(update.file, update.size, update.sha256)) {
+                    update.file.delete()
+                    throw UpdateFailure(UpdateFailure.VERIFICATION, "Release checksum verification failed.")
+                }
                 verify(update)
                 UiThreadUtil.runOnUiThread {
-                    try { launch(update) }
-                    catch (error: Exception) { fail(update, "INSTALL", error.message ?: "Cannot open installer.") }
+                    try { launch(update) } catch (error: Exception) { fail(update, error) }
                 }
-            } catch (error: Exception) { fail(update, "VERIFICATION", error.message ?: "Update verification failed.") }
+            } catch (error: Exception) { fail(update, error) }
         }
     }
 
     private fun launch(update: Pending) {
-        check(!stopped.get()) { "Updater stopped." }
-        val activity = context.currentActivity ?: error("Open Shellfox before installing an update.")
+        if (stopped.get()) throw UpdateFailure(UpdateFailure.CANCELLED, "Updater stopped.")
+        val activity = context.currentActivity ?: throw UpdateFailure("INSTALL", "Open Shellfox before installing an update.")
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", update.file)
         val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        activity.startActivity(intent)
+        try { activity.startActivity(intent) }
+        catch (error: ActivityNotFoundException) { throw UpdateFailure("INSTALLER_UNAVAILABLE", "No package installer is available.", error) }
         pending = null
         busy.set(false)
-        // Keep the file for the installer. The next attempt removes old downloads.
+        // Keep the file for the installer. The next start or release removes it.
         update.promise.resolve(null)
     }
 
-    private fun fail(update: Pending, code: String, message: String) {
+    private fun fail(update: Pending, error: Exception) {
         pending = null
-        update.file.delete()
-        if (staged?.file == update.file) staged = null
+        progress = null
         busy.set(false)
-        update.promise.reject(code, message)
-    }
-
-    private fun download(source: String, file: File, expected: String) {
-        var url = URL(source)
-        val deadline = System.nanoTime() + 30L * 60 * 1_000_000_000
-        for (redirect in 0..5) {
-            require(url.protocol == "https" && url.port == -1 && url.userInfo == null && url.ref == null &&
-                url.host in DOWNLOAD_HOSTS) { "Untrusted download origin." }
-            val connection = url.openConnection() as HttpsURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 30_000
-                connection.setRequestProperty("Accept-Encoding", "identity")
-                val status = connection.responseCode
-                if (status in listOf(301, 302, 303, 307, 308)) {
-                    require(redirect < 5) { "Too many download redirects." }
-                    val location = connection.getHeaderField("Location") ?: error("Missing redirect location.")
-                    url = URL(url, location)
-                    continue
-                }
-                require(status == 200) { "Release download failed." }
-                val length = connection.contentLengthLong
-                require(length == -1L || length in 1..MAX_BYTES) { "Invalid download size." }
-                val digest = MessageDigest.getInstance("SHA-256")
-                var received = 0L
-                connection.inputStream.use { input ->
-                    file.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            check(!stopped.get() && !Thread.currentThread().isInterrupted) { "Updater stopped." }
-                            require(System.nanoTime() < deadline) { "Update download timed out." }
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            received += count
-                            require(received <= MAX_BYTES) { "Update is too large." }
-                            digest.update(buffer, 0, count)
-                            output.write(buffer, 0, count)
-                        }
-                        output.fd.sync()
-                    }
-                }
-                require(received > 0 && (length == -1L || received == length)) { "Incomplete update download." }
-                require(hex(digest.digest()) == expected) { "Update checksum mismatch." }
-                return
-            } finally { connection.disconnect() }
-        }
-        error("Release download failed.")
+        val failure = error as? UpdateFailure ?: UpdateFailure("UPDATE", error.message ?: "Update failed.", error)
+        update.promise.reject(failure.code, failure.message, failure)
     }
 
     @Suppress("DEPRECATION")
@@ -200,35 +165,38 @@ class ShellfoxUpdatesModule(private val context: ReactApplicationContext) : Reac
     @Suppress("DEPRECATION")
     private fun signers(info: PackageInfo): Set<String> {
         val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-        return signatures?.map { hex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray())) }?.toSet() ?: emptySet()
+        return signatures?.map { UpdateFiles.hex(MessageDigest.getInstance("SHA-256").digest(it.toByteArray())) }?.toSet() ?: emptySet()
     }
 
     @Suppress("DEPRECATION")
     private fun versionCode(info: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
 
+    /** Checks the APK itself. A file that fails is deleted, since its bytes match the release. */
     private fun verify(update: Pending) {
-        val digest = MessageDigest.getInstance("SHA-256")
-        update.file.inputStream().use { input ->
-            val buffer = ByteArray(64 * 1024)
-            while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+        try {
+            val current = installed()
+            val candidate = context.packageManager.getPackageArchiveInfo(update.file.absolutePath, signatureFlags())
+                ?: error("Invalid APK.")
+            require(candidate.packageName == context.packageName && candidate.packageName == "com.shellfox.mobile") { "Wrong APK package." }
+            require(candidate.versionName == update.version && versionCode(candidate) > versionCode(current)) { "APK is not a newer release." }
+            val trusted = signers(current)
+            require(trusted.isNotEmpty() && signers(candidate) == trusted) { "APK signing certificate mismatch." }
+            val currentDebug = (current.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0
+            val candidateDebug = (candidate.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0
+            require(currentDebug || !candidateDebug) { "Debug APK cannot replace a release build." }
+        } catch (error: IllegalArgumentException) {
+            update.file.delete()
+            throw UpdateFailure(UpdateFailure.VERIFICATION, error.message ?: "Invalid APK.", error)
+        } catch (error: IllegalStateException) {
+            update.file.delete()
+            throw UpdateFailure(UpdateFailure.VERIFICATION, error.message ?: "Invalid APK.", error)
         }
-        require(hex(digest.digest()) == update.sha256) { "Update checksum mismatch." }
-        val current = installed()
-        val candidate = context.packageManager.getPackageArchiveInfo(update.file.absolutePath, signatureFlags())
-            ?: error("Invalid APK.")
-        require(candidate.packageName == context.packageName && candidate.packageName == "com.shellfox.mobile") { "Wrong APK package." }
-        require(candidate.versionName == update.version && versionCode(candidate) > versionCode(current)) { "APK is not a newer release." }
-        val trusted = signers(current)
-        require(trusted.isNotEmpty() && signers(candidate) == trusted) { "APK signing certificate mismatch." }
-        val currentDebug = (current.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        val candidateDebug = (candidate.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE != 0
-        require(currentDebug || !candidateDebug) { "Debug APK cannot replace a release build." }
     }
 
     override fun invalidate() {
         stopped.set(true)
         context.removeActivityEventListener(listener)
-        pending?.let { fail(it, "CANCELLED", "Updater stopped. Retry from Shellfox.") }
+        pending?.let { fail(it, UpdateFailure(UpdateFailure.CANCELLED, "Updater stopped. Retry from Shellfox.")) }
         executor.shutdownNow()
         super.invalidate()
     }
@@ -238,6 +206,5 @@ class ShellfoxUpdatesModule(private val context: ReactApplicationContext) : Reac
         private const val MAX_BYTES = 512L * 1024 * 1024
         private val DOWNLOAD_HOSTS = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
         private val ASSET_URL = Regex("https://github\\.com/gee666/shellfox/releases/download/v((?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*))/shellfox-mobile-\\1-android\\.apk")
-        private fun hex(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 }
