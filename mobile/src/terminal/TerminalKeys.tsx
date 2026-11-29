@@ -14,6 +14,7 @@ import { useTheme, type ThemeColors } from '../theme';
 import { AccessoryButton, KeyboardAccessory, KeyboardAccessoryScroll } from './KeyboardAccessory';
 import { KeyboardIcon } from './KeyboardIcon';
 import type { TerminalKey } from './protocol';
+import { useKeyRepeat } from './useKeyRepeat';
 
 interface Props {
   readOnly?: boolean;
@@ -26,7 +27,8 @@ interface Props {
   selection: string;
   onControl: () => void;
   onSelect: () => void;
-  onKey: (key: TerminalKey) => void;
+  /** Resolves when the key is written; a held arrow waits for it before repeating. */
+  onKey: (key: TerminalKey) => Promise<void> | void;
   systemKeyboard: boolean;
   specialKeyboard: boolean;
   onKeyboard: () => void;
@@ -36,11 +38,19 @@ interface Props {
 const keys = [
   ['Esc', 'Escape'],
   ['Tab', 'Tab'],
+] as const;
+const arrows = [
   ['↑', 'ArrowUp'],
   ['↓', 'ArrowDown'],
   ['←', 'ArrowLeft'],
   ['→', 'ArrowRight'],
 ] as const;
+
+/** Unmounting (read-only, closed bar) stops a hold that never saw its release. */
+function RepeatingKey({ label, name, onKey }: { label: string; name: TerminalKey; onKey: Props['onKey'] }) {
+  const repeat = useKeyRepeat(name, onKey);
+  return <AccessoryButton label={label} onPress={repeat.tap} hold={repeat} />;
+}
 export function TerminalKeys(props: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -84,7 +94,9 @@ export function TerminalKeys(props: Props) {
       <KeyboardAccessory bottomInset={props.bottomInset}>
         <KeyboardAccessoryScroll>
           {!props.readOnly && button('Ctrl', props.onControl, props.control)}
-          {!props.readOnly && keys.map(([label, data]) => button(label, () => props.onKey(data)))}
+          {!props.readOnly && keys.map(([label, data]) => button(label, () => { void props.onKey(data); }))}
+          {!props.readOnly && arrows.map(([label, data]) =>
+            <RepeatingKey key={label} label={label} name={data} onKey={props.onKey} />)}
           {button('Select', props.onSelect, props.selecting)}
           {!props.readOnly && button('Paste', () => { void openPaste(); })}
           {!props.readOnly && props.attach}

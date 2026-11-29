@@ -20,7 +20,7 @@ interface NativeProbe {
 }
 vi.mock('react-native', () => ({
   Platform: { OS: 'android' }, StyleSheet: { create: <T,>(styles: T) => styles },
-  Keyboard: { dismiss: probe.dismiss }, Alert: { alert: vi.fn() },
+  Keyboard: { dismiss: probe.dismiss }, Alert: { alert: vi.fn() }, AppState: { addEventListener: () => ({ remove: () => undefined }) },
   View: ({ children }: UiProps) => <div>{children}</div>,
   Text: ({ children }: UiProps) => <span>{children}</span>,
   ScrollView: ({ children }: UiProps) => <div>{children}</div>,

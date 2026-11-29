@@ -20,7 +20,7 @@ const probe = vi.hoisted(() => ({platform:'android' as 'android'|'ios', visible:
   invalidate:vi.fn(), dismiss:vi.fn()}));
 vi.mock('react-native', () => ({
   Platform:{get OS(){return probe.platform;}}, StyleSheet:{create:<T,>(styles:T)=>styles},
-  Keyboard:{dismiss:probe.dismiss}, Alert:{alert:vi.fn()},
+  Keyboard:{dismiss:probe.dismiss}, Alert:{alert:vi.fn()}, AppState:{addEventListener:()=>({remove:()=>undefined})},
   View:({children}:UiProps)=><div>{children}</div>, Text:({children}:UiProps)=><span>{children}</span>,
   ScrollView:({children}:UiProps)=><div>{children}</div>, KeyboardAvoidingView:({children}:UiProps)=><div>{children}</div>,
   Modal:({children,visible}:UiProps&{visible:boolean})=>visible?<div>{children}</div>:null,

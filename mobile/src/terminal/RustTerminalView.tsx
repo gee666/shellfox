@@ -153,8 +153,9 @@ export function RustTerminalView({ driver, tabId, uploadApi, readOnly = false, f
     : focusObservation?.intent===keyboardActionIntent ? focusActionNotice(focusObservation)+(keyboardRetirement?` ${retirementNotice(keyboardRetirement)}`:'')
     : keyboardRetirement ? retirementNotice(keyboardRetirement) : null;
   const sendKey = (key: TerminalKey) => {
-    void current.current?.key(key, modifiersRef.current).catch(report);
+    const written = current.current?.key(key, modifiersRef.current).catch(report);
     activity();
+    return written;
   };
   const paste = (text: string) => {
     void current.current?.input({ type: 'paste', text }).catch(report); activity();

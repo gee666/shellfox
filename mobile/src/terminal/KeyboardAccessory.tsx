@@ -26,12 +26,18 @@ interface ButtonProps {
   active?: boolean;
   disabled?: boolean;
   children?: ReactNode;
+  /** Acts on touch-down and release instead of on tap; screen readers still get onPress. */
+  hold?: { start: () => void; stop: () => void };
 }
 
-export function AccessoryButton({ label, onPress, active = false, disabled = false, children }: ButtonProps) {
+const activate = [{ name: 'activate' }] as const;
+
+export function AccessoryButton({ label, onPress, active = false, disabled = false, children, hold }: ButtonProps) {
   const { colors } = useTheme();
+  const press = hold ? { onPressIn: hold.start, onPressOut: hold.stop, accessibilityActions: activate,
+    onAccessibilityAction: onPress } : { onPress };
   return <Pressable accessibilityRole="button" accessibilityLabel={label}
-    accessibilityState={{ selected: active, disabled }} onPress={onPress} disabled={disabled}
+    accessibilityState={{ selected: active, disabled }} {...press} disabled={disabled}
     style={({ pressed }) => [styles.key, { backgroundColor: active ? colors.accent : colors.bg,
       borderColor: active ? colors.accent : colors.line }, disabled && styles.disabled, pressed && styles.pressed]}>
     {children ?? <Text style={[styles.label, { color: active ? colors.onAccent : colors.text }]}>{label}</Text>}
