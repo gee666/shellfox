@@ -65,7 +65,7 @@ impl QuitFocus {
 
 impl Root {
     pub(crate) fn open_quit_dialog(&mut self, window: &mut Window, cx: &Context<Self>) {
-        window.activate_window();
+        crate::focus_policy::activate(window);
         self.close.quit_focus.error = None;
         self.close.quit_focus.previous = window.focused(cx);
         self.close.quit_focus.epoch = self.close.quit_focus.epoch.wrapping_add(1);

@@ -21,6 +21,7 @@ mod dialogs;
 mod editor_composition;
 mod field;
 mod files;
+mod focus_policy;
 mod frontend_composition;
 mod host_client;
 mod host_lost;

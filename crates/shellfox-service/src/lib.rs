@@ -21,6 +21,7 @@ pub mod local_api;
 pub mod native;
 pub use activity::native::NativeTabActivity;
 pub mod native_providers;
+pub mod no_focus;
 pub use native::catalog::{effective_default_profile, usable_profiles, NativeLaunchCatalog};
 pub use native::endpoint_report::{
     EndpointArtifactDisposition, EndpointPublicationOutcome, NativeEndpointReport,

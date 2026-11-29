@@ -50,7 +50,7 @@ impl Root {
         let snapshot = self.snapshot.as_ref().ok_or(LaunchError::Unavailable)?;
         select_target(&mut self.workspace.navigation, snapshot, target)?;
         if activate {
-            window.activate_window();
+            crate::focus_policy::activate(window);
         }
         if matches!(target, LaunchTarget::Session { .. }) {
             self.hide_settings(cx);

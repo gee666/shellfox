@@ -219,6 +219,8 @@ pub(crate) fn notice_options(cx: &App) -> WindowOptions {
             cx,
         ))),
         is_resizable: false,
+        show: !crate::focus_policy::unfocused(),
+        focus: !crate::focus_policy::unfocused(),
         ..Default::default()
     }
 }

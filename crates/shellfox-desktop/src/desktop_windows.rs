@@ -69,6 +69,8 @@ pub(crate) fn open(
     cx: &mut App,
 ) -> Result<WindowHandle<Root>> {
     let acceptance = options.ui_acceptance;
+    // Only Windows can present a window without activating it.
+    let without_activation = acceptance || (cfg!(windows) && crate::focus_policy::unfocused());
     let caption = caption(cx);
     let bounds = Bounds::centered(
         None,
@@ -79,7 +81,7 @@ pub(crate) fn open(
         },
         cx,
     );
-    let (window_options, tracker) = crate::desktop_geometry::WindowHistory::restore(
+    let (mut window_options, tracker) = crate::desktop_geometry::WindowHistory::restore(
         cx,
         WindowOptions {
             titlebar: Some(gpui::TitlebarOptions {
@@ -95,13 +97,19 @@ pub(crate) fn open(
             window_decorations: std::env::var_os("WAYLAND_DISPLAY")
                 .or_else(|| std::env::var_os("WAYLAND_SOCKET"))
                 .map(|_| gpui::WindowDecorations::Client),
-            focus: !acceptance,
+            focus: !without_activation,
             ..Default::default()
         },
     );
+    // A window shown without activation needs windowed creation bounds.
+    if without_activation
+        && let Some(WindowBounds::Maximized(restored)) = window_options.window_bounds
+    {
+        window_options.window_bounds = Some(WindowBounds::Windowed(restored));
+    }
     let (window_options, presentation) = HiddenWindowPresentation::prepare(
         window_options,
-        if acceptance {
+        if without_activation {
             WindowPresentation::WithoutActivation
         } else {
             WindowPresentation::Activate
@@ -170,7 +178,7 @@ pub(crate) fn open(
                 })
                 .detach();
             }
-            if acceptance {
+            if without_activation {
                 if let Err(error) = shown.update(cx, |root, cx| {
                     root.queue_presentation(window, &presentation, cx)
                 }) {

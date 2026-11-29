@@ -14,6 +14,10 @@ pub(super) fn text(terminals: usize) -> String {
 pub(super) fn show(terminals: usize) {
     let text = text(terminals);
     eprintln!("{text}");
+    // The Windows message box takes focus; test runs keep the log line only.
+    if shellfox_service::no_focus::requested() {
+        return;
+    }
     if let Err(error) = os::show(&text) {
         eprintln!("Shellfox notification failed: {error:#}");
     }

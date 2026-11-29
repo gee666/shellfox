@@ -80,6 +80,9 @@ impl Desktop {
             .args(["--helper-sha256", &hex])
             .args(extra)
             .stdin(Stdio::null());
+        // Windows can show the window without activating it; X11 tests need focus.
+        #[cfg(windows)]
+        command.env(shellfox_service::no_focus::ENV, "1");
         command
     }
 
