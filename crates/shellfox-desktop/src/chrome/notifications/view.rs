@@ -2,6 +2,7 @@ use super::store::{Action, Level, Notice};
 use crate::{
     accessibility::Role,
     assets::{icon_button_sized, tooltip},
+    host_stall,
     root::Root,
     theme::Palette,
 };
@@ -9,7 +10,24 @@ use gpui::{AnyElement, Context, SharedString, Window, div, prelude::*, px};
 use std::time::Instant;
 
 const ERROR_RGB: u32 = 0xfc8397;
-const RESTART_WARNING: &str = "Restarting ends every terminal and the programs running in them.";
+
+/// What a notice's text button does.
+#[derive(Clone, Copy)]
+enum Click {
+    Review,
+    AskRestart,
+    Restart,
+    CancelRestart,
+}
+impl Click {
+    fn of(action: Action) -> &'static [(Self, &'static str)] {
+        match action {
+            Action::ReviewAccess => &[(Self::Review, "Review")],
+            Action::AskRestartHost => &[(Self::AskRestart, "Restart…")],
+            Action::RestartHost => &[(Self::Restart, "Restart"), (Self::CancelRestart, "Cancel")],
+        }
+    }
+}
 
 impl Root {
     pub(crate) fn render_notices(
@@ -20,6 +38,7 @@ impl Root {
     ) -> AnyElement {
         self.notifications.expire(Instant::now());
         self.schedule_notice_expiry(cx);
+        let focus = self.notifications.selection.start_frame(cx);
         let width = (window.viewport_size().width - px(24.)).min(px(360.));
         let notices: Vec<_> = self
             .notifications
@@ -32,6 +51,8 @@ impl Root {
             .right(px(12.))
             .bottom(px(12.))
             .max_w(width)
+            .track_focus(&focus)
+            .on_key_down(self.notifications.selection.keys())
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -48,6 +69,10 @@ impl Root {
         } else {
             notice.message.clone()
         };
+        let highlight = gpui::Hsla {
+            a: 0.35,
+            ..palette.accent
+        };
         let mut body = div()
             .min_w_0()
             .flex_1()
@@ -55,13 +80,15 @@ impl Root {
             .flex()
             .flex_col()
             .justify_center()
-            .child(text.clone());
+            .cursor_text()
+            .child(self.notifications.selection.text(text.clone(), highlight));
         body.style().align_self = Some(gpui::AlignSelf::Center);
         let role = if notice.level == Level::Info {
             Role::Status
         } else {
             Role::Alert
         };
+        let key = format!("chrome/notice/{id}");
         div()
             .id(SharedString::from(format!("notice-{id}")))
             .min_w_0()
@@ -106,47 +133,50 @@ impl Root {
                         Level::Error | Level::Sticky => error,
                     }),
             )
-            .child(self.semantic_region(&format!("chrome/notice/{id}"), role, text, body))
-            .children(
-                notice
-                    .action
-                    .map(|action| self.notice_action(id, action, palette, cx)),
-            )
-            .child(
-                notice_button(format!("copy-notice-{id}"), "copy", "Copy", palette).on_click(
+            .child(self.semantic_region(&key, role, text, body))
+            .children(notice.action.into_iter().flat_map(|action| {
+                Click::of(action)
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &(click, label))| {
+                        self.notice_button((id, index), click, label, palette, cx)
+                    })
+            }))
+            .child(self.workspace_button(
+                &format!("{key}/copy"),
+                "Copy notice",
+                icon_control(format!("copy-notice-{id}"), "copy", "Copy", palette).on_click(
                     cx.listener(move |root, _, _, cx| {
                         if root.notifications.copy(id, &mut **cx) {
                             root.notify_info(cx, "Copied");
                         }
                     }),
                 ),
-            )
-            .child(
-                notice_button(format!("close-notice-{id}"), "close", "Close", palette).on_click(
+            ))
+            .child(self.workspace_button(
+                &format!("{key}/close"),
+                "Close notice",
+                icon_control(format!("close-notice-{id}"), "close", "Close", palette).on_click(
                     cx.listener(move |root, _, _, cx| {
                         if root.notifications.close(id, Instant::now()) {
                             cx.notify();
                         }
                     }),
                 ),
-            )
+            ))
             .into_any_element()
     }
 
-    fn notice_action(
+    fn notice_button(
         &self,
-        id: u64,
-        action: Action,
+        (id, index): (u64, usize),
+        click: Click,
+        label: &'static str,
         palette: Palette,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let label = match action {
-            Action::ReviewAccess => "Review",
-            Action::AskRestartHost => "Restart…",
-            Action::RestartHost => "Restart",
-        };
         let mut button = div()
-            .id(SharedString::from(format!("notice-action-{id}")))
+            .id(SharedString::from(format!("notice-{id}-action-{index}")))
             .ml(px(4.))
             .px(px(7.))
             .py(px(3.))
@@ -160,30 +190,36 @@ impl Root {
             .hover(|style| style.bg(palette.hover))
             .child(label)
             .on_click(cx.listener(move |root, _, window, cx| {
-                match action {
-                    Action::ReviewAccess => {
+                match click {
+                    Click::Review => {
                         root.review_access_requests(window, cx);
                         root.notifications.close(id, Instant::now());
                     }
-                    Action::AskRestartHost => {
+                    Click::AskRestart => {
+                        let warning = host_stall::RESTART_WARNING;
                         root.notifications
-                            .revise(id, RESTART_WARNING, Some(Action::RestartHost));
+                            .revise(id, warning, Some(Action::RestartHost));
                     }
-                    Action::RestartHost => {
-                        // The host is hung, so it can't stop in order.
-                        crate::host_process::announce_quit();
-                        crate::host_process::kill_started();
-                        crate::host_lost::relaunch(cx);
+                    Click::CancelRestart => {
+                        let waiting = host_stall::WAITING;
+                        root.notifications
+                            .revise(id, waiting, Some(Action::AskRestartHost));
                     }
+                    Click::Restart => host_stall::restart(cx),
                 }
                 cx.notify();
             }));
         button.style().align_self = Some(gpui::AlignSelf::Center);
-        button.into_any_element()
+        let name = match click {
+            Click::Review => "Review access requests",
+            Click::AskRestart | Click::Restart => "Restart the host",
+            Click::CancelRestart => "Cancel restart",
+        };
+        self.workspace_button(&format!("chrome/notice/{id}/action-{index}"), name, button)
     }
 }
 
-fn notice_button(
+fn icon_control(
     id: String,
     icon: &'static str,
     label: &'static str,

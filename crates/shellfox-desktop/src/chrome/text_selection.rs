@@ -2,7 +2,7 @@
 //! such as the Markdown preview and notices.
 use gpui::{
     AnyElement, App, Div, FocusHandle, HighlightStyle, Hsla, KeyDownEvent, MouseButton, Stateful,
-    TextLayout, Window, div, prelude::*,
+    StyledText, TextLayout, Window, div, prelude::*,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
@@ -82,6 +82,15 @@ impl Selection {
             window.prevent_default();
             cx.stop_propagation();
         }
+    }
+
+    /// One unstyled block of selectable text.
+    pub fn text(&self, text: String, background: Hsla) -> Stateful<Div> {
+        let block = self.append(&text, true);
+        let styles = self.highlights(&block, Vec::new(), background);
+        let styled = StyledText::new(text).with_highlights(styles);
+        let layout = styled.layout().clone();
+        self.interactive(block, layout, styled.into_any_element())
     }
 
     pub fn highlights(

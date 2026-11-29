@@ -34,7 +34,9 @@ impl Responsiveness {
     }
 }
 
-const WAITING: &str = "The Shellfox host isn't answering. Waiting for it…";
+pub(crate) const WAITING: &str = "The Shellfox host isn't answering. Waiting for it…";
+pub(crate) const RESTART_WARNING: &str =
+    "Restarting ends every terminal and the programs running in them.";
 
 pub(crate) fn apply(change: Change, cx: &mut App) {
     match change {
@@ -57,6 +59,13 @@ pub(crate) fn apply(change: Change, cx: &mut App) {
 /// Takes the notice down, if it is still up.
 pub(crate) fn hide(cx: &mut App) {
     each_root(cx, |root| root.notifications.release(&Condition::HostStall));
+}
+
+/// Ends the hung host, which can't stop in order, and starts a fresh UI and host.
+pub(crate) fn restart(cx: &mut App) {
+    crate::host_process::announce_quit();
+    crate::host_process::kill_started();
+    crate::host_lost::relaunch(cx);
 }
 
 fn each_root(cx: &mut App, mut update: impl FnMut(&mut Root) -> bool) {

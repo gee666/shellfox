@@ -156,6 +156,8 @@ pub(crate) struct Notifications {
     pub(super) pending_access: HashSet<String>,
     /// When the scheduled expiry check runs.
     pub(super) wake: Option<Instant>,
+    /// The stack's mouse selection, copied with Ctrl/Cmd+C.
+    pub(super) selection: crate::chrome::text_selection::Selection,
 }
 
 impl Notifications {

@@ -315,3 +315,19 @@ fn an_operation_failure_shows_the_host_message_and_copies_the_chain() {
         ["Settings were not saved: Bad size\n\nSettings save: Bad size"]
     );
 }
+
+#[test]
+fn cancelling_a_restart_returns_to_the_ask() {
+    let mut store = Notifications::default();
+    let ask = Some(Action::AskRestartHost);
+    store.hold(Condition::HostStall, "Waiting".into(), ask);
+    let id = ids(&store)[0];
+    store.revise(
+        id,
+        "Restarting ends every terminal.",
+        Some(Action::RestartHost),
+    );
+    store.revise(id, "Waiting", ask);
+    let notice = store.notice(id).unwrap();
+    assert_eq!((notice.message.as_str(), notice.action), ("Waiting", ask));
+}
