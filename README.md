@@ -100,6 +100,8 @@ cargo test -p shellfox-cli
 pnpm typecheck
 ```
 
+To keep test windows from taking focus, run checks through `scripts/run-unfocused.ps1` (Windows) or `scripts/run-unfocused.sh`. See [Testing](docs/testing.md).
+
 The dev desktop uses its own data directory under `tmp/` and never touches an installed Shellfox. On Windows it uses one Tailscale helper, `tmp/dev-helper/shellfox-tailscale.exe`.
 
 Installers come from `node scripts/package-rust.mjs`, written to `tmp/rust-installers/`. To publish, set `version` in package.json and push a matching tag. A tag with a suffix, such as `v0.10.0-beta.1`, publishes a pre-release. See [Rust packaging](docs/rust-packaging.md) and [Mobile](docs/mobile.md).
