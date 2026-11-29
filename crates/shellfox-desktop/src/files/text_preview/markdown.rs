@@ -1,16 +1,17 @@
 use super::markdown_image::MarkdownImage;
-use crate::{files::DocumentBackend, root::Root, theme::Palette};
+use crate::{
+    chrome::text_selection::Selection, files::DocumentBackend, root::Root, theme::Palette,
+};
 use gpui::{AnyElement, ClickEvent, Context, Entity, FontWeight, StyledText, div, prelude::*, px};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 mod anchors;
 mod blocks;
 mod inline;
-mod selection;
 use std::collections::HashMap;
 pub(super) type Images = HashMap<(String, String), Entity<MarkdownImage>>;
 
 #[derive(Default)]
-pub(super) struct Markdown(Vec<Node>, anchors::Anchors, selection::Selection);
+pub(super) struct Markdown(Vec<Node>, anchors::Anchors, Selection);
 
 enum Node {
     Group(Tag<'static>, Vec<Node>),
@@ -59,7 +60,6 @@ impl Markdown {
     ) -> impl IntoElement {
         self.1.clear();
         let focus = self.2.start_frame(cx);
-        let selection = self.2.clone();
         let mut renderer = Renderer {
             anchors: &self.1,
             selection: &self.2,
@@ -79,27 +79,7 @@ impl Markdown {
             .overflow_y_scroll()
             .track_scroll(&self.1.scroll)
             .track_focus(&focus)
-            .on_key_down(move |event, window, cx| {
-                let modifiers = event.keystroke.modifiers;
-                let primary = if cfg!(target_os = "macos") {
-                    modifiers.platform
-                } else {
-                    modifiers.control
-                };
-                if !primary || modifiers.alt || modifiers.shift {
-                    return;
-                }
-                match event.keystroke.key.as_str() {
-                    "a" => {
-                        selection.select_all();
-                        cx.refresh_windows();
-                    }
-                    "c" if selection.copy(cx) => {}
-                    _ => return,
-                }
-                window.prevent_default();
-                cx.stop_propagation();
-            })
+            .on_key_down(self.2.keys())
             .flex()
             .flex_col()
             .min_w_0()
@@ -116,7 +96,7 @@ impl Markdown {
 
 struct Renderer<'a, 'b> {
     anchors: &'a anchors::Anchors,
-    selection: &'a selection::Selection,
+    selection: &'a Selection,
     document_path: &'a str,
     backend: &'a DocumentBackend,
     images: &'a mut Images,

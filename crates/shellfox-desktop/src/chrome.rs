@@ -2,6 +2,7 @@ use crate::{root::Root, theme::Palette};
 use gpui::{Context, Div, Render, Window, div, prelude::*, px};
 
 mod notifications;
+pub(crate) mod text_selection;
 pub(crate) use notifications::{Action, Condition, Notifications};
 
 #[cfg(target_os = "linux")]

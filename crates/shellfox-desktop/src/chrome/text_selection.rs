@@ -1,11 +1,13 @@
+//! Mouse-selectable text that copies with Ctrl/Cmd+C, for read-only text
+//! such as the Markdown preview and notices.
 use gpui::{
-    AnyElement, Div, FocusHandle, HighlightStyle, Hsla, MouseButton, Stateful, TextLayout, div,
-    prelude::*,
+    AnyElement, App, Div, FocusHandle, HighlightStyle, Hsla, KeyDownEvent, MouseButton, Stateful,
+    TextLayout, Window, div, prelude::*,
 };
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 #[derive(Clone, Default)]
-pub(super) struct Selection(Rc<RefCell<SelectionState>>);
+pub(crate) struct Selection(Rc<RefCell<SelectionState>>);
 
 #[derive(Default)]
 struct SelectionState {
@@ -56,6 +58,32 @@ impl Selection {
         true
     }
 
+    /// Ctrl/Cmd+A selects all and Ctrl/Cmd+C copies, on the element tracking the frame's focus.
+    pub fn keys(&self) -> impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static {
+        let selection = self.clone();
+        move |event, window, cx| {
+            let modifiers = event.keystroke.modifiers;
+            let primary = if cfg!(target_os = "macos") {
+                modifiers.platform
+            } else {
+                modifiers.control
+            };
+            if !primary || modifiers.alt || modifiers.shift {
+                return;
+            }
+            match event.keystroke.key.as_str() {
+                "a" => {
+                    selection.select_all();
+                    cx.refresh_windows();
+                }
+                "c" if selection.copy(cx) => {}
+                _ => return,
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+        }
+    }
+
     pub fn highlights(
         &self,
         block: &Range<usize>,
@@ -92,7 +120,7 @@ impl Selection {
         let start = block.start;
         let size = block.len();
         div()
-            .id(("markdown-select", block.start))
+            .id(("select", block.start))
             .min_w_0()
             .child(child)
             .on_mouse_down(MouseButton::Left, move |event, window, cx| {
