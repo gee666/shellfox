@@ -68,10 +68,11 @@ fn the_host_settles_and_deletes_idle_sessions() -> Result<()> {
     );
     let result = (|| -> Result<()> {
         let started = Instant::now();
-        while json(&["host", "status", "--json"]).is_err() {
+        while let Err(error) = json(&["host", "status", "--json"]) {
+            let exited = host.0.try_wait()?;
             ensure!(
-                started.elapsed() < Duration::from_secs(60) && host.0.try_wait()?.is_none(),
-                "Host did not start."
+                started.elapsed() < Duration::from_secs(60) && exited.is_none(),
+                "Host did not start (exit {exited:?}): {error:#}"
             );
             std::thread::sleep(Duration::from_millis(100));
         }
