@@ -92,12 +92,6 @@ impl TerminalView {
         .map(|path| path.to_string())
     }
 
-    fn reject(&mut self, error: impl std::fmt::Display) {
-        let error = error.to_string();
-        self.post(TerminalNotice::Error(error.clone()));
-        self.status = error;
-    }
-
     pub fn fail(&mut self, error: impl std::fmt::Display) {
         self.failed = true;
         if let Backend::Attached(connection) = &self.backend {
