@@ -79,8 +79,26 @@ impl Root {
             field.update(cx, |field, cx| field.apply_palette(palette, cx));
         }
     }
+    /// Restyles every terminal view after the preferences changed.
     pub(crate) fn apply_terminal_preferences(
         &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let views = self.tabs.views.values();
+        let views: Vec<_> = views
+            .chain(self.peer_ui.v1_views.values())
+            .cloned()
+            .collect();
+        for view in &views {
+            self.apply_view_preferences(view, window, cx);
+        }
+    }
+
+    /// Styles one view with the current preferences, e.g. a newly attached one.
+    pub(crate) fn apply_view_preferences(
+        &mut self,
+        view: &gpui::Entity<crate::terminal::TerminalView>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -92,25 +110,16 @@ impl Root {
             return;
         };
         let palette = Palette::new(&prefs.accent_color, &prefs.background_color);
-        let views = self.tabs.views.values();
-        let views = views.chain(self.peer_ui.v1_views.values());
-        for view in views {
-            if let Err(error) = view.update(cx, |view, cx| {
-                view.apply_preferences(
-                    &prefs.font_family,
-                    prefs.font_size,
-                    crate::terminal::TerminalTheme::from_colors(
-                        palette.background_rgb,
-                        palette.foreground_rgb,
-                        palette.accent_rgb,
-                    )
-                    .with_ansi_palette(palette.ansi),
-                    window,
-                    cx,
-                )
-            }) {
-                self.error = Some(format!("Could not apply terminal preferences: {error:#}"));
-            }
+        let theme = crate::terminal::TerminalTheme::from_colors(
+            palette.background_rgb,
+            palette.foreground_rgb,
+            palette.accent_rgb,
+        )
+        .with_ansi_palette(palette.ansi);
+        if let Err(error) = view.update(cx, |view, cx| {
+            view.apply_preferences(&prefs.font_family, prefs.font_size, theme, window, cx)
+        }) {
+            self.error = Some(format!("Could not apply terminal preferences: {error:#}"));
         }
     }
 }

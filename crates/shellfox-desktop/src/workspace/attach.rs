@@ -288,8 +288,8 @@ impl Root {
             view.update(cx, |view, _| pending.replay(view));
         }
         self.tabs.failures.remove(&id);
+        self.apply_view_preferences(&view, window, cx);
         self.tabs.views.insert(id, view);
-        self.apply_terminal_preferences(window, cx);
         if focus {
             self.focus_selected(window, cx);
         }

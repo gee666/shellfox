@@ -96,8 +96,8 @@ impl Root {
                     },
                 )
                 .detach();
+                self.apply_view_preferences(&view, window, cx);
                 self.peer_ui.v1_views.insert(key, view);
-                self.apply_terminal_preferences(window, cx);
             }
             Err(error) => {
                 self.error = Some(error.to_string());
