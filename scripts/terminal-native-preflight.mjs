@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { accessSync, constants, lstatSync } from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { env, run, root } from './common.mjs';
 import { darwinHelpers } from './terminal-native-helpers.mjs';
 if (process.platform !== 'darwin' || !['x64', 'arm64'].includes(process.arch)) throw new Error('Helper preflight needs native macOS x64/arm64.');

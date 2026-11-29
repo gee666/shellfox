@@ -1,7 +1,7 @@
 // The deb prerm stops the package's hosts and UI, never terminal controllers
 // or CLI calls, and only when the package goes away or Electron replaces it.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from './child-process.mjs';
 import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

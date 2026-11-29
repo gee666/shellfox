@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { spawn } from '../../scripts/child-process.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';

@@ -1,6 +1,6 @@
 // Never send a valid launch. These checks cannot reach ShellExecute or ConPTY.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile, rm, access, readdir, readFile, chmod, cp, stat, realpath } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { promisify } from 'node:util';
 import { stageSshRuntime, fileSha256 } from './ssh-runtime.mjs';
 import { run } from './common.mjs';

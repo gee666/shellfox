@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 import { cpSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, chmodSync } from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { env, root } from './common.mjs';
 import { stageNodeHeaders } from './node-runtime.mjs';
 const require = createRequire(import.meta.url);

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from './child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

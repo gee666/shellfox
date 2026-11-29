@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { nodeHashes, nodeVersion, runtimeArchive, stageNodeRuntime, verifiedAsset } from './node-runtime.mjs';

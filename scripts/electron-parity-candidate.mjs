@@ -1,4 +1,4 @@
-import {spawn} from 'node:child_process';
+import { spawn } from './child-process.mjs';
 import {readFile,mkdir,rm,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import path from 'node:path';

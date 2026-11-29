@@ -1,5 +1,5 @@
 // No UAC prompt unless --uac is explicitly supplied. Run from a normal terminal.
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, execFileSync } from './child-process.mjs';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { root, run, runNode, env } from './common.mjs';

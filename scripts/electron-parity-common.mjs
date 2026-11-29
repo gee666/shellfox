@@ -1,6 +1,6 @@
 import { _electron, expect } from '@playwright/test';
 import { mkdir,readFile,writeFile,rm } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from './child-process.mjs';
 import path from 'node:path';
 import { randomUUID,createHash } from 'node:crypto';
 import { sourceDigest } from './source-digest.mjs';

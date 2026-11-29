@@ -1,5 +1,5 @@
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import {execFileSync} from 'node:child_process';
+import { execFileSync } from './child-process.mjs';
 import path from 'node:path';
 import {root,dimensions,sha256,json,native,launchOwned,closeOwned} from './electron-parity-common.mjs';
 import {runStates} from './electron-parity-states.mjs';

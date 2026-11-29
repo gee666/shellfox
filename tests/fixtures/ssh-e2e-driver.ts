@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { generateKeyPairSync } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from '../../scripts/child-process.mjs';
 import { spawn } from 'node-pty';
 import { sshFixture } from './ssh-server';
 import { SshProfileStore } from '../../src/main/ssh/storage';

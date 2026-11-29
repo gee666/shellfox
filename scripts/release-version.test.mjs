@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from './child-process.mjs';
 import test from 'node:test';
 import { releaseVersion } from './release-version.mjs';
 

@@ -1,5 +1,5 @@
 // Windows NativeAOT build prerequisites. All environment changes are child-only.
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

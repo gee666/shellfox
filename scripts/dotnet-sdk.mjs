@@ -1,5 +1,5 @@
 // Active Windows helper only. Never installs an SDK globally or changes PATH.
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';

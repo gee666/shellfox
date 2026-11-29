@@ -1,5 +1,5 @@
 import {readFile,writeFile,mkdir,readdir,copyFile} from 'node:fs/promises';
-import {execFileSync} from 'node:child_process';
+import { execFileSync } from './child-process.mjs';
 import path from 'node:path';
 import {root,sha256,json} from './electron-parity-common.mjs';
 import {sourceDigest} from './source-digest.mjs';

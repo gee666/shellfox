@@ -1,7 +1,7 @@
 // Compile the production snapshot/cleanup functions against deterministic OS stubs.
 // This tests C control flow, not macOS ABI, libproc, signals or actual PTYs.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

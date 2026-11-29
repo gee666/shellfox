@@ -1,5 +1,6 @@
 import { test, expect, type ElectronApplication } from '@playwright/test';
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { execFile, spawn } from '../../scripts/child-process.mjs';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';

@@ -3,7 +3,7 @@
 // and closed, plus an automation run.
 // Usage: node scripts/rust-root-smoke.mjs [BUILD_DIR]   (default target/debug)
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from './child-process.mjs';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

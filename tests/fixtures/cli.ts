@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn } from '../../scripts/child-process.mjs';
 import path from 'node:path';
 import { env, root, testMain, executable } from './electron';
 export function cli(data: string, args: string[] = [], packaged = false, overrides: NodeJS.ProcessEnv = {}, backend: 'fake' | 'real' = packaged ? 'real' : 'fake') {

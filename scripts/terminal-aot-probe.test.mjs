@@ -1,7 +1,7 @@
 // Never invokes launch/serve/self-test. The only child workload
 // is owned System32 cmd.exe with AutoRun disabled and an empty environment.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';

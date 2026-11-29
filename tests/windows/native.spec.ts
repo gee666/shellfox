@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../scripts/child-process.mjs';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { writeFile } from 'node:fs/promises';

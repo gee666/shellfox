@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { build } from 'esbuild';

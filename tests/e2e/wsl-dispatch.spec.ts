@@ -1,5 +1,5 @@
 import { test, expect, chromium, _electron, type Browser, type Page, type ElectronApplication } from '@playwright/test';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../scripts/child-process.mjs';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';

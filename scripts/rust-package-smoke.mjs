@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { helperProtocolVersion } from './tailscale.mjs';
-import { spawn } from 'node:child_process';
+import { spawn } from './child-process.mjs';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
