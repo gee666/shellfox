@@ -6,8 +6,19 @@ impl Notifications {
     /// A sticky notice for a condition that just happened; it shows even if
     /// an earlier notice for it was closed.
     pub(crate) fn raise(&mut self, condition: Condition, message: String) {
+        self.raise_detailed(condition, message, None);
+    }
+
+    /// As `raise`, with `details` added to the copied text.
+    pub(crate) fn raise_detailed(
+        &mut self,
+        condition: Condition,
+        message: String,
+        details: Option<String>,
+    ) {
         self.waived.remove(&condition);
-        self.push(Spec::condition(condition, message), Instant::now());
+        let spec = Spec::condition(condition, message).details(details);
+        self.push(spec, Instant::now());
     }
 
     /// Keeps a sticky notice up while `condition` holds, unless closed by hand.

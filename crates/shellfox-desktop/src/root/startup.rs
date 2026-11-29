@@ -133,8 +133,7 @@ impl Root {
                                             root.refresh_catalog(window, cx);
                                         }
                                         crate::settings::SettingsEvent::BackgroundSaveFailed(error) => {
-                                            root.notifications.raise(Condition::Settings, format!("Settings were not saved: {error:#}"));
-                                            cx.notify();
+                                            root.raise_operation_failure(Condition::Settings, "Settings were not saved", error, cx);
                                         }
                                         crate::settings::SettingsEvent::CloseRequested => {
                                             root.hide_settings(cx);

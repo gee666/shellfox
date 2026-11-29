@@ -287,3 +287,31 @@ fn access_notices_track_new_peer_ids_not_repeated_snapshots() {
     );
     assert_eq!(ACCESS_LIFETIME, Duration::from_secs(12));
 }
+
+#[test]
+fn an_operation_failure_shows_the_host_message_and_copies_the_chain() {
+    let host = shellfox_core::Error::new(shellfox_core::ErrorCode::Validation, "Bad size");
+    let error = anyhow::Error::new(host).context("Settings save");
+    assert_eq!(
+        operation_message(&error),
+        (Some("VALIDATION".into()), "Bad size".into())
+    );
+    let other = anyhow::anyhow!("socket closed").context("Settings save");
+    assert_eq!(
+        operation_message(&other).1,
+        "Host operation failed: Settings save: socket closed"
+    );
+
+    let mut store = Notifications::default();
+    store.raise_detailed(
+        Condition::Settings,
+        "Settings were not saved: Bad size".into(),
+        Some("Settings save: Bad size".into()),
+    );
+    let mut clipboard = FakeClipboard::default();
+    store.copy(ids(&store)[0], &mut clipboard);
+    assert_eq!(
+        clipboard.0,
+        ["Settings were not saved: Bad size\n\nSettings save: Bad size"]
+    );
+}

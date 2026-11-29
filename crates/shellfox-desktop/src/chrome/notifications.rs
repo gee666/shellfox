@@ -71,20 +71,24 @@ impl Root {
     }
 
     pub(crate) fn notify_operation_error(&mut self, error: &anyhow::Error, cx: &mut Context<Self>) {
-        if let Some(error) = error.downcast_ref::<shellfox_core::Error>() {
-            self.notify_error(None, error_code(error.code), error.message.clone(), cx);
-        } else if let Some(failure) =
-            error.downcast_ref::<shellfox_service::local::LocalRequestFailure>()
-        {
-            self.notify_error(
-                None,
-                error_code(failure.error.code),
-                failure.error.message.clone(),
-                cx,
-            );
-        } else {
-            self.notify_error(None, None, format!("Host operation failed: {error:#}"), cx);
-        }
+        let (code, message) = operation_message(error);
+        self.notify_error(None, code, message, cx);
+    }
+
+    /// A sticky notice with the host's short message; the copy has the whole chain.
+    pub(crate) fn raise_operation_failure(
+        &mut self,
+        condition: Condition,
+        what: &str,
+        error: &anyhow::Error,
+        cx: &mut Context<Self>,
+    ) {
+        let (_, message) = operation_message(error);
+        let chain = format!("{error:#}");
+        let details = (chain != message).then_some(chain);
+        self.notifications
+            .raise_detailed(condition, format!("{what}: {message}"), details);
+        cx.notify();
     }
 
     fn publish(&mut self, spec: Spec, cx: &mut Context<Self>) {
@@ -180,6 +184,22 @@ fn machine_notice_line(message: &str) -> &str {
         })
         .unwrap_or(line.len());
     &line[..end]
+}
+
+/// The host's own message and code when it sent one, else the whole chain.
+fn operation_message(error: &anyhow::Error) -> (Option<String>, String) {
+    if let Some(error) = error.downcast_ref::<shellfox_core::Error>() {
+        (error_code(error.code), error.message.clone())
+    } else if let Some(failure) =
+        error.downcast_ref::<shellfox_service::local::LocalRequestFailure>()
+    {
+        (
+            error_code(failure.error.code),
+            failure.error.message.clone(),
+        )
+    } else {
+        (None, format!("Host operation failed: {error:#}"))
+    }
 }
 
 fn error_code(code: impl serde::Serialize) -> Option<String> {
