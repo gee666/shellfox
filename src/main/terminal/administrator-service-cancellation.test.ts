@@ -35,15 +35,6 @@ it('dispose cancels pending UAC before draining the same operation queue, and ig
   f.approve(); await Promise.resolve();
   expect(f.backend.live()).toHaveLength(0); expect(f.factory).toHaveBeenCalledTimes(1); expect(f.elevate).toHaveBeenCalledOnce();
 });
-it('update shutdown cancels pending UAC before waiting for its queue and can resume normal tabs', async () => {
-  const f = await fixture();
-  const resume = await f.service.closeForUpdate();
-  expect(f.elevated.closeConfirmed).toHaveBeenCalledOnce();
-  expect(await f.adding).toMatchObject({ ok: false, error: { code: 'LAUNCH_FAILED' } });
-  f.approve(); await Promise.resolve(); expect(f.backend.live()).toHaveLength(0);
-  resume(); value(await f.service.addTab({ sessionId: f.session.id }));
-  expect(f.elevate).toHaveBeenCalledOnce(); await f.service.dispose();
-});
 it('same-session close interrupts the deferred startup rather than queuing behind UAC', async () => {
   const f = await fixture();
   expect(await f.service.closeTab({ tabId: f.tab.id, generation: randomUUID() })).toMatchObject({ ok: false, error: { code: 'TARGET_LOST' } });
@@ -70,7 +61,7 @@ it('shutdown cancels cwd validation before any helper exists, even if validation
 });
 it('shutdown errors keep the unconfirmed helper owned even after the operation queue is interrupted', async () => {
   const f = await fixture(); f.elevated.closeConfirmed.mockRejectedValue(new Error('No cleanup reply.'));
-  await expect(f.service.closeForUpdate()).rejects.toThrow('shutdown was not confirmed');
+  await expect(f.service.dispose()).rejects.toThrow('shutdown was not confirmed');
   expect(await f.adding).toMatchObject({ ok: false }); expect(f.backend.live()).toHaveLength(1);
   expect(f.backend.get(f.tab.id)?.cleanupPending).toBe(true);
   f.elevated.closeConfirmed.mockImplementation(async () => { f.elevated.exit(1, 0); });

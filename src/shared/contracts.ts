@@ -76,7 +76,7 @@ export interface ManagerSnapshot {
 }
 export interface ChangedEvent { revision: number; reason: 'sessions' | 'settings' | 'native'; selectSessionId?: Id }
 export interface KeepAwakeState { active: boolean }
-export interface CloseConfirmation { id: Id; kind: 'quit' | 'update'; terminalCount: number }
+export interface CloseConfirmation { id: Id; kind: 'quit'; terminalCount: number }
 export interface CloseConfirmationResponse { id: Id; approved: boolean }
 export interface CloseConfirmationApi {
   getCloseConfirmation(): Promise<Result<CloseConfirmation | null>>;
@@ -132,11 +132,6 @@ export interface TerminalApi {
   openExternal?(input: { url: string }): Promise<Result<{ opened: true }>>;
 }
 // Optional only for legacy injected clients. The production preload exposes every terminal method.
-export interface UpdateStatusDto {
-  current: string; latest: string | null; available: boolean; command: 'shellfox update'; url: string;
-  phase?: 'idle' | 'downloading' | 'ready' | 'installing' | 'error';
-  supported?: boolean; reason?: string | null; received?: number; total?: number | null; error?: string | null;
-}
 /** Saved SSH connection. Passwords never leave the main process; the renderer only sees hasPassword. */
 export interface SshProfileDto {
   id: Id; name: string; host: string; port: number; user: string;
@@ -197,9 +192,6 @@ export interface ManagerApi extends Partial<TerminalApi>, Partial<CloseConfirmat
   resolveDirectory(input: { path: string }): Promise<Result<{ cwd: string }>>;
   createDirectory?(input: FileLocation): Promise<Result<{ cwd: string }>>;
   completeDirectory(input: { path: string }): Promise<Result<{ matches: string[] }>>;
-  getUpdateStatus?(): Promise<Result<UpdateStatusDto>>;
-  downloadUpdate?(): Promise<Result<UpdateStatusDto>>;
-  installUpdate?(input: { confirmCloseTerminals: true }): Promise<Result<UpdateStatusDto>>;
   subscribe(listener: (event: ChangedEvent) => void): () => void;
 }
 export const success = <T>(value: T): Result<T> => ({ ok: true, value });

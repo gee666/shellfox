@@ -17,7 +17,7 @@ export async function runElectron({ binary, main, projectRoot, remoteHelper, pro
   await mkdir(downloads, { mode: 0o700, recursive: true });
   const appEnv = { ...env, ...await electronRemoteEnv(dir, remoteHelper), SHELLFOX_PROJECT_ROOT: projectRoot,
     SHELLFOX_TEST_MODE: '1', SHELLFOX_TEST_VISIBLE: '1', SHELLFOX_TEST_ROOT: root,
-    SHELLFOX_TEST_APP_DATA: path.join(dir, 'app-data'), SHELLFOX_TEST_LATEST_RELEASE: '' };
+    SHELLFOX_TEST_APP_DATA: path.join(dir, 'app-data') };
   const app = await _electron.launch({ executablePath: binary, cwd: root, timeout: 60_000,
     env: appEnv,
     args: [main, '--test-user-data', data, '--test-backend', 'real'],

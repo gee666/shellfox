@@ -47,12 +47,6 @@ it.each(['Cancel', 'Escape', 'Close dialog'])('cancels with %s and leaves the ap
   expect(f.respond).toHaveBeenCalledExactlyOnceWith({ id: confirmation.id, approved: false });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
-it('confirms update shutdown with the same modal and handles idle updates', async () => {
-  const f = fixture(); render(<CloseConfirmationModal api={f.api} />); const confirmation = f.show('update', 0);
-  expect(screen.getByRole('dialog', { name: 'Install update?' })).toHaveTextContent('Install the update and restart Shellfox?');
-  await f.user.click(screen.getByRole('button', { name: 'Close shells and install' }));
-  expect(f.respond).toHaveBeenCalledWith({ id: confirmation.id, approved: true });
-});
 it('does not replace a new notification with an older initial read', async () => {
   const f = fixture(), pending = deferred<Result<CloseConfirmation | null>>(); f.read.mockReturnValueOnce(pending.promise);
   render(<CloseConfirmationModal api={f.api} />); f.show();

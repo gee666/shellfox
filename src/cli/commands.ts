@@ -19,7 +19,7 @@ export type Command =
   | { kind: 'keep-awake'; active?: boolean }
   | SessionCommand;
 export function isDestructive(method: ManagerMethod, payload: unknown): boolean {
-  return ['deleteSession', 'closeTab', 'deleteSshProfile', 'installUpdate', 'importPuttySessions', 'retryTab'].includes(method) ||
+  return ['deleteSession', 'closeTab', 'deleteSshProfile', 'importPuttySessions', 'retryTab'].includes(method) ||
     (method === 'settleSession' && requestSchemas.settleSession.parse(payload).confirmActive);
 }
 function request(method: ManagerMethod, payload: unknown = {}, remote = false): Command {

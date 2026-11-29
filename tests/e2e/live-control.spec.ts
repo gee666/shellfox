@@ -265,7 +265,7 @@ test('real Electron live CLI transport, inherited context, TTY confirmation and 
     await app.evaluate(async (_electron, expectedData) => {
       const fixture = (globalThis as any).__shellfoxTest;
       if (_electron.app.getPath('userData') !== expectedData) throw new Error('Refusing cleanup outside isolated test data.');
-      await fixture.service.closeForUpdate();
+      await fixture.service.dispose();
     }, data).catch(() => {});
     await app.close();
   }

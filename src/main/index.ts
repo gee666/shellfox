@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, Menu, net, powerSaveBlocker, screen } from 'electron';
+import { app, BrowserWindow, dialog, Menu, powerSaveBlocker, screen } from 'electron';
 import { parseWindowState, restoreBounds, trackWindowState } from './window-state';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -39,11 +39,6 @@ import { startControlServer } from './control-server';
 import { helpText } from './ssh/presentation';
 import { SshProfileStore } from './ssh/storage';
 import { handleEmbeddedInstaller, installerEvent } from './installer';
-import { UpdateChecker } from './update-check';
-import { SelfUpdater, type UpdateSource } from './update/self-updater';
-import { createUpdatePlatform } from './update/platform-installer';
-import { UpdateShutdown } from './update/update-shutdown';
-import windowsUpdateScript from './update/shellfox-update.ps1';
 declare const __TEST_BUILD__: boolean;
 declare const __PROJECT_ROOT__: string;
 registerFilePreviewScheme();
@@ -77,7 +72,7 @@ async function run(): Promise<void> {
   if (lifecycle) {
     try {
       await migrateUserData(appData, productData);
-      await handleEmbeddedInstaller(lifecycle, explorerIntegration(), new WindowsCliIntegration({ executable: process.execPath, updateScript: windowsUpdateScript })); app.exit(0);
+      await handleEmbeddedInstaller(lifecycle, explorerIntegration(), new WindowsCliIntegration({ executable: process.execPath })); app.exit(0);
     }
     catch { app.exit(1); }
     return;
@@ -95,7 +90,7 @@ async function run(): Promise<void> {
     resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
     projectRoot: !app.isPackaged ? (__TEST_BUILD__ ? __PROJECT_ROOT__ : path.resolve(__dirname, '../../..')) : undefined,
     userData: app.getPath('userData'), cliHelper: app.isPackaged ? path.join(process.resourcesPath, 'cli/main/cli.cjs') : path.join(__dirname, '../cli/main/cli.cjs'),
-    updateScript: windowsUpdateScript, executable: process.execPath, ...(app.isPackaged ? {} : { appPath: path.join(__dirname, 'index.cjs') }),
+    executable: process.execPath, ...(app.isPackaged ? {} : { appPath: path.join(__dirname, 'index.cjs') }),
     ...(parsed.value.userData ? {
       binDir: path.join(parsed.value.userData, 'Shellfox', 'bin'),
       registryKey: 'Software\\Shellfox\\Tests\\' + createHash('sha256').update(parsed.value.userData).digest('hex') + '\\Environment',
@@ -221,66 +216,25 @@ async function run(): Promise<void> {
   });
   startupCleanups.push(() => closeConfirmation.dispose());
   let quitting = false;
-  let closingForUpdate = false;
   let closingForQuit = false;
   let quitApproved = false;
   let quitCleanupStep: number | undefined;
   let cliStop: { resolve(): void; reject(error: Error): void } | undefined;
-  const updateShutdown = new UpdateShutdown({
-    confirm: onQuit => {
-      if (onQuit && !ownedTerminalCount()) return true;
-      return closeConfirmation.request('update', ownedTerminalCount());
-    },
-    closeTerminals: () => {
-      if (!(service instanceof EmbeddedSessionService)) throw new Error('Update shutdown requires embedded terminals.');
-      return service.closeForUpdate();
-    },
-    finish: async () => {
-      // The installer is already committed. If drain fails, stay open for a local quit retry, not a second install.
-      await hostRpc?.close();
-      quitting = true;
-      try {
-        await remote?.dispose();
-        await controlServer.dispose().catch(error => console.error('Control shutdown cleanup failed:', error));
-        await service.dispose();
-        if (updates instanceof SelfUpdater) await updates.dispose(true);
-        await uninstallIpc(); windowTracker.dispose(); repository.close(); await ownership.release();
-      } catch (error) { console.error('Update shutdown cleanup failed:', error); }
-      app.quit();
-    },
-  });
-  // Tests never contact GitHub or launch installers. Development builds report unsupported.
-  const updates: UpdateSource = __TEST_BUILD__
-    ? new UpdateChecker({ current: app.getVersion(), check: async () => process.env.SHELLFOX_TEST_LATEST_RELEASE ?? null })
-    : new SelfUpdater({ current: app.getVersion(),
-      platform: await createUpdatePlatform({ platform: process.platform, arch: process.arch, executable: process.execPath, packaged: app.isPackaged }),
-      fetch: (url, init) => net.fetch(url, init), tempRoot: app.getPath('temp'),
-      autoUpdate: () => repository.settings().autoUpdate,
-      quitForUpdate: async (start, onQuit) => {
-        if (quitting || quitCleanupStep !== undefined || closingForUpdate || closingForQuit && !onQuit) return false;
-        closingForUpdate = true;
-        try { return await updateShutdown.run(start, onQuit); }
-        finally { closingForUpdate = false; }
-      },
-    });
-  if (updates instanceof SelfUpdater) startupCleanups.push(() => updates.dispose());
-  if (updates instanceof SelfUpdater && app.isPackaged) updates.start();
   const sshProfiles = new SshProfileStore(app.getPath('userData'));
   const uninstallManagerIpc = installIpc(window, rendererUrl, service, () => requests.ready(async request => {
     if (!window || window.isDestroyed()) return;
     const result = await handleCliRequest(request, service, window, !backgroundTest);
     if (!result.ok) dialog.showErrorBox('Could not create session', result.error.message);
-  }), updates, sshProfiles, keepAwake, () => ownership.assertOwned());
+  }), sshProfiles, keepAwake, () => ownership.assertOwned());
   const uninstallRemoteIpc = installRemoteIpc(window, rendererUrl, remote);
   const uninstallIpc = async () => { closeConfirmation.dispose(); uninstallRemoteIpc(); uninstallManagerIpc(); await uninstallDesktopFiles(); };
   startupCleanups.push(uninstallIpc);
-  const quitGuard = new TerminalQuitGuard({ ownedTerminalCount, dispose: () => service.dispose() }, count => quitApproved || closeConfirmation.request('quit', count));
+  const quitGuard = new TerminalQuitGuard({ ownedTerminalCount, dispose: () => service.dispose() }, count => quitApproved || closeConfirmation.request(count));
   const quitCleanup = [
     () => remote?.dispose(), () => controlServer.dispose(),
-    () => updates instanceof SelfUpdater ? updates.dispose() : undefined,
     uninstallIpc, () => windowTracker.dispose(), () => repository.close(), () => ownership.release(),
   ];
-  // The CLI stop command and the OS approve quitting themselves; never prompt or install an update then.
+  // The CLI stop command and the OS approve quitting themselves; never prompt then.
   const uninstallSystemQuit = onSystemQuit(window, () => { quitApproved = true; closeConfirmation.settleForSystemQuit(); setImmediate(() => app.quit()); });
   startupCleanups.push(uninstallSystemQuit);
   window.on('close', event => {
@@ -290,15 +244,9 @@ async function run(): Promise<void> {
   app.on('before-quit', event => {
     if (quitting) return;
     event.preventDefault();
-    if (closingForUpdate || closingForQuit) return;
+    if (closingForQuit) return;
     closingForQuit = true;
-    void updateShutdown.cancelPending().then(async () => {
-      if (quitCleanupStep !== undefined) return true;
-      // Use the verified handoff before normal quit disposes the service and
-      // deletes staged files. Cancellation or failure must not fall through.
-      if (!quitApproved && updates instanceof SelfUpdater && await updates.installOnQuit() !== 'not-ready') return false;
-      return quitGuard.request();
-    }).then(async approved => {
+    void Promise.resolve().then(() => quitCleanupStep !== undefined || quitGuard.request()).then(async approved => {
       if (!approved || quitting) { closingForQuit = false; return; }
       quitCleanupStep ??= 0;
       await hostRpc?.close();
@@ -323,7 +271,7 @@ async function run(): Promise<void> {
   if (service instanceof EmbeddedSessionService) {
     const hostWindow = window;
     hostRpc = await startHostRpc({ userData: app.getPath('userData'), service, remote, keepAwake, ssh: sshProfiles, mode: 'desktop', guard: () => ownership.assertOwned(),
-      desktop: (method, payload) => desktopRequest(method, payload, { window: hostWindow, updates, snapshot: () => service.getSnapshot(), sessionDirectory: id => service.repository.session(id)?.cwd ?? null }),
+      desktop: (method, payload) => desktopRequest(method, payload, { window: hostWindow, snapshot: () => service.getSnapshot(), sessionDirectory: id => service.repository.session(id)?.cwd ?? null }),
       shutdown: () => new Promise<void>((resolve, reject) => { cliStop = { resolve, reject }; quitApproved = true; app.quit(); }),
     });
     startupRpc = hostRpc;

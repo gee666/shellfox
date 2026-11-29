@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, net, screen } from 'electron';
+import { app, BrowserWindow, dialog, screen } from 'electron';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,11 +11,6 @@ import { installDesktopFilesIpc } from './desktop-files-ipc';
 import { CloseConfirmationCoordinator } from './close-confirmation';
 import { sendToRenderer } from './renderer-channel';
 import { parseWindowState, restoreBounds, trackWindowState } from './window-state';
-import { UpdateChecker } from './update-check';
-import { SelfUpdater, type UpdateSource } from './update/self-updater';
-import { createUpdatePlatform } from './update/platform-installer';
-import { UpdateShutdown } from './update/update-shutdown';
-declare const __TEST_BUILD__: boolean;
 
 export interface AttachedDesktopOptions {
   client: HostClient; requests: EarlyRequestQueue; userData: string; backgroundTest: boolean; confirmationAutoApprove: boolean;
@@ -47,34 +42,19 @@ export async function runAttachedDesktop(options: AttachedDesktopOptions): Promi
   const tracker = trackWindowState(window, state => {
     writeFileSync(stateFile + '.new', JSON.stringify(state), { mode: 0o600 }); renameSync(stateFile + '.new', stateFile);
   });
+  // Attached clients never ask for confirmation; the coordinator answers the renderer's reads.
   const confirmation = new CloseConfirmationCoordinator(window, rendererUrl, { autoApprove: options.confirmationAutoApprove, present: () => {
     if (window.isDestroyed() || backgroundTest) return;
     if (window.isMinimized()) window.restore(); window.show(); window.focus();
   } });
   let quitting = false, closing = false;
   let uninstall: () => Promise<void> = async () => {};
-  let updates: UpdateSource | undefined;
   async function finish(): Promise<void> {
     quitting = true;
     await uninstall(); await uninstallDesktopFiles(); confirmation.dispose(); tracker.dispose();
     await client.close();
-    if (updates instanceof SelfUpdater) await updates.dispose(true);
     app.quit();
   }
-  const shutdown = new UpdateShutdown({ confirm: onQuit => onQuit || confirmation.request('update', 0), closeTerminals: async () => () => {}, finish });
-  updates = __TEST_BUILD__
-    ? new UpdateChecker({ current: app.getVersion(), check: async () => process.env.SHELLFOX_TEST_LATEST_RELEASE ?? null })
-    : new SelfUpdater({ current: app.getVersion(), platform: await createUpdatePlatform({ platform: process.platform, arch: process.arch, executable: process.execPath, packaged: app.isPackaged }),
-      fetch: (url, init) => net.fetch(url, init), tempRoot: app.getPath('temp'),
-      autoUpdate: async () => {
-        const snapshot = await client.service.getSnapshot();
-        return snapshot.ok && snapshot.value.settings.autoUpdate;
-      },
-      quitForUpdate: async (start, onQuit) => {
-        if (quitting || closing && !onQuit) return false;
-        return shutdown.run(start, onQuit);
-      },
-    });
   const adapter = {
     createSession: client.service.createSession,
     selectSession: (id: string) => { void client.service.getSnapshot().then(snapshot => {
@@ -84,19 +64,14 @@ export async function runAttachedDesktop(options: AttachedDesktopOptions): Promi
   uninstall = installAttachedHostIpc(window, rendererUrl, client, () => requests.ready(async request => {
     const result = await handleCliRequest(request, adapter, window, !backgroundTest);
     if (!result.ok) dialog.showErrorBox('Could not create session', result.error.message);
-  }), updates);
+  }));
   try { await window.loadFile(rendererFile); }
-  catch (error) { await uninstall(); await uninstallDesktopFiles(); confirmation.dispose(); tracker.dispose(); await client.close(); if (updates instanceof SelfUpdater) await updates.dispose(); throw error; }
-  if (updates instanceof SelfUpdater && app.isPackaged) updates.start();
+  catch (error) { await uninstall(); await uninstallDesktopFiles(); confirmation.dispose(); tracker.dispose(); await client.close(); throw error; }
   window.on('close', event => { if (!quitting) { event.preventDefault(); app.quit(); } });
   app.on('before-quit', event => {
     if (quitting) return;
     event.preventDefault(); if (closing) return; closing = true;
-    void (async () => {
-      if (updates instanceof SelfUpdater && await updates.installOnQuit() !== 'not-ready') return;
-      if (updates instanceof SelfUpdater) await updates.dispose();
-      await finish();
-    })().catch(() => { closing = false; dialog.showErrorBox('Shutdown failed', 'The host client could not disconnect. Its host terminals were not stopped.'); });
+    void finish().catch(() => { closing = false; dialog.showErrorBox('Shutdown failed', 'The host client could not disconnect. Its host terminals were not stopped.'); });
   });
   app.on('window-all-closed', () => app.quit());
 }

@@ -16,7 +16,6 @@ import { useSessionsSidebarOpen } from './sidebar-visibility';
 import { layoutShortcutHint, useLayoutShortcuts } from './layout-shortcuts';
 import { LayoutResizer } from './files/file-layout-resizer';
 import { DirectoryPrompt } from './DirectoryPrompt';
-import { UpdateNotice } from './UpdateNotice';
 import { CloseConfirmationModal } from './CloseConfirmationModal';
 import { applyPalette, derivePalette } from './theme';
 import { useVisibleSessions } from './visible-sessions';
@@ -255,7 +254,6 @@ function ConnectedApp({ api }: { api: ManagerApi }) {
         {snapshot && <section data-machine-id="local"><SessionSidebar onSelect={() => chooseMachine('local')} onSectionSelect={() => chooseMachine('local')} scrollContainer={remoteApi ? navigation : undefined} client={client} sessions={snapshot.sessions} selectedId={machineId === 'local' ? state.selectedId : null} busy={state.busyTabIds} pageSize={snapshot.settings.historyPageSize} /></section>}
         {remoteApi && <MachineSidebar controller={remote} selectedMachine={machineId} onSelect={chooseMachine} scrollContainer={navigation} root={root} pageSize={snapshot?.settings.historyPageSize ?? 20} />}
       </div>
-      <UpdateNotice api={api} />
       </div>
     </aside>
     {sessionsOpen && <LayoutResizer className="sidebar-resizer" label="Sidebar width" orientation="vertical" min={160} max={Math.max(160, window.innerWidth / 2)}

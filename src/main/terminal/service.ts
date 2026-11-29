@@ -65,7 +65,6 @@ export class EmbeddedSessionService {
   private unsubscribe?: () => void;
   private unsubscribeTitle?: () => void;
   private disposed = false;
-  private updateClosing = false;
   constructor(readonly repository: RepositoryPort, readonly backend = new PtyBackend(), trackerFactory: (emit: (items: TabObservation[]) => void) => TrackerPort = emit => new ProcessTracker(emit), explorerIntegration?: ExplorerPort, private readonly cliIntegration?: CliPort, private readonly helperOptions: TrackingHelperOptions = {}) {
     this.terminalControl = new TerminalControlBroker({
       identity: id => {
@@ -77,7 +76,7 @@ export class EmbeddedSessionService {
       snapshot: input => this.attachTerminal(input), write: input => this.writeTerminal(input), resize: input => this.backend.resize(input),
     });
     this.files = new FileService(terminalFileContext(repository, backend, () => this.tracker.poll?.()));
-    this.integrations = new DesktopIntegrations(explorerIntegration, cliIntegration, () => !this.disposed && !this.updateClosing, () => this.changed('settings'));
+    this.integrations = new DesktopIntegrations(explorerIntegration, cliIntegration, () => !this.disposed, () => this.changed('settings'));
     let expiryPollAt = -Infinity;
     this.lifecycle = new SessionLifecycle(repository, (id, action) => this.serialize(id, action), session => this.removeSession(session), session => { if (session) this.publishSettlement(session); this.changed(); }, async () => {
       expiryPollAt = Date.now();
@@ -126,7 +125,7 @@ export class EmbeddedSessionService {
     for (const listener of this.listeners) { try { listener(event); } catch { /* Renderer failures do not roll back ownership. */ } }
   }
   private serialize<T>(id: string, action: () => Promise<Result<T>>): Promise<Result<T>> {
-    const next = (this.queues.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => this.disposed || this.updateClosing ? failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.') : action()).catch(() => failure('STORAGE_FAILED', 'The embedded operation could not be saved.', true)) as Promise<Result<T>>;
+    const next = (this.queues.get(id) ?? Promise.resolve()).catch(() => undefined).then(() => this.disposed ? failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.') : action()).catch(() => failure('STORAGE_FAILED', 'The embedded operation could not be saved.', true)) as Promise<Result<T>>;
     this.queues.set(id, next);
     void next.finally(() => { if (this.queues.get(id) === next) this.queues.delete(id); });
     return next;
@@ -253,7 +252,7 @@ export class EmbeddedSessionService {
   async getSessionStats(input: { sessionId?: string }): Promise<Result<SessionStatsDto>> {
     const parsed = requestSchemas.getSessionStats.safeParse(input);
     if (!parsed.success) return failure('VALIDATION', 'Invalid session stats request.');
-    if (this.disposed || this.updateClosing) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
+    if (this.disposed) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
     const snapshot = this.getSnapshot(); if (!snapshot.ok) return snapshot;
     const sessions = snapshot.value.sessions.filter(session => !parsed.data.sessionId || session.id === parsed.data.sessionId).map(session => ({ ...session, env: [] }));
     if (parsed.data.sessionId && !sessions.length) return failure('NOT_FOUND', 'Session not found.');
@@ -261,16 +260,16 @@ export class EmbeddedSessionService {
     this.stats ??= createSessionStatsCollector(createSystemSnapshotProvider(this.helperOptions));
     try {
       const tabs = await this.stats(this.backend.live().filter(tab => ids.has(tab.sessionId)));
-      return this.disposed || this.updateClosing ? failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.') : success({ sessions, tabs });
+      return this.disposed ? failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.') : success({ sessions, tabs });
     } catch { return failure('MONITOR_UNAVAILABLE', 'Owned process statistics could not be collected.', true); }
   }
   /** CLI filters need fresh evidence for hidden sessions as well as visible ones.
    * Explicit poll() covers the lifetime watch without changing renderer interest. */
   async getControlSnapshot(): Promise<Result<ManagerSnapshot>> {
-    if (this.disposed || this.updateClosing) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
+    if (this.disposed) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
     try { await this.tracker.poll?.(); }
     catch { return failure('MONITOR_UNAVAILABLE', 'Session status could not be refreshed.'); }
-    if (this.disposed || this.updateClosing) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
+    if (this.disposed) return failure('NATIVE_UNAVAILABLE', 'Shellfox is shutting down.');
     return this.getSnapshot();
   }
   getTerminalProfiles(): Result<TerminalProfilesDto> { return success(this.backend.getProfiles()); }
@@ -710,14 +709,6 @@ export class EmbeddedSessionService {
     if (results.some(r => !r.ok)) throw new Error('Owned terminal shutdown was not confirmed.');
     this.reconcileExits();
     if (this.pendingExits.size) throw new Error('Shells terminated, but exit metadata remains unsaved. Storage reconciliation is pending.');
-  }
-  /** Close shells without destroying the backend/tracker, so failed handoffs can resume. */
-  async closeForUpdate(): Promise<() => void> {
-    if (this.disposed || this.updateClosing) throw new Error('Terminal shutdown is already in progress.');
-    this.updateClosing = true;
-    const resume = () => { this.updateClosing = false; this.refreshWatch(); };
-    try { await this.closeOwnedTerminals(); return resume; }
-    catch (error) { resume(); throw error; }
   }
   async dispose(options: { fatal?: boolean } = {}): Promise<void> {
     if (this.disposed) return;

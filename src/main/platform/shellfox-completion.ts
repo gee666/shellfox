@@ -7,7 +7,7 @@ const subcommands: Record<string, string[]> = {
   session: sessionOperations, ss: sessionOperations, sessions: sessionOperations,
   terminals: terminalOperations, tm: terminalOperations,
   run: ['--cwd', '--title', '--request-id', '--detach', '--'], runs: ['list', 'show', 'stop'],
-  update: ['--check'], settings: ['read', 'update'], profiles: ['list'], path: ['home', 'resolve', 'complete', 'create'], remote: ['api'],
+  settings: ['read', 'update'], profiles: ['list'], path: ['home', 'resolve', 'complete', 'create'], remote: ['api'],
 };
 const commands = [
   ['host', 'Run or manage the host'], ['session', 'Manage sessions'],
@@ -17,7 +17,7 @@ const commands = [
   ['settings', 'Read or update settings'], ['profiles', 'List terminal profiles'],
   ['path', 'Use host path helpers'], ['commands', 'Run or manage script commands'],
   ['ssh', 'Connect to a saved SSH profile'], ['api', 'Call a validated manager method'],
-  ['remote', 'Call remote management'], ['update', 'Update Shellfox'], ['version', 'Print the version'],
+  ['remote', 'Call remote management'], ['version', 'Print the version'],
   ['help', 'Show help'], ['completion', 'Print shell completion'],
   ['--host', 'Select a local or remote host'], ['--json', 'Print JSON'], ['--yes', 'Confirm destructive operations'],
 ] as const;

@@ -152,16 +152,6 @@ describe('local host RPC', () => {
     await f.rpc.close(); await vi.waitFor(() => expect(lost).toHaveBeenCalledOnce());
   });
 });
-it('does not deadlock when a committed update handler closes its own host RPC', async () => {
-  const f = await fixture(); await f.rpc.close(); let finished = false;
-  const rpc = await startHostRpc({ userData: f.userData, service: f.service, mode: 'desktop', shutdown: async () => {}, desktop: async method => {
-    if (method === 'installUpdate') { await rpc.close(); finished = true; }
-    return failure('UNSUPPORTED', 'Synthetic update completed.');
-  } }); cleanup.push(() => rpc.close());
-  const client = await f.connect();
-  const request = client.request('installUpdate', { confirmCloseTerminals: true }).catch(() => undefined);
-  await vi.waitFor(() => expect(finished).toBe(true)); await request;
-});
 it('flushes a waiting stop reply only after shutdown completes without self-deadlocking close', async () => {
   const f = await fixture(); await f.rpc.close(); let closed = false, replyFlushed = false;
   let finish: (() => void) | undefined; const cleanupDone = new Promise<void>(resolve => { finish = resolve; });

@@ -138,19 +138,10 @@ export const requestSchemas = {
   unsettleSession: sessionId, deleteSession: sessionId, clearSessionError: sessionId,
   retryTab: z.object({ tabId: idSchema, confirmPossibleDuplicate: z.boolean() }).strict(),
   saveSettings: settingsSchema.extend({ terminalEnv: envVarsSchema.optional() }),
-  setExplorerIntegration: z.object({ installed: z.literal(true) }).strict(), chooseDirectory: empty, getUpdateStatus: empty, downloadUpdate: empty,
-  installUpdate: z.object({ confirmCloseTerminals: z.literal(true) }).strict(),
+  setExplorerIntegration: z.object({ installed: z.literal(true) }).strict(), chooseDirectory: empty,
 } as const;
 export type ManagerMethod = keyof typeof requestSchemas;
 export const requestEnvelopeSchema = z.object({ version: z.literal(1), method: z.enum(Object.keys(requestSchemas) as [ManagerMethod, ...ManagerMethod[]]), payload: z.unknown() }).strict();
-export const updateStatusSchema = z.object({
-  current: z.string().max(64), latest: z.string().max(64).nullable(), available: z.boolean(),
-  command: z.literal('shellfox update'), url: z.literal('https://github.com/gee666/shellfox/releases'),
-  phase: z.enum(['idle', 'downloading', 'ready', 'installing', 'error']).optional(),
-  supported: z.boolean().optional(), reason: text(1000).nullable().optional(),
-  received: z.number().int().nonnegative().max(768 * 1024 * 1024).optional(),
-  total: z.number().int().positive().max(768 * 1024 * 1024).nullable().optional(), error: text(1000).nullable().optional(),
-}).strict();
 export const responseSchemas = {
   beginFileRead: resultSchema(fileTransferValueSchemas.beginFileRead),
   readFileChunk: resultSchema(fileTransferValueSchemas.readFileChunk),
@@ -191,8 +182,6 @@ export const responseSchemas = {
   activateSession: resultSchema(sessionSchema), refreshSessionMembership: resultSchema(sessionSchema), prepareSessionRegistration: resultSchema(registrationGuideSchema),
   getSessionStats: resultSchema(z.object({ sessions: z.array(sessionSchema.extend({ env: storedEnvVarsSchema.length(0) })).max(10000), tabs: z.array(tabStatSchema).max(64) }).strict()),
   getSnapshot: resultSchema(snapshotSchema), createSession: resultSchema(sessionSchema), addTab: resultSchema(sessionSchema), focusSession: resultSchema(z.object({ focused: z.literal(true) }).strict()), renameSession: resultSchema(sessionSchema), setSessionPinned: resultSchema(sessionSchema), settleSession: resultSchema(sessionSchema), unsettleSession: resultSchema(sessionSchema), deleteSession: resultSchema(z.object({ deleted: z.literal(true) }).strict()), clearSessionError: resultSchema(sessionSchema), retryTab: resultSchema(sessionSchema), saveSettings: resultSchema(settingsSchema), setExplorerIntegration: resultSchema(explorerSchema), chooseDirectory: resultSchema(z.object({ cwd: pathSchema }).strict().nullable()),
-  getUpdateStatus: resultSchema(updateStatusSchema),
-  downloadUpdate: resultSchema(updateStatusSchema), installUpdate: resultSchema(updateStatusSchema),
 } as const;
 // Stable descriptive aliases for callers consuming native validation.
 export const shellRegistrationSchema = registrationSchema;

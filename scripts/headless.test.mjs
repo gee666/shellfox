@@ -201,7 +201,7 @@ test('headless workflows retain six native targets without requiring display or 
   assert.ok(release.includes('dist/**/*.tar.gz'));
   assert.ok(release.includes("if: startsWith(github.ref, 'refs/tags/v')"));
 });
-test('the updater bundles in the headless Node graph without Electron, UI code or a download', async () => {
+test('the headless CLI bundles without Electron or UI code', async () => {
   const result = await build({ bundle: true, platform: 'node', format: 'cjs', target: 'node24', metafile: true, write: false,
     external: ['better-sqlite3', 'node-pty', 'cpu-features', '*.node'], loader: { '.sh': 'text', '.ps1': 'text' },
     entryPoints: ['src/main/platform/shellfox-cli-entry.ts'], outfile: path.resolve('tmp/headless-graph-check.cjs'),
@@ -211,9 +211,8 @@ test('the updater bundles in the headless Node graph without Electron, UI code o
     } }],
   });
   const inputs = Object.keys(result.metafile.inputs);
-  for (const file of ['src/cli/update.ts', 'src/cli/update-activation.ts', 'src/main/update/shellfox-update.sh']) assert.ok(inputs.includes(file), 'Missing updater input: ' + file);
+  assert.ok(inputs.includes('src/main/platform/shellfox-cli-entry.ts'));
   assert.ok(!inputs.some(file => /(^|\/)src\/(renderer|preload)\//.test(file)));
-  assert.match(result.outputFiles[0].text, /installed for future launches/);
 });
 test('headless build uses one universal entry, isolates native artifacts and forbids UI import graphs', async () => {
   const build = await readFile('scripts/headless-build.mjs', 'utf8');

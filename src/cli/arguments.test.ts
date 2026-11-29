@@ -53,7 +53,7 @@ describe('host command parser', () => {
   it('marks destructive methods, including generic calls', () => {
     expect(parseCommand(['session', 'delete', id])).toMatchObject({ kind: 'session', operation: 'delete', sessionId: id });
     expect(parseCommand(['session', 'settle', id, '--confirm-active'])).toMatchObject({ kind: 'session', payload: { confirmActive: true } });
-    expect(parseCommand(['api', 'installUpdate', '--input', '{"confirmCloseTerminals":true}'])).toMatchObject({ destructive: true });
+    expect(parseCommand(['api', 'deleteSshProfile', '--input', JSON.stringify({ id })])).toMatchObject({ destructive: true });
     expect(parseCommand(['session', 'settle', id])).toMatchObject({ payload: { confirmActive: false } });
   });
   it('rejects secret argv and accepts only stdin or a protected file', () => {

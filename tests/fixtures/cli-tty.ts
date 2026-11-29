@@ -17,7 +17,7 @@ const driverEvent = z.discriminatedUnion('type', [
 type DriverEvent = z.infer<typeof driverEvent>;
 function isolatedEnv(): NodeJS.ProcessEnv {
   const environment: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', TERM: 'xterm-256color', TEMP: path.join(root, 'tmp'), TMP: path.join(root, 'tmp') };
-  for (const key of ['FORCE_COLOR', 'NODE_OPTIONS', 'NODE_PATH', 'SHELLFOX_TERMINAL_MARKER', 'ELECTRON_RUN_AS_NODE', 'SHELLFOX_USER_DATA', 'SHELLFOX_HEADLESS', 'SHELLFOX_CLI_DISTRO', 'SHELLFOX_CLI_WSL_CWD', 'SHELLFOX_CLI_GIT_BASH', 'SHELLFOX_CLI_GIT_CWD', 'SHELLFOX_RESOURCES_PATH', 'SHELLFOX_RUNTIME_PATH', 'SHELLFOX_PROJECT_ROOT', 'SHELLFOX_CLI_LAUNCH', 'SHELLFOX_CLI_UPDATE']) delete environment[key];
+  for (const key of ['FORCE_COLOR', 'NODE_OPTIONS', 'NODE_PATH', 'SHELLFOX_TERMINAL_MARKER', 'ELECTRON_RUN_AS_NODE', 'SHELLFOX_USER_DATA', 'SHELLFOX_HEADLESS', 'SHELLFOX_CLI_DISTRO', 'SHELLFOX_CLI_WSL_CWD', 'SHELLFOX_CLI_GIT_BASH', 'SHELLFOX_CLI_GIT_CWD', 'SHELLFOX_RESOURCES_PATH', 'SHELLFOX_RUNTIME_PATH', 'SHELLFOX_PROJECT_ROOT', 'SHELLFOX_CLI_LAUNCH']) delete environment[key];
   return environment;
 }
 

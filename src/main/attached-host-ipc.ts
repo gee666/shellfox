@@ -6,10 +6,9 @@ import { remoteEnvelopeSchema, remoteRequestSchemas, remoteResponseSchemas, resp
 import { desktopRequest } from './desktop-requests';
 import { isTrustedSender } from './ipc';
 import { sendToRenderer } from './renderer-channel';
-import type { UpdateSource } from './update/self-updater';
 
 /** Every renderer document gets its own host view, separate from desktop metadata. */
-export function installAttachedHostIpc(window: BrowserWindow, rendererUrl: string, client: HostClient, ready: () => void, updates?: UpdateSource): () => Promise<void> {
+export function installAttachedHostIpc(window: BrowserWindow, rendererUrl: string, client: HostClient, ready: () => void): () => Promise<void> {
   let announced = false, stopped = false, epoch = 0;
   let document: Promise<HostClient> | undefined;
   const closing = new Set<Promise<void>>();
@@ -52,7 +51,7 @@ export function installAttachedHostIpc(window: BrowserWindow, rendererUrl: strin
       const scoped = ['beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk', 'finishFileWrite', 'cancelFileTransfer', 'createSession', 'addTab', 'activateSession', 'attachTerminal', 'takeTerminalControl', 'writeTerminal', 'resizeTerminal', 'acknowledgeTerminal', 'detachTerminal', 'setVisibleSessions'].includes(method);
       const target = scoped ? await view() : client;
       if (scoped && current !== epoch) return failure('TARGET_LOST', 'Renderer view changed.');
-      let result = await desktopRequest(method, payload, { window, updates, snapshot: () => client.service.getSnapshot(), sessionDirectory: async id => {
+      let result = await desktopRequest(method, payload, { window, snapshot: () => client.service.getSnapshot(), sessionDirectory: async id => {
         const snapshot = await client.service.getSnapshot();
         return snapshot.ok ? snapshot.value.sessions.find(session => session.id === id)?.cwd ?? null : null;
       } });

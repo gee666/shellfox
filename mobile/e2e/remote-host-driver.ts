@@ -1,4 +1,4 @@
-/// <reference path="../../src/main/update/assets.d.ts" />
+/// <reference path="../../src/main/assets.d.ts" />
 // Explicit QA-only Windows process. Never imported by production desktop/mobile entries.
 import { app } from 'electron';
 import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';

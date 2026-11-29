@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { AutomationRuns } from './automation';
 import { automationRequestSchemas, isAutomationMethod } from '../shared/automation-schemas';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -78,7 +77,6 @@ export async function startHostRpc(options: HostRpcOptions): Promise<HostRpc> {
   }
   const startStop = () => stopTask ??= Promise.resolve().then(() => options.shutdown()).catch(error => { stopTask = undefined; throw error; });
   const work = new Set<RpcWork>();
-  const updateRequest = new AsyncLocalStorage<RpcWork>();
   const server = createServer({ maxHeaderSize: 8192, requestTimeout: 30_000, headersTimeout: 10_000 }, (request, response) => {
     const record = { task: Promise.resolve(), drain: !closing };
     work.add(record);
@@ -145,7 +143,7 @@ export async function startHostRpc(options: HostRpcOptions): Promise<HostRpc> {
           const manager = requestEnvelopeSchema.parse({ version: 1, method, payload });
           const { id, delivery } = client;
           const invoke = () => managerOperation({ ...options, delivery, clientId: id, valid: () => clients.has(id) }, manager.method, manager.payload);
-          value = await (method === 'installUpdate' ? updateRequest.run(operation, invoke) : invoke());
+          value = await invoke();
         } else throw new Error('Host client is required.');
         reply({ requestId, ok: true, value: parseHostResponse(method, value) });
         if (method === 'host.stop' && !hostRequestSchemas['host.stop'].parse(payload).wait) {
@@ -168,7 +166,6 @@ export async function startHostRpc(options: HostRpcOptions): Promise<HostRpc> {
     let drained: Promise<void> | undefined;
     let cleanup: Promise<void> | undefined;
     let attempt: Promise<void> | undefined;
-    let selfClosingUpdate: RpcWork | undefined;
 
     async function close(pending: Promise<void>): Promise<void> {
       if (!stopped) {
@@ -201,24 +198,13 @@ export async function startHostRpc(options: HostRpcOptions): Promise<HostRpc> {
     }
 
     return { waitForStopReplies, close() {
-      const context = updateRequest.getStore();
-      const caller = context && work.has(context) ? context : undefined;
-      if (drained && caller && caller !== selfClosingUpdate) {
-        return Promise.reject(new Error('The host is already draining this update request.'));
-      }
       if (!drained) {
         closing = true;
-        selfClosingUpdate = caller;
-        // Exclude only an update that is closing its own handler. Other updates are ordinary work.
-        drained = Promise.all([...work].filter(record => record.drain && record !== caller).map(record => record.task)).then(() => {});
+        drained = Promise.all([...work].filter(record => record.drain).map(record => record.task)).then(() => {});
       }
       // Install the attempt before closing sockets. A timeout ends only this wait.
       const pending = drained;
-      const current = attempt ??= Promise.resolve().then(() => close(pending)).finally(() => { attempt = undefined; });
-      const update = selfClosingUpdate?.task;
-      return update && caller !== selfClosingUpdate
-        ? current.then(() => withinDrainDeadline(update, drainTimeout, 'the original update request'))
-        : current;
+      return attempt ??= Promise.resolve().then(() => close(pending)).finally(() => { attempt = undefined; });
     } };
   } catch (error) {
     await automation.close(); await clients.dispose(); for (const unsubscribe of unsubscribes) unsubscribe?.(); server.closeAllConnections(); server.close(); throw error;

@@ -2,7 +2,7 @@
 // Built from the same packaged shellfox-cli as the desktop installers.
 //
 // Transition from 0.9.x Node headless: the 0.9.x `shellfox update` accepts only
-// archives that pass src/cli/headless-installation.ts, and a 0.9.x anchor
+// archives that pass its src/cli/headless-installation.ts (see tag v0.9.15), and a 0.9.x anchor
 // re-checks the selected version on every launch, then runs
 // `<version>/bin/node <version>/app/main.cjs ARGS`. So every archive carries:
 //   bin/node(.exe)  a copy of shellfox-cli; it drops the app/main.cjs argument
@@ -132,7 +132,7 @@ export function packageHeadless({ profile, stage, artifacts, version, target, si
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
-/** Mirrors src/cli/headless-installation.ts (0.9.x) so this archive passes its updater. */
+/** Mirrors src/cli/headless-installation.ts at v0.9.15 so this archive passes the 0.9.x updater. */
 export function assertNodeUpdaterAccepts(directory, version) {
   const build = readJson(path.join(directory, 'build.json'));
   assert.deepEqual([build.product, build.version, build.platform, build.arch], ['headless', version, platform, arch]);

@@ -9,7 +9,6 @@ import { desktopRequest } from './desktop-requests';
 import { getHomeDirectory, resolveDirectory, createDirectory, completeDirectory } from './directory-prompt';
 import { SshProfileStore } from './ssh/storage';
 import { readPuttySessions } from './ssh/putty';
-import type { UpdateSource } from './update/self-updater';
 import type { KeepAwake } from './keep-awake';
 import { rendererShowing, sendToRenderer } from './renderer-channel';
 
@@ -17,7 +16,7 @@ export function isTrustedSender(event: IpcMainInvokeEvent, window: BrowserWindow
   return rendererShowing(window, rendererUrl) && event.sender === window.webContents && !!event.senderFrame &&
     event.senderFrame === window.webContents.mainFrame && event.senderFrame.url === rendererUrl;
 }
-export function installIpc(window: BrowserWindow, rendererUrl: string, service: SessionService | EmbeddedSessionService, rendererReady?: () => void, updates?: UpdateSource, ssh?: SshProfileStore, keepAwake?: KeepAwake, assertOwnership?: () => void): () => void {
+export function installIpc(window: BrowserWindow, rendererUrl: string, service: SessionService | EmbeddedSessionService, rendererReady?: () => void, ssh?: SshProfileStore, keepAwake?: KeepAwake, assertOwnership?: () => void): () => void {
   let announcedReady = false;
   const embedded = 'attachTerminal' in service ? service : null;
   const sendTerminal = (event: import('../shared/contracts').TerminalEvent) => {
@@ -43,7 +42,7 @@ export function installIpc(window: BrowserWindow, rendererUrl: string, service: 
         const owner = fileActor;
         return responseSchemas[method].parse(await service.files.transfers.request({ id: owner, valid: () => !stopped && fileActor === owner }, method, payload));
       }
-      let result = await desktopRequest(method, payload, { window, updates, snapshot: () => service.getSnapshot(), sessionDirectory: id => service.repository.session(id)?.cwd ?? null });
+      let result = await desktopRequest(method, payload, { window, snapshot: () => service.getSnapshot(), sessionDirectory: id => service.repository.session(id)?.cwd ?? null });
       // Keep methods explicit. There is no property lookup into the service.
       if (result === undefined) switch (method) {
         case 'listFiles': result = await service.files.list(requestSchemas.listFiles.parse(payload)); break;

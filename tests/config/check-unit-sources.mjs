@@ -103,9 +103,6 @@ export function inspectUnitSource(file, source, heldPaths = []) {
       else check(node, specifier);
     }
     if (call === 'vi.doMock' && protectedBuiltin.test(literal(args[0]) ?? '')) report(node, 'late process mock');
-    if (call === 'startHandoff' && (file !== 'src/main/update/handoff-process.test.ts' || !localActorMocks.has('node:child_process'))) {
-      report(node, 'handoff without the reviewed child model');
-    }
     if (call === 'runAutomationCommand') report(node, 'automation CLI invocation needs a reviewed actor model');
     if (call === 'probeTerminalScope' && args.length < 2) report(node, 'system scope probe without injected command');
   });

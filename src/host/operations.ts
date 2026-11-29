@@ -83,7 +83,7 @@ export async function managerOperation(ctx: ManagerContext, method: ManagerMetho
     case 'deleteSshProfile': return ctx.ssh ? ctx.ssh.delete(requestSchemas.deleteSshProfile.parse(payload).id) : failure('UNSUPPORTED', 'SSH storage is unavailable.');
     case 'importPuttySessions': return ctx.ssh ? ctx.ssh.import(await readPuttySessions()) : failure('UNSUPPORTED', 'SSH storage is unavailable.');
     case 'chooseDirectory': case 'chooseSshKeyFile': case 'copyText': case 'readClipboardText':
-    case 'openSessionFolder': case 'openFileExplorer': case 'openExternal': case 'getUpdateStatus': case 'downloadUpdate': case 'installUpdate':
+    case 'openSessionFolder': case 'openFileExplorer': case 'openExternal':
       return ctx.desktop ? ctx.desktop(method, payload) : failure('UNSUPPORTED', 'This action requires a desktop attached to the host.');
   }
 }

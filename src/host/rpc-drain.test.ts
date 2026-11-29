@@ -297,27 +297,4 @@ describe('Host RPC drain', () => {
     expect(mocks.disposeClients).toHaveBeenCalledTimes(1);
     expect(mocks.remove).not.toHaveBeenCalled();
   });
-
-  it('treats a pending update as ordinary work when another caller starts close', async () => {
-    const f = await fixture(), action = pendingAction();
-    f.send('installUpdate', { confirmCloseTerminals: true }); await action.entered.promise;
-    const failed = expect(f.rpc.close()).rejects.toThrow('pending requests');
-    await vi.advanceTimersByTimeAsync(timeout); await failed;
-    expect(mocks.remove).not.toHaveBeenCalled();
-    action.exit.resolve(); await f.rpc.close();
-  });
-
-  it('lets the initiating update close without itself but does not exempt it for an outside caller', async () => {
-    const f = await fixture(), closing = gate(), drained = gate(), exit = gate();
-    mocks.manager.mockImplementationOnce(async () => {
-      const task = f.rpc.close(); closing.resolve(); await task; drained.resolve();
-      await exit.promise; return unsupported();
-    });
-    f.send('installUpdate', { confirmCloseTerminals: true }); await closing.promise;
-    const failed = expect(f.rpc.close()).rejects.toThrow('original update request');
-    await drained.promise; await vi.advanceTimersByTimeAsync(timeout); await failed;
-    exit.resolve(); await f.rpc.close();
-    expect(f.server.closeCalls).toBe(1);
-    expect(mocks.remove).toHaveBeenCalledTimes(1);
-  });
 });

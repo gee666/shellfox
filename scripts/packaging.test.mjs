@@ -56,12 +56,12 @@ test('Debian installs an owned launcher, setuid sandbox and guarded unconfined A
  assert.ok(postinst.includes('chmod 4755'));assert.ok(postinst.includes('chown root:root'));assert.ok(postinst.includes('apparmor_restrict_unprivileged_userns'));assert.ok(postinst.includes('abi/4.0'));assert.ok(postinst.includes('flags=(unconfined)'));assert.ok(postinst.includes('userns,'));assert.ok(postrm.includes('apparmor_parser -R'));assert.ok(!postinst.includes('--no-sandbox'));
  assert.ok(readFileSync(options.desktopTemplate,'utf8').includes('Exec=/usr/lib/shellfox/shellfox'));assert.ok(!readFileSync(options.desktopTemplate,'utf8').includes('%U'));
 });
-test('Debian ships the launcher with its update script, which the launcher routes to', () => {
+test('Debian ships the launcher, which routes every command to the CLI', () => {
   const c = config('linux', 'x64').packagerConfig;
-  assert.deepEqual([...c.extraResource], [path.resolve('resources/linux/shellfox-launcher'), path.resolve('src/main/update/shellfox-update.sh'), path.resolve('tmp/build/cli'), path.resolve('tmp/package-resources/tailscale')]);
-  for (const file of c.extraResource.slice(0,2)) assert.ok(existsSync(file));
+  assert.deepEqual([...c.extraResource], [path.resolve('resources/linux/shellfox-launcher'), path.resolve('tmp/build/cli'), path.resolve('tmp/package-resources/tailscale')]);
+  assert.ok(existsSync(c.extraResource[0]));
   const launcher = readFileSync(c.extraResource[0], 'utf8');
-  assert.ok(launcher.includes('exec /bin/sh "$shellfox_root/resources/shellfox-update.sh" "$@"'));
+  assert.ok(!launcher.includes('shellfox-update'));
   assert.ok(launcher.includes('/resources/cli/main/cli.cjs'));
   assert.ok(launcher.includes('export SHELLFOX_RESOURCES_PATH="$shellfox_root/resources"'));
   assert.ok(!launcher.includes('mode=show') && !launcher.includes('setsid'));
@@ -127,7 +127,6 @@ printf '%s\\n' gui "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"
 `);
     await chmod(path.join(appRoot, 'shellfox'), 0o755); await writeFile(helper, 'fixture');
     await writeFile(gui, 'require("node:fs").writeFileSync(process.env.SHELLFOX_TEST_GUI_LOG,JSON.stringify({args:process.argv.slice(2),runAsNode:process.env.ELECTRON_RUN_AS_NODE??null}));');
-    await writeFile(path.join(appRoot, 'resources', 'shellfox-update.sh'), '#!/bin/sh\nprintf "%s\\n" updater "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"\nexit 23\n');
     const shipped = config('linux', 'x64').packagerConfig.extraResource.find(file => path.basename(file) === 'shellfox-launcher');
     const source = await readFile(shipped, 'utf8');
     const binding = /export SHELLFOX_CLI_LAUNCH=([^\r\n]+)/.exec(source)[1];
@@ -144,30 +143,19 @@ printf '%s\\n' gui "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"
       catch (error) { if (typeof error.code !== 'number') throw error; return error; }
     };
     await exec(launcherShell, ['-n', posix(launcher)], { timeout: 5000 });
-    const removed = ['start', 'add', 'new', 'create', 'ls', 'list', 'stats', 'status', 'processes', 'delete', 'settle', 'unsettle', 'tab'];
-    const jsonUpdates = [['update', '--json'], ['--json', 'update'], ['update', '--check', '--json'], ['update', '--json', '--check'], ['--host', 'local', 'update', '--json'], ['--yes', 'update', '--json']];
-    const helpUpdates = ['--help', '-h', 'help'].flatMap(help => [['update', help], ['update', '--check', help]]);
+    const removed = ['start', 'add', 'new', 'create', 'update', 'ls', 'list', 'stats', 'status', 'processes', 'delete', 'settle', 'unsettle', 'tab'];
     const helperCommands = [[], ...removed.map(command => [command]), ['session', 'list', '--name', 'two words'],
       ['ss', 'stats', '--current'], ['sessions', 'processes', marker], ['tm', 'create'], ['terminals', 'write', marker, 'literal & $(touch unsafe) % !'],
       ['session', 'rename', marker, 'title "quotes"'], ['commands', 'script', '', '--json'], ['ssh', '--profile', 'prod'],
-      ['--version'], ['-v'], ['help', 'session'], ['session', 'create', '--help'], ['unknown'], ['update', '--bad'], ...jsonUpdates, ...helpUpdates];
+      ['--version'], ['-v'], ['help', 'session'], ['session', 'create', '--help'], ['unknown'], ['update', '--check']];
     for (const args of helperCommands) {
       const result = await invoke(args); assert.equal(result.code, 17, JSON.stringify(args) + ': ' + result.stderr);
       assert.equal(await readFile(log, 'utf8'), ['helper', '1', marker, posix(path.join(appRoot, 'resources')), 'unset', 'unset', posix(helper), ...args, ''].join('\n'));
-    }
-    for (const args of [[], ['--check']]) {
-      assert.equal((await invoke(['update', ...args])).code, 23);
-      assert.equal(await readFile(log, 'utf8'), ['updater', 'unset', ...args, ''].join('\n'));
     }
     await build({ entryPoints: ['src/main/platform/shellfox-cli-entry.ts'], outfile: helper, bundle: true, platform: 'node', format: 'cjs',
       packages: 'external', loader: { '.sh': 'text', '.ps1': 'text' }, define: { __SHELLFOX_VERSION__: '"test"' } });
     assert.equal((await invoke([], true)).code, 0); assert.match((await invoke([], true)).stdout, /^Session$/m);
     for (const command of removed) { assert.equal((await invoke([command], true)).code, 2, command); await assert.rejects(access(log), { code: 'ENOENT' }); }
-    for (const args of jsonUpdates) {
-      const result = await invoke(args, true); assert.equal(result.code, 2, JSON.stringify(args)); assert.equal(result.stderr, '');
-      assert.equal(JSON.parse(result.stdout).error.code, 'VALIDATION'); await assert.rejects(access(log), { code: 'ENOENT' });
-    }
-    for (const help of ['--help', '-h', 'help']) { const result = await invoke(['update', help], true); assert.equal(result.code, 0); assert.match(result.stdout, /^Update$/m); assert.match(result.stdout, /future launches/); }
     const folder = path.join(root, "project 'quotes' & % !"); await mkdir(folder); await mkdir(path.join(root, '--leading')); await mkdir(path.join(root, '-'));
     const canonicalRoot = await realpath(root);
     for (const namespace of ['session', 'ss', 'sessions']) for (const target of [undefined, path.basename(folder), '--leading', '-']) {

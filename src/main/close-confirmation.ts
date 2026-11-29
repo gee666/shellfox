@@ -10,7 +10,7 @@ export function bypassCloseConfirmation(testBuild: boolean, launch: { userData?:
   return testBuild && !!launch.userData && !!launch.backend && optIn !== '1';
 }
 
-/** Only the main process can ask to quit/install. The renderer can answer one pending request. */
+/** Only the main process can ask to quit. The renderer can answer one pending request. */
 export class CloseConfirmationCoordinator {
   private pending: { confirmation: CloseConfirmation; resolve: (approved: boolean) => void; promise: Promise<boolean> } | null = null;
   private disposed = false;
@@ -35,12 +35,12 @@ export class CloseConfirmationCoordinator {
     window.webContents.on('render-process-gone', this.cancel);
     window.webContents.on('did-start-loading', this.cancel);
   }
-  request(kind: CloseConfirmation['kind'], terminalCount: number): Promise<boolean> {
+  request(terminalCount: number): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false);
     if (this.options.autoApprove) return Promise.resolve(true);
     if (!this.rendererReady || !rendererShowing(this.window, this.rendererUrl)) return Promise.resolve(false);
-    if (this.pending) return this.pending.confirmation.kind === kind ? this.pending.promise : Promise.resolve(false);
-    const parsed = closeConfirmationSchema.safeParse({ id: randomUUID(), kind, terminalCount });
+    if (this.pending) return this.pending.promise;
+    const parsed = closeConfirmationSchema.safeParse({ id: randomUUID(), kind: 'quit', terminalCount });
     if (!parsed.success) return Promise.resolve(false);
     let resolve!: (approved: boolean) => void;
     const promise = new Promise<boolean>(accept => { resolve = accept; });
@@ -59,8 +59,8 @@ export class CloseConfirmationCoordinator {
     pending.resolve(approved);
     this.publish();
   }
-  /** The OS is ending the app: a pending quit prompt is moot, any other prompt is declined. */
-  settleForSystemQuit() { if (this.pending) this.finish(this.pending.confirmation.kind === 'quit'); }
+  /** The OS is ending the app, so a pending quit prompt is moot. */
+  settleForSystemQuit() { this.finish(true); }
   private cancel = () => { this.rendererReady = false; this.finish(false); };
   dispose() {
     if (this.disposed) return;

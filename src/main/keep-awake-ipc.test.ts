@@ -20,7 +20,7 @@ const call = (event: unknown, method: string, payload: unknown) => state.handler
 beforeEach(() => { state.handler = undefined; state.openExternal.mockClear(); });
 it('toggles keep awake for the trusted renderer', async () => {
   const { window, event, service } = fixture(), power = { start: vi.fn(() => 3), stop: vi.fn() };
-  installIpc(window, url, service, undefined, undefined, undefined, new KeepAwake(power, { platform: 'freebsd' as NodeJS.Platform }));
+  installIpc(window, url, service, undefined, undefined, new KeepAwake(power, { platform: 'freebsd' as NodeJS.Platform }));
   expect(await call(event, 'getKeepAwake', {})).toEqual({ ok: true, value: { active: false } });
   expect(await call(event, 'setKeepAwake', { active: true })).toEqual({ ok: true, value: { active: true } });
   expect(await call(event, 'getKeepAwake', {})).toEqual({ ok: true, value: { active: true } });
@@ -32,7 +32,7 @@ it('toggles keep awake for the trusted renderer', async () => {
 it('forwards external model toggles on the dedicated event channel and unsubscribes on teardown', async () => {
   const { window, event, service, contents } = fixture();
   const keep = new KeepAwake({ start: () => 3, stop() {} }, { platform: 'freebsd' as NodeJS.Platform });
-  const uninstall = installIpc(window, url, service, undefined, undefined, undefined, keep);
+  const uninstall = installIpc(window, url, service, undefined, undefined, keep);
   keep.set(true); // Same path used by the external CLI control server.
   expect(contents.send).toHaveBeenCalledExactlyOnceWith('manager:keep-awake', { active: true });
   keep.set(true); expect(contents.send).toHaveBeenCalledOnce();
@@ -45,7 +45,7 @@ it('forwards external model toggles on the dedicated event channel and unsubscri
 it('does not send keep-awake events to navigated or destroyed windows', () => {
   const { window, service, contents, frame } = fixture();
   const keep = new KeepAwake({ start: () => 3, stop() {} }, { platform: 'freebsd' as NodeJS.Platform });
-  const uninstall = installIpc(window, url, service, undefined, undefined, undefined, keep);
+  const uninstall = installIpc(window, url, service, undefined, undefined, keep);
   frame.url = 'https://untrusted.example'; keep.set(true); expect(contents.send).not.toHaveBeenCalled();
   frame.url = url; window.isDestroyed = () => true; keep.set(false); expect(contents.send).not.toHaveBeenCalled();
   uninstall(); keep.dispose();

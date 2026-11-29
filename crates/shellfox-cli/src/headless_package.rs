@@ -1,7 +1,7 @@
 //! What a headless package must contain, and safe archive extraction.
 //!
 //! Each package must also pass the 0.9.x Node validator
-//! (src/cli/headless-installation.ts), because an anchor installed as 0.9.x
+//! (src/cli/headless-installation.ts at tag v0.9.15), because an anchor installed as 0.9.x
 //! re-validates the selected version on every launch. The Node-only names
 //! (`bin/node`, `app/...`, `*.node`, conpty, pagent) are transition files; see
 //! scripts/package-rust-headless.mjs.

@@ -23,7 +23,7 @@ export function isolatedEnvironment(home) {
   const allowed=['SystemRoot','SYSTEMROOT','WINDIR','windir','ComSpec','COMSPEC','PATH','Path','PATHEXT','PROGRAMFILES','ProgramFiles','ProgramFiles(x86)','ProgramW6432','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','OS','SYSTEMDRIVE'];
   const env=Object.fromEntries(allowed.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
   Object.assign(env,{HOME:home,USERPROFILE:home,APPDATA:path.join(home,'AppData/Roaming'),LOCALAPPDATA:path.join(home,'AppData/Local'),TEMP:home,TMP:home,
-    SHELLFOX_TEST_MODE:'1',SHELLFOX_TEST_VISIBLE:'1',SHELLFOX_TEST_ROOT:root,SHELLFOX_TEST_APP_DATA:path.join(home,'app-data'),SHELLFOX_TEST_LATEST_RELEASE:'',
+    SHELLFOX_TEST_MODE:'1',SHELLFOX_TEST_VISIBLE:'1',SHELLFOX_TEST_ROOT:root,SHELLFOX_TEST_APP_DATA:path.join(home,'app-data'),
     XDG_CONFIG_HOME:path.join(home,'.config'),XDG_DATA_HOME:path.join(home,'.local/share'),XDG_CACHE_HOME:path.join(home,'.cache')});
   return env;
 }

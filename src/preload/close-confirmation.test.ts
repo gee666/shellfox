@@ -30,7 +30,7 @@ it('filters malformed notifications, accepts null clears, and unsubscribes only 
   const emit = (value: unknown) => bridge.listeners.forEach(listener => listener({}, value));
   for (const value of [{}, { id: randomUUID(), kind: 'quit', terminalCount: -1 }, { id: randomUUID(), kind: 'quit', terminalCount: 1, command: 'quit' }]) emit(value);
   expect(receive).not.toHaveBeenCalled();
-  const confirmation = { id: randomUUID(), kind: 'update', terminalCount: 0 };
+  const confirmation = { id: randomUUID(), kind: 'quit', terminalCount: 0 };
   emit(confirmation); emit(null);
   expect(receive.mock.calls).toEqual([[confirmation], [null]]);
   stop(); emit(null); expect(receive).toHaveBeenCalledTimes(2); expect(other).toHaveBeenCalledTimes(3);

@@ -10,8 +10,6 @@ export const integrationFiles: readonly IntegrationCaseFile[] = [
   held('src/host/automation-lifecycle.test.ts', 'process', 'Node grandchild/unref and numeric PID fallback'),
   held('src/host/cli-binding.test.ts', 'process', 'Real CLI shell binding'),
   held('src/host/ownership.test.ts', 'ownership', 'Real ownership helper including missing-image case; Go3 identity unresolved'),
-  held('src/cli/update-activation.test.ts', 'process', 'Real Node proxy'),
-  held('src/cli/update-archive.test.ts', 'process', 'Real tar or PowerShell archive'),
   held('src/main/platform/explorer-registry.test.ts', 'process', 'Real PowerShell registry mutation', ['win32']),
   held('src/main/platform/linux-cli.test.ts', 'process', 'Real Linux shell launcher alongside cross-platform source cases'),
   held('src/main/platform/shellfox-cli-scripts.test.ts', 'process', 'Real platform shell/WSL launchers'),
@@ -20,11 +18,6 @@ export const integrationFiles: readonly IntegrationCaseFile[] = [
   held('src/main/platform/wsl-cli.test.ts', 'process', 'Real shell/Python startup files and WSL'),
   held('src/main/platform/wsl-control-launcher.test.ts', 'process', 'Real WSL and host endpoint', ['win32']),
   held('src/main/terminal/environment-nested.test.ts', 'process', 'Real nested shells/WSL'),
-  held('src/main/update/handoff-windows.test.ts', 'process', 'Real handoff children and fault actions', ['win32']),
-  held('src/main/update/handoff.test.ts', 'process', 'Indirect startHandoff(process.execPath, helper.cjs), fault/timeout'),
-  held('src/main/update/launchers.test.ts', 'process', 'Real updater/CLI shells'),
-  held('src/main/update/shellfox-update.test.ts', 'process', 'Real Unix updater shell', ['linux', 'darwin']),
-  held('src/main/update/shellfox-update-windows.test.ts', 'process', 'Real updater and taskkill fallback', ['win32']),
   held('src/main/ssh/client.e2e.test.ts', 'pty-ssh', 'Build/copy/real PTY/SSH children; WSL remote routing HOLD'),
   held('src/renderer/files/FileCodeEditor.browser.test.ts', 'browser', 'Real Chromium launch via Playwright'),
   held('src/renderer/terminal-links.browser.test.ts', 'browser', 'Real Chromium launch via Playwright'),
@@ -44,7 +37,6 @@ export const integrationFiles: readonly IntegrationCaseFile[] = [
   held('src/main/terminal/linux-scope.os.test.ts', 'process', 'Real systemd/sleep/OOM probes', ['linux']),
   held('src/main/terminal/unix-close.os.test.ts', 'process', 'Real kernel/tree fault fixture', ['linux', 'win32']),
   held('src/main/terminal/supervisor-native.os.test.ts', 'pty', 'Node C model and Darwin native build/PTY', ['linux', 'darwin']),
-  held('src/main/update/platform-installer.os.test.ts', 'process', 'Actual PowerShell parser', ['win32']),
 ];
 export const integrationPaths = integrationFiles.map(entry => entry.path);
 export const unitExcludes = ['**/*.e2e.test.{ts,tsx}', '**/*.os.test.{ts,tsx}', ...integrationPaths];
