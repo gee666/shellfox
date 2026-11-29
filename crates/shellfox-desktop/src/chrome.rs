@@ -3,7 +3,9 @@ use gpui::{Context, Div, Render, Window, div, prelude::*, px};
 
 mod notifications;
 pub(crate) mod text_selection;
-pub(crate) use notifications::{Action, Condition, Notifications};
+pub(crate) use notifications::{
+    Action, Condition, Notifications, hold_everywhere, release_everywhere,
+};
 
 #[cfg(target_os = "linux")]
 mod linux_chrome;

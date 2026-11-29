@@ -5,8 +5,10 @@ use crate::{root::Root, terminal::TerminalNotice};
 use gpui::Context;
 use std::time::Instant;
 
+mod app_wide;
 mod store;
 mod view;
+pub(crate) use app_wide::{hold_everywhere, release_everywhere};
 use store::{ACCESS_LIFETIME, Level, Pushed, Spec};
 pub(crate) use store::{Action, Condition, Notifications};
 

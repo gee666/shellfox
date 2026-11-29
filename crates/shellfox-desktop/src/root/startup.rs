@@ -45,6 +45,7 @@ impl Root {
         if let Some(report) = crate::crash_notice::take(cx) {
             root.notifications.sticky(report);
         }
+        root.hold_app_conditions(cx);
         match native {
             Ok(provider) => root.semantics.native = Some(provider),
             Err(error) => {

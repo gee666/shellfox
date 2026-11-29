@@ -2,10 +2,7 @@
 //! terminals and the programs in them are worth more than a responsive UI.
 //! A sticky notice in every window says so and goes away once the host
 //! answers again.
-use crate::{
-    chrome::{Action, Condition},
-    root::Root,
-};
+use crate::chrome::{Action, Condition, hold_everywhere, release_everywhere};
 use gpui::App;
 
 /// Unanswered pings in a row before the notice shows.
@@ -44,10 +41,7 @@ pub(crate) fn apply(change: Change, cx: &mut App) {
             eprintln!("Shellfox host isn't answering; waiting for it.");
             // Only a host this UI started can be restarted from here.
             let action = crate::host_process::started_host().then_some(Action::AskRestartHost);
-            each_root(cx, |root| {
-                root.notifications
-                    .hold(Condition::HostStall, WAITING.into(), action)
-            });
+            hold_everywhere(Condition::HostStall, WAITING, action, cx);
         }
         Change::Answering => {
             eprintln!("Shellfox host answers again.");
@@ -58,7 +52,7 @@ pub(crate) fn apply(change: Change, cx: &mut App) {
 
 /// Takes the notice down, if it is still up.
 pub(crate) fn hide(cx: &mut App) {
-    each_root(cx, |root| root.notifications.release(&Condition::HostStall));
+    release_everywhere(&Condition::HostStall, cx);
 }
 
 /// Ends the hung host, which can't stop in order, and starts a fresh UI and host.
@@ -66,18 +60,6 @@ pub(crate) fn restart(cx: &mut App) {
     crate::host_process::announce_quit();
     crate::host_process::kill_started();
     crate::host_lost::relaunch(cx);
-}
-
-fn each_root(cx: &mut App, mut update: impl FnMut(&mut Root) -> bool) {
-    for window in cx.windows() {
-        if let Some(root) = window.downcast::<Root>() {
-            let _ = root.update(cx, |root, _, cx| {
-                if update(root) {
-                    cx.notify();
-                }
-            });
-        }
-    }
 }
 
 #[cfg(test)]
