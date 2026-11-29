@@ -127,6 +127,7 @@ async fn cmd(s: &mut Shell<'_>) -> Result<()> {
     s.key(P::Enter, M::NONE).await?;
     s.wait_contains("127.0.0.1").await?;
     s.ctrl('c').await?;
+    s.wait_new_prompt(">").await?;
     s.text("echo SFCC").await?;
     s.key(P::Enter, M::NONE).await?;
     s.wait_row("SFCC").await
@@ -173,6 +174,7 @@ async fn psreadline(s: &mut Shell<'_>) -> Result<()> {
     s.key(P::Enter, M::NONE).await?;
     s.wait_contains("127.0.0.1:").await?;
     s.ctrl('c').await?;
+    s.wait_new_prompt("> ").await?;
     s.text("Write-Host SFINT").await?;
     s.key(P::Enter, M::NONE).await?;
     s.wait_row("SFINT").await?;
@@ -184,6 +186,7 @@ async fn psreadline(s: &mut Shell<'_>) -> Result<()> {
     if latin_layout() {
         s.text("Write-Host SFBAD").await?;
         s.ctrl('c').await?;
+        s.wait_new_prompt("> ").await?;
         s.text("Write-Host SFOK").await?;
         s.key(P::Enter, M::NONE).await?;
         s.wait_row("SFOK").await?;
@@ -212,7 +215,7 @@ async fn tui(s: &mut Shell<'_>) -> Result<()> {
     let history = s.screen.recovery_info()?.scrollback_rows;
     ensure!(history >= 350, "only {history} rows reached scrollback");
     let full = concat!(
-        "$e=[char]27; [Console]::Write(\"${e}[?1049h${e}[?1000h${e}[?1006h\"); Start-Sleep 3; ",
+        "$e=[char]27; [Console]::Write(\"${e}[?1049h${e}[?1000h${e}[?1006h\"); [void][Console]::ReadKey($true); ",
         "[Console]::Write(\"${e}[?1006l${e}[?1000l${e}[?1049l\"); Write-Host SFALT\r\n"
     );
     s.paste(full).await?;
@@ -229,6 +232,8 @@ async fn tui(s: &mut Shell<'_>) -> Result<()> {
         !s.screen.alternate_scroll()?,
         "the wheel would send cursor keys"
     );
+    // The app stays on the alternate screen until it reads a key.
+    s.key(P::Enter, M::NONE).await?;
     s.wait_row("SFALT").await?;
     ensure!(
         !s.screen.mouse_tracking()?,
@@ -255,6 +260,7 @@ async fn bash(s: &mut Shell<'_>) -> Result<()> {
     s.text("sleep 30").await?;
     s.key(P::Enter, M::NONE).await?;
     s.ctrl('c').await?;
+    s.wait_new_prompt("$ ").await?;
     s.text("echo SFB5").await?;
     s.key(P::Enter, M::NONE).await?;
     s.wait_row("SFB5").await?;
@@ -454,6 +460,18 @@ impl<'a> Shell<'a> {
     async fn wait_contains(&mut self, text: &str) -> Result<()> {
         self.wait(text, |rows| {
             rows.iter().filter(|row| row.contains(text)).count() >= 2
+        })
+        .await
+    }
+    /// After Ctrl+C: the console discards keys typed before the shell reads
+    /// input again, so wait until the last line is a bare prompt.
+    async fn wait_new_prompt(&mut self, suffix: &str) -> Result<()> {
+        let suffix = suffix.trim_end();
+        self.wait("prompt after Ctrl+C", |rows| {
+            rows.iter()
+                .rev()
+                .find(|row| !row.is_empty())
+                .is_some_and(|row| row.ends_with(suffix))
         })
         .await
     }
