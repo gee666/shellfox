@@ -7,9 +7,10 @@ pub(crate) use host_path::HostRoot;
 mod creation_retention;
 pub(crate) use creation_retention::NativeCreationRetention;
 mod root_entries;
+#[cfg(windows)]
+pub(crate) use root_entries::KEEP_AWAKE_JOURNAL;
 pub(crate) use root_entries::{
-    ENDPOINT_DIRECTORY, KEEP_AWAKE_JOURNAL, TERMINAL_HOME_DIRECTORY, UPLOADS_DIRECTORY,
-    WINDOW_STATE_FILE,
+    ENDPOINT_DIRECTORY, TERMINAL_HOME_DIRECTORY, UPLOADS_DIRECTORY, WINDOW_STATE_FILE,
 };
 mod root_repair;
 

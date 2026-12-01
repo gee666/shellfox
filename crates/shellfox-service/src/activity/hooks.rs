@@ -1,5 +1,6 @@
 use crate::activity::integration::{ActivityFlush, GuestTarget, InspectionScope, SourceFactsWatch};
 use crate::*;
+mod pump;
 #[cfg(test)]
 mod tests;
 use shellfox_runtime::{Identity, RuntimeHooks};
@@ -184,7 +185,13 @@ impl Service {
         }
     }
     pub(crate) fn flush_activity(&mut self, force: bool) -> Result<()> {
+        self.owner_health.step(crate::owner::Step::ActivityLive);
         self.activity_collect_live();
+        self.flush_collected_activity(force)
+    }
+    fn flush_collected_activity(&mut self, force: bool) -> Result<()> {
+        self.owner_health
+            .step(crate::owner::Step::ActivityPersistence);
         let now = self.activity.now_ms()?;
         self.assert_owned()?;
         let budget = if force {
@@ -205,69 +212,12 @@ impl Service {
         }
         Ok(())
     }
-    pub(crate) fn pump_activity(&mut self) {
-        self.activity_collect_live();
-        let Ok(now) = self.activity.now_ms() else {
-            self.activity.publisher.invalidate();
-            return;
-        };
-        if !self.activity.owner.tick(now).is_empty() {
-            self.activity.dirty = true;
-        }
-        if self.ownership_lost.is_cancelled() {
-            self.activity.publisher.invalidate();
-            return;
-        }
-        let _ = self.flush_activity(false);
-        // A started, exited or added tab is published at once; the rest polls.
-        // Missing facts (a failed capture) keep waiting for the poll.
-        let stale = crate::activity::integration::read_source(&self.activity.watch)
-            .is_some_and(|source| !crate::facts::capture::lifecycle_current(self, &source));
-        if now < self.activity.next_poll_ms && !stale {
-            return;
-        }
-        self.activity.next_poll_ms = now.saturating_add(500);
-        let capture = (|| -> Result<()> {
-            let settings = self.host.global_settings()?;
-            if self.activity.rules != settings.process_rules {
-                self.activity.owner.rules_changed();
-                self.activity.rules = settings.process_rules.clone();
-                self.activity.dirty = true;
-            }
-            self.activity.apply_visibility()?;
-            let updates = self.activity.owner.poll_processes(
-                &self.terminals,
-                &self.activity.rules,
-                now,
-                4,
-                false,
-            );
-            self.activity.dirty |= !updates.is_empty();
-            for update in updates {
-                if update.touch_session {
-                    let _ = self
-                        .activity
-                        .persistence
-                        .touch(update.identity.session_id, now);
-                }
-            }
-            let snapshot = self.host.snapshot()?;
-            let current_revision = crate::activity::integration::read_source(&self.activity.watch)
-                .map(|source| source.snapshot.revision);
-            if stale || self.activity.dirty || current_revision != Some(snapshot.revision) {
-                self.publish_source_facts(snapshot, settings)?;
-            }
-            Ok(())
-        })();
-        if capture.is_err() {
-            self.activity.publisher.invalidate();
-        }
-    }
     pub(crate) fn publish_source_facts(
         &mut self,
         snapshot: shellfox_core::Snapshot,
         settings: shellfox_core::Settings,
     ) -> Result<()> {
+        self.owner_health.step(crate::owner::Step::ActivityPublish);
         let creation_facts = self.host.session_creation_facts().inspect_err(|_| {
             self.activity.publisher.invalidate();
         })?;

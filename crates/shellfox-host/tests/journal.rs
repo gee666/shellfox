@@ -92,9 +92,11 @@ fn a_journaled_write_answers_while_the_disk_fails_and_lands_once_it_recovers() {
     host.flush(Duration::from_secs(10)).unwrap();
     assert_eq!(host.durable().unwrap(), 2);
     assert!(host.durability_failure().unwrap().is_none());
-    assert_eq!(seen.0.lock().unwrap().1.last(), Some(&2));
     assert!(first.revision < second.revision);
     drop(host);
+    // flush observes disk progress before the notification hook runs. Joining
+    // the writer at drop, not scheduler timing, proves the hook finished too.
+    assert_eq!(seen.0.lock().unwrap().1.last(), Some(&2));
     assert_eq!(Host::open(&scratch.0).unwrap().snapshot().unwrap(), second);
 }
 

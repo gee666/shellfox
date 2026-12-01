@@ -5,7 +5,7 @@
 use shellfox_protocol::CancellationToken;
 use std::{
     sync::{
-        atomic::{AtomicU64, AtomicU8, Ordering},
+        atomic::{AtomicU64, Ordering},
         Arc,
     },
     time::{Duration, Instant},
@@ -28,6 +28,11 @@ pub(crate) enum Step {
     Catalog,
     Automation,
     Activity,
+    ActivityLive,
+    ActivityPersistence,
+    ActivityProcesses,
+    ActivitySnapshot,
+    ActivityPublish,
     Retention,
     Frames,
     Watches,
@@ -37,7 +42,7 @@ pub(crate) enum Step {
     Task,
 }
 impl Step {
-    const ALL: [Step; 15] = [
+    const ALL: [Step; 20] = [
         Step::Pass,
         Step::Power,
         Step::TerminalEvents,
@@ -46,6 +51,11 @@ impl Step {
         Step::Catalog,
         Step::Automation,
         Step::Activity,
+        Step::ActivityLive,
+        Step::ActivityPersistence,
+        Step::ActivityProcesses,
+        Step::ActivitySnapshot,
+        Step::ActivityPublish,
         Step::Retention,
         Step::Frames,
         Step::Watches,
@@ -63,7 +73,12 @@ impl Step {
             Step::Grants => "grant retirement",
             Step::Catalog => "profile catalog",
             Step::Automation => "automation",
-            Step::Activity => "activity (process poll and metadata write)",
+            Step::Activity => "activity",
+            Step::ActivityLive => "activity: live output collection and quiet tick",
+            Step::ActivityPersistence => "activity: metadata commit",
+            Step::ActivityProcesses => "activity: process inspection results and agent matching",
+            Step::ActivitySnapshot => "activity: settings and metadata snapshot",
+            Step::ActivityPublish => "activity: source facts publication",
             Step::Retention => "session retention",
             Step::Frames => "frame capture",
             Step::Watches => "watch publishing",
@@ -82,7 +97,9 @@ struct Inner {
     start: Instant,
     /// Milliseconds since `start` when the current pass began, plus one; 0 while waiting.
     pass: AtomicU64,
-    step: AtomicU8,
+    /// Low byte: Step; remaining bits: milliseconds since start. One atomic
+    /// keeps a sampled step and its start time together across owner changes.
+    step: AtomicU64,
 }
 impl OwnerHealth {
     pub(crate) fn new() -> Self {
@@ -90,7 +107,7 @@ impl OwnerHealth {
             ended: CancellationToken::new(),
             start: Instant::now(),
             pass: AtomicU64::new(0),
-            step: AtomicU8::new(Step::Pass as u8),
+            step: AtomicU64::new(Step::Pass as u64),
         }))
     }
     pub(crate) fn pass_started(&self) {
@@ -102,11 +119,28 @@ impl OwnerHealth {
         self.0.pass.store(0, Ordering::Release);
     }
     pub(crate) fn step(&self, step: Step) {
-        self.0.step.store(step as u8, Ordering::Release);
+        let millis = self
+            .0
+            .start
+            .elapsed()
+            .as_millis()
+            .min(u128::from(u64::MAX >> 8)) as u64;
+        self.0
+            .step
+            .store((millis << 8) | step as u64, Ordering::Release);
     }
-    fn current_step(&self) -> Step {
-        let index = usize::from(self.0.step.load(Ordering::Acquire));
-        Step::ALL.get(index).copied().unwrap_or(Step::Pass)
+    fn current_step(&self) -> (Step, Duration) {
+        let record = self.0.step.load(Ordering::Acquire);
+        let step = Step::ALL
+            .get((record & 0xff) as usize)
+            .copied()
+            .unwrap_or(Step::Pass);
+        let ran = self
+            .0
+            .start
+            .elapsed()
+            .saturating_sub(Duration::from_millis(record >> 8));
+        (step, ran)
     }
     /// Marks the owner ended when dropped, including by an uncaught panic.
     pub(super) fn end_guard(&self) -> EndGuard {
@@ -160,10 +194,12 @@ impl OwnerHealth {
         }
     }
     fn log_slow(&self, ran: Duration, state: &str) {
+        let (step, step_ran) = self.current_step();
         eprintln!(
-            "Shellfox host: a service owner pass {state} for {} s, in step: {}. The host keeps running and waits for it.",
+            "Shellfox host: a service owner pass {state} for {} s, in step: {} ({} ms in this step). The host keeps running and waits for it.",
             ran.as_secs(),
-            self.current_step().name()
+            step.name(),
+            step_ran.as_millis()
         );
     }
 }
@@ -179,12 +215,22 @@ impl Drop for EndGuard {
 mod tests {
     use super::*;
 
+    #[test]
+    fn every_step_round_trips_through_the_watchdog() {
+        let health = OwnerHealth::new();
+        for step in Step::ALL {
+            health.step(step);
+            assert_eq!(health.current_step().0, step);
+            assert!(!step.name().is_empty());
+        }
+    }
+
     #[tokio::test]
     async fn only_an_ended_owner_ends_the_watch() {
         let health = OwnerHealth::new();
         health.pass_started();
         health.step(Step::Activity);
-        assert_eq!(health.current_step(), Step::Activity);
+        assert_eq!(health.current_step().0, Step::Activity);
         let slow = Duration::from_millis(40);
         let stuck = tokio::time::timeout(Duration::from_millis(300), health.ended(slow)).await;
         assert!(stuck.is_err(), "a stuck pass never ends the watch");

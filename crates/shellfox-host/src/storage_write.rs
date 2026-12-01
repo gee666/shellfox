@@ -5,6 +5,31 @@ use crate::{
 };
 use rusqlite::Connection;
 
+/// Activity changes only session metadata and host state. Do not rebuild tabs,
+/// requests or creation facts (including their journal entries) for a TTL touch.
+pub(crate) fn save_activity(db: &Connection, data: &Data) -> Result<()> {
+    data.validate()?;
+    let mut update = db
+        .prepare_cached("UPDATE sessions SET value=?2 WHERE id=?1 AND value<>?2")
+        .map_err(storage_error)?;
+    for session in &data.sessions {
+        let mut metadata = session.clone();
+        metadata.tabs.clear();
+        update
+            .execute(rusqlite::params![
+                session.id.to_string(),
+                encode(&metadata)?
+            ])
+            .map_err(storage_error)?;
+    }
+    db.execute(
+        "UPDATE host_state SET value=? WHERE id=1",
+        [encode(&data.state)?],
+    )
+    .map_err(storage_error)?;
+    Ok(())
+}
+
 pub(crate) fn save(db: &Connection, data: &Data) -> Result<()> {
     data.validate()?;
     db.execute_batch("DELETE FROM session_creation_facts; DELETE FROM requests; DELETE FROM tabs; DELETE FROM sessions;")

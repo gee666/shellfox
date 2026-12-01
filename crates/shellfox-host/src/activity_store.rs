@@ -2,6 +2,8 @@
 //! metadata failure must never cause an already accepted PTY write to be replayed.
 use crate::{sessions::ensure_not_prepared, storage, *};
 use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
+#[cfg(test)]
+mod tests;
 
 /// Host-only input provenance, not persisted metadata or a wire capability.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -162,7 +164,7 @@ impl Host {
                 reason: ChangeReason::Sessions,
                 select_session_id: data.state.selection.session_id,
             });
-            storage::save(&tx, &data)?;
+            crate::storage_write::save_activity(&tx, &data)?;
         }
         let snapshot = data.snapshot();
         if let Some(runtime) = runtime {
