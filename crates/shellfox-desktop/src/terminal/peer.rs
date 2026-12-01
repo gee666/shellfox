@@ -49,7 +49,7 @@ enum State {
     Attaching(Vec<TerminalEvent>),
     Attached { cursor: ViewCursor, open: bool },
     Blocked(Generation),
-    Unavailable(String),
+    Unavailable,
 }
 
 impl Peer {

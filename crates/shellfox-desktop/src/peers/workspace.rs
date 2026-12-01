@@ -122,19 +122,12 @@ impl Root {
                 pane = pane.child(view.clone());
             } else if self.peer_ui.v1_failed.as_ref() == Some(&key) {
                 pane = pane.child(
-                    div()
-                        .flex_1()
-                        .flex()
-                        .items_start()
-                        .justify_end()
-                        .p(px(8.))
-                        .child(
-                            button("peer-retry-terminal", "Reconnect terminal", palette).on_click(
-                                cx.listener(|root, _, window, cx| {
-                                    root.ensure_peer_terminal(window, cx)
-                                }),
-                            ),
-                        ),
+                    crate::chrome::pane_notice(palette).flex_1().child(
+                        crate::chrome::pane_action("peer-retry-terminal", "Reconnect", palette)
+                            .on_click(cx.listener(|root, _, window, cx| {
+                                root.ensure_peer_terminal(window, cx)
+                            })),
+                    ),
                 );
             } else {
                 pane = pane.child(crate::renderer::terminal_loading(palette.accent));

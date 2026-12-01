@@ -30,6 +30,34 @@ pub(crate) fn button(
         .child(label.into())
 }
 
+/// The one action of an otherwise empty terminal pane: Take it, Reconnect.
+pub(crate) fn pane_action(
+    id: impl Into<gpui::SharedString>,
+    label: impl Into<gpui::SharedString>,
+    palette: Palette,
+) -> gpui::Stateful<Div> {
+    button(id, label, palette)
+        .bg(palette.surface)
+        .text_color(palette.foreground)
+        .border_1()
+        .border_color(palette.border)
+        .rounded(px(4.))
+}
+
+/// Centers its children on the terminal background, hiding any stale screen.
+pub(crate) fn pane_notice(palette: Palette) -> Div {
+    div()
+        .size_full()
+        .bg(palette.background)
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(8.))
+        .text_size(px(12.))
+        .text_color(palette.muted)
+}
+
 impl Root {
     pub(crate) fn palette(&self, cx: &gpui::App) -> Palette {
         self.snapshot

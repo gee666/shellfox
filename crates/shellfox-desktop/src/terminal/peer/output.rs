@@ -138,7 +138,9 @@ impl Peer {
 
     pub(super) fn unavailable(&mut self, error: impl Into<String>) {
         self.clear_operations();
-        self.state = State::Unavailable(error.into());
+        // The pane shows only Reconnect; the reason goes to the UI log.
+        eprintln!("Remote terminal unavailable: {}", error.into());
+        self.state = State::Unavailable;
     }
 }
 

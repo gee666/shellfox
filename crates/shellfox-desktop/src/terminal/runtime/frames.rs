@@ -1,9 +1,42 @@
 use super::{native::Access, *};
 use crate::terminal::SharedScreen;
 use shellfox_service::native::{NativeAdmissionError, NativeFrame};
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
-const BUSY_RETRY: std::time::Duration = std::time::Duration::from_millis(16);
+const BUSY_RETRY: Duration = Duration::from_millis(16);
+/// A stalled or briefly unreachable host: the next read waits this long,
+/// doubling per failure up to `TRANSIENT_RETRY_MAX`.
+const TRANSIENT_RETRY: Duration = Duration::from_millis(250);
+const TRANSIENT_RETRY_MAX: Duration = Duration::from_secs(5);
+
+/// What the frame loop does after one read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Next {
+    Fetch,
+    /// Admission was full; retry shortly instead of waiting for a change.
+    Busy,
+    /// The read timed out or the host was unreachable. Frames are pulled
+    /// snapshots, so a later read loses nothing and the view stays attached.
+    Transient,
+}
+
+/// Only the transport's own uncertainty is transient. Host replies, stale
+/// leases and invalid frames still stop the view.
+fn transient(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<shellfox_client::ClientError>(),
+        Some(shellfox_client::ClientError::Transport(
+            shellfox_protocol::TransportError::Deadline
+                | shellfox_protocol::TransportError::Unavailable
+        ))
+    )
+}
+
+fn transient_delay(failures: u32) -> Duration {
+    TRANSIENT_RETRY
+        .saturating_mul(1 << failures.saturating_sub(1).min(5))
+        .min(TRANSIENT_RETRY_MAX)
+}
 
 impl TerminalView {
     /// Keeps one frame read outstanding. The host holds it until the tab may
@@ -17,6 +50,7 @@ impl TerminalView {
         let tab = connection.tab;
         let mut life = connection.frame_cancellation();
         cx.spawn(async move |view, cx| {
+            let mut failures = 0_u32;
             loop {
                 life.borrow_and_update();
                 let Ok(focused) = view.update(cx, |view, _| view.frame_gate()) else {
@@ -39,13 +73,30 @@ impl TerminalView {
                     }
                     result = fetch(&client, tab, &access, focused) => result,
                 };
-                let Ok(busy) = view.update(cx, |view, cx| view.accept_frame_result(result, cx))
+                let Ok(next) = view.update(cx, |view, cx| view.accept_frame_result(result, cx))
                 else {
                     return;
                 };
-                if busy {
-                    // Admission was full; retry shortly instead of waiting for a change.
-                    cx.background_executor().timer(BUSY_RETRY).await;
+                let delay = match next {
+                    Next::Fetch => {
+                        failures = 0;
+                        continue;
+                    }
+                    Next::Busy => BUSY_RETRY,
+                    Next::Transient => {
+                        failures = failures.saturating_add(1);
+                        transient_delay(failures)
+                    }
+                };
+                // A kick or cancel ends the wait early, like an outstanding read.
+                tokio::select! {
+                    biased;
+                    changed = life.changed() => {
+                        if changed.is_err() {
+                            return;
+                        }
+                    }
+                    () = cx.background_executor().timer(delay) => {}
                 }
             }
         })
@@ -57,12 +108,11 @@ impl TerminalView {
         (!self.failed && !self.closing && !self.control_blocked && !self.detached)
             .then_some(self.presentation_focused)
     }
-    /// Returns true when admission was full and the fetch should be retried.
     fn accept_frame_result(
         &mut self,
         result: anyhow::Result<Option<NativeFrame>>,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) -> Next {
         match result {
             Ok(Some(frame)) => self.accept_native_frame(frame, cx),
             Ok(None) => {}
@@ -74,8 +124,9 @@ impl TerminalView {
                     Some(NativeAdmissionError::Full(_))
                 ) =>
             {
-                return true;
+                return Next::Busy;
             }
+            Err(error) if transient(&error) => return Next::Transient,
             Err(error) if super::control_required(&error) => {
                 self.block_control();
                 cx.notify();
@@ -85,7 +136,7 @@ impl TerminalView {
                 cx.notify();
             }
         }
-        false
+        Next::Fetch
     }
     fn accept_native_frame(&mut self, frame: NativeFrame, cx: &mut Context<Self>) {
         if self.detached {
@@ -180,5 +231,38 @@ impl TerminalView {
             Backend::Peer(_) if focused => self.take_peer_control(cx),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use shellfox_client::ClientError;
+    use shellfox_protocol::TransportError;
+
+    #[test]
+    fn only_transport_timeouts_and_outages_keep_the_view_attached() {
+        for error in [TransportError::Deadline, TransportError::Unavailable] {
+            assert!(transient(&ClientError::Transport(error).into()));
+        }
+        for error in [
+            ClientError::Transport(TransportError::Cancelled),
+            ClientError::Transport(TransportError::InvalidResponse),
+            ClientError::StaleConnection,
+        ] {
+            assert!(!transient(&error.into()));
+        }
+        assert!(!transient(&anyhow::anyhow!(
+            "Terminal control lease is detached or stale."
+        )));
+    }
+
+    #[test]
+    fn transient_retries_back_off_to_a_bound() {
+        let delays: Vec<_> = (1..=8).map(transient_delay).collect();
+        assert_eq!(delays[0], TRANSIENT_RETRY);
+        assert_eq!(delays[1], TRANSIENT_RETRY * 2);
+        assert!(delays.windows(2).all(|pair| pair[0] <= pair[1]));
+        assert_eq!(delays[7], TRANSIENT_RETRY_MAX);
     }
 }

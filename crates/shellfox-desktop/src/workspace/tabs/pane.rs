@@ -2,7 +2,7 @@ use super::scroll::TabFocus;
 use crate::root::panes::PaneKind;
 use crate::{
     assets::{icon_button, tooltip},
-    chrome::button,
+    chrome::{pane_action, pane_notice},
     root::Root,
     theme::Palette,
 };
@@ -29,61 +29,37 @@ impl Root {
             if let Some(view) = self.tabs.views.get(&id) {
                 area = area.child(view.clone());
             } else if let Some(error) = self.tabs.failures.get(&id) {
-                if error.control_required {
-                    let taking = self.tabs.attaching.contains(&id);
-                    area = area.child(
-                        div()
-                            .size_full()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .justify_center()
-                            .gap(px(8.))
-                            .text_size(px(12.))
-                            .text_color(palette.muted)
-                            .child("Another client is controlling this terminal")
-                            .child(
-                                button("take-unattached-terminal", "Take it", palette)
-                                    .bg(palette.surface)
-                                    .text_color(palette.foreground)
-                                    .border_1()
-                                    .border_color(palette.border)
-                                    .rounded(px(4.))
-                                    .when(taking, |button| button.opacity(0.5))
-                                    .when(!taking, |button| {
-                                        button.on_click(cx.listener(move |root, _, window, cx| {
-                                            root.attach_local_view(
-                                                id,
-                                                Some(
-                                                    crate::terminal::TerminalRecovery::TakeControl,
-                                                ),
-                                                window,
-                                                cx,
-                                            );
-                                        }))
-                                    }),
-                            ),
-                    );
-                } else {
-                    area = area
+                // The reason is in the status dot's label; the pane only offers the way back.
+                let taking = self.tabs.attaching.contains(&id);
+                let notice = pane_notice(palette);
+                area = area.child(if error.control_required {
+                    notice
+                        .child("Another client is controlling this terminal")
                         .child(
-                            div().absolute().right(px(12.)).top(px(8.)).child(
-                                button("retry-unattached-terminal", "Reconnect terminal", palette)
-                                    .on_click(cx.listener(|root, _, window, cx| {
-                                        root.ensure_terminal(window, cx)
-                                    })),
-                            ),
+                            pane_action("take-unattached-terminal", "Take it", palette)
+                                .when(taking, |button| button.opacity(0.5))
+                                .when(!taking, |button| {
+                                    button.on_click(cx.listener(move |root, _, window, cx| {
+                                        root.attach_local_view(
+                                            id,
+                                            Some(crate::terminal::TerminalRecovery::TakeControl),
+                                            window,
+                                            cx,
+                                        );
+                                    }))
+                                }),
                         )
-                        .child(
-                            div()
-                                .absolute()
-                                .right(px(12.))
-                                .bottom(px(8.))
-                                .text_size(px(11.))
-                                .text_color(palette.muted)
-                                .child(error.message.clone()),
-                        );
-                }
+                } else {
+                    notice.child(
+                        pane_action("retry-unattached-terminal", "Reconnect", palette)
+                            .when(taking, |button| button.opacity(0.5))
+                            .when(!taking, |button| {
+                                button.on_click(cx.listener(|root, _, window, cx| {
+                                    root.ensure_terminal(window, cx)
+                                }))
+                            }),
+                    )
+                });
             } else {
                 // Attaching, or about to: the render hook starts it.
                 let loading = crate::renderer::terminal_loading(palette.accent);

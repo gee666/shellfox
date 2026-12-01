@@ -1,5 +1,5 @@
 use super::{Backend, TerminalView};
-use gpui::{AnyElement, Context, EventEmitter, IntoElement, div, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, EventEmitter, IntoElement, div, prelude::*, rgb};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TerminalRecovery {
@@ -23,23 +23,20 @@ impl TerminalView {
             &format!("#{:06x}", self.theme.accent),
             &format!("#{:06x}", self.theme.background),
         );
+        // Control lost or the view stopped: show no stale screen, only the way back.
+        let notice = || {
+            crate::chrome::pane_notice(palette)
+                .id("terminal-status")
+                .absolute()
+                .inset_0()
+                .occlude()
+        };
         if self.control_blocked {
             return Some(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(palette.background)
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .text_size(px(12.))
-                    .text_color(palette.muted)
+                notice()
                     .child("Another client is controlling this terminal")
                     .child(
-                        crate::chrome::button("take-terminal", "Take it", palette).on_click(
+                        crate::chrome::pane_action("take-terminal", "Take it", palette).on_click(
                             cx.listener(|_, _, _, cx| cx.emit(TerminalRecovery::TakeControl)),
                         ),
                     )
@@ -47,13 +44,11 @@ impl TerminalView {
             );
         }
         if self.failed {
+            // Reconnecting waits until this view has released its attachment.
             return Some(
-                div()
-                    .absolute()
-                    .top(px(8.))
-                    .right(px(12.))
+                notice()
                     .child(
-                        crate::chrome::button("reconnect-terminal", "Reconnect terminal", palette)
+                        crate::chrome::pane_action("reconnect-terminal", "Reconnect", palette)
                             .when(self.detached, |button| {
                                 button.on_click(
                                     cx.listener(|_, _, _, cx| cx.emit(TerminalRecovery::Retry)),
