@@ -1,4 +1,4 @@
-// Host-side preflight of the same production RemoteClient/RemoteHost used by Android QA.
+// Host-side preflight of the QA TypeScript RemoteClient and the production RemoteHost used by Android QA.
 // This is not Android UI coverage. The Android run must still render and edit these real host files.
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
@@ -30,7 +30,7 @@ try {
   await host.control('approve'); await waitFor(() => client.getState().status === 'connected');
   const listing = value(await client.files.list({ path: config.root })); assert(listing.entries.some(entry => entry.name === 'code.ts'));
   const codePath = path.join(config.root, 'code.ts'), code = value(await client.files.read({ path: codePath })); assert.equal(code.kind, 'text');
-  const changed = code.text + '// Saved through production RemoteClient to actual Windows disk.\n';
+  const changed = code.text + '// Saved through the QA RemoteClient to actual Windows disk.\n';
   value(await client.files.write({ path: codePath, revision: code.revision, text: changed })); assert.equal(await readFile(codePath, 'utf8'), changed);
   const image = value(await client.files.read({ path: path.join(config.root, 'image.png') })); assert.equal(image.kind, 'image');
   const assets = [];

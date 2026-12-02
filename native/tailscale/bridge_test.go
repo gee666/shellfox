@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -229,6 +231,109 @@ func TestForwardDoesNotFollowRedirectOrAcceptOversizedResponse(t *testing.T) {
 		}
 		if w.Code != want || w.Header().Get("Location") != "" {
 			t.Errorf("code = %d want %d", w.Code, want)
+		}
+	}
+}
+
+func TestOneRequestConnectionsAreClosedByTheCaller(t *testing.T) {
+	secret := strings.Repeat("b", 32)
+	var mu sync.Mutex
+	states := map[net.Conn][]http.ConnState{}
+	closed := make(chan []http.ConnState, 4)
+	upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	upstream.Config.ConnState = func(c net.Conn, state http.ConnState) {
+		mu.Lock()
+		defer mu.Unlock()
+		states[c] = append(states[c], state)
+		if state == http.StateClosed {
+			closed <- states[c]
+		}
+	}
+	upstream.Start()
+	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
+	b := &bridge{network: testNetwork(), proxySecret: strings.Repeat("p", 32), backend: u, backendSecret: secret,
+		dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", u.Host)
+		}}
+	// A connection the server closed itself (Connection: close) never goes idle.
+	callerClosed := func(path string) {
+		t.Helper()
+		select {
+		case seen := <-closed:
+			if len(seen) < 2 || seen[len(seen)-2] != http.StateIdle {
+				t.Errorf("%s: the server closed the connection first: %v", path, seen)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the caller kept the connection open", path)
+		}
+	}
+	if w := proxyCall(t, b, `{"peerId":"n-peer","path":"/v1/request","body":{}}`, "Bearer "+b.proxySecret); w.Code != 200 ||
+		w.Header().Get("Content-Length") != strconv.Itoa(len(`{"ok":true}`)) {
+		t.Fatalf("outgoing = %d %v", w.Code, w.Header())
+	}
+	callerClosed("outgoing")
+	r := httptest.NewRequest("POST", "/v1/request", strings.NewReader(`{}`))
+	r.RemoteAddr = "100.100.1.2:12345"
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	b.incoming(w, r)
+	if w.Code != 200 {
+		t.Fatalf("incoming = %d", w.Code)
+	}
+	callerClosed("incoming")
+}
+
+func TestConnectionCloseRepliesWaitForTheCallerToHangUp(t *testing.T) {
+	type outcome struct {
+		hungUp bool
+		waited time.Duration
+	}
+	outcomes := make(chan outcome, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		if r.URL.Path == "/framed" {
+			w.Header().Set("Content-Length", "2")
+		}
+		_, _ = w.Write([]byte("{}"))
+		start := time.Now()
+		awaitCallerClose(w, r)
+		outcomes <- outcome{r.Context().Err() != nil, time.Since(start)}
+	}))
+	defer server.Close()
+	call := func(transport *http.Transport, path string) outcome {
+		t.Helper()
+		defer transport.CloseIdleConnections()
+		response, err := (&http.Client{Transport: transport}).Post(server.URL+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if data, _ := io.ReadAll(response.Body); string(data) != "{}" {
+			t.Fatalf("%s: body %q", path, data)
+		}
+		_ = response.Body.Close()
+		select {
+		case seen := <-outcomes:
+			return seen
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s: the handler never returned", path)
+		}
+		return outcome{}
+	}
+	// A 0.9.15 helper: Connection: close. The server must not close first.
+	if seen := call(&http.Transport{DisableKeepAlives: true}, "/framed"); !seen.hungUp || seen.waited >= callerCloseWait {
+		t.Errorf("Connection: close caller did not close first: %+v", seen)
+	}
+	// Keep-alive callers already close first; an unframed reply ends only when the handler returns.
+	for _, c := range []struct {
+		transport *http.Transport
+		path      string
+	}{{&http.Transport{}, "/framed"}, {&http.Transport{DisableKeepAlives: true}, "/chunked"}} {
+		if seen := call(c.transport, c.path); seen.hungUp || seen.waited > 500*time.Millisecond {
+			t.Errorf("%s: the reply was held: %+v", c.path, seen)
 		}
 	}
 }

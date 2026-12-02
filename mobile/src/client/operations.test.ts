@@ -61,6 +61,23 @@ it('saves only host globals, validates input before IO, and preserves host valid
   expect(await client.setTerminalEnv({ env: [] })).toEqual(success({ ...defaultSettings, terminalEnv: [] }));
 });
 
+it('reads and sends upload retention on its own, as whole hours up to 30 days', async () => {
+  transport.operation = async () => JSON.stringify(success({ hours: 168 }));
+  expect(await client.setUploadDeleteHours({ hours: 168 })).toEqual(success({ hours: 168 }));
+  expect(await client.getUploadDeleteHours()).toEqual(success({ hours: 168 }));
+  expect(transport.calls('/v1/request').map(body => JSON.parse(body))).toEqual([
+    { clientId: ids.client, method: 'setUploadDeleteHours', payload: { hours: 168 } },
+    { clientId: ids.client, method: 'getUploadDeleteHours', payload: {} },
+  ]);
+  for (const hours of [-1, 1.5, 721]) {
+    expect(await client.setUploadDeleteHours({ hours })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
+  }
+  expect(transport.calls('/v1/request')).toHaveLength(2);
+  // A settings reply that carried it would break phones that predate it.
+  transport.operation = async () => JSON.stringify(success({ ...defaultSettings, uploadDeleteHours: 24 }));
+  expect(await client.setTerminalEnv({ env: [] })).toMatchObject({ ok: false, error: { code: 'NATIVE_UNAVAILABLE' } });
+});
+
 it('rejects invalid global environment responses at the native boundary', async () => {
   transport.operation = async () => JSON.stringify(success({ ...defaultSettings, secret: 'private' }));
   expect(await client.setTerminalEnv({ env: [] })).toMatchObject({ ok: false, error: { code: 'NATIVE_UNAVAILABLE' } });

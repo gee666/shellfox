@@ -1,6 +1,6 @@
 // LEGACY external GNOME/.NET backend only, not embedded-terminal acceptance.
 // Real Linux/desktop opt-in. No installer/config mutation and no terminal-server kill.
-import { spawn } from 'node:child_process';
+import { spawn } from './child-process.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';

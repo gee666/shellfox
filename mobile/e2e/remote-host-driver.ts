@@ -1,4 +1,4 @@
-/// <reference path="../../src/main/update/assets.d.ts" />
+/// <reference path="../../src/main/assets.d.ts" />
 // Explicit QA-only Windows process. Never imported by production desktop/mobile entries.
 import { app } from 'electron';
 import { mkdir, writeFile, readFile, stat } from 'node:fs/promises';
@@ -63,7 +63,7 @@ async function main(): Promise<void> {
   const deadline = setTimeout(() => { void stop(); }, 30 * 60_000);
   process.once('SIGINT', () => { void stop(); }); process.once('SIGTERM', () => { void stop(); });
   const ready = { hostPid: process.pid, hostPlatform: process.platform, baseUrl: 'http://127.0.0.1:41973', androidBaseUrl: 'http://10.0.2.2:41973',
-    root, controlToken, configuration, initialFiles: await remoteHostSnapshot(root), coverage: 'Real Windows disk + production RemoteClient/RemoteHost HMAC approvals/chunk API; QA-only loopback transport bypasses tsnet enrollment and dialing.' };
+    root, controlToken, configuration, initialFiles: await remoteHostSnapshot(root), coverage: 'Real Windows disk + QA RemoteClient against the production RemoteHost HMAC approvals/chunk API; QA-only loopback transport bypasses tsnet enrollment and dialing.' };
   await writeFile(path.join(runDirectory, 'ready.json'), JSON.stringify(ready, null, 2), { mode: 0o600, flag: 'wx' });
   console.log('REAL_REMOTE_HOST_READY ' + JSON.stringify({ runDirectory, root, hostPid: process.pid }));
 }

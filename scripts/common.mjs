@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { release as osRelease } from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from './child-process.mjs';
 export const root = process.cwd();
 export const scratch = path.join(root, 'tmp');
 mkdirSync(scratch, { recursive: true });

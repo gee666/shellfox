@@ -44,11 +44,12 @@ describe('mobile release contract', () => {
     assert.throws(() => verifyApkSigner(newerSDK, certificate), new RegExp(`parsed signers=0; reported SHA-256=${certificate}`));
     assert.throws(() => verifyApkSigner('', certificate), /parsed signers=0; reported SHA-256=none/);
   });
-  it('maps stable versions to monotonically increasing Android version codes', () => {
-    assert.deepEqual(mobileVersion('0.8.0'), { name: '0.8.0', code: 8000 });
-    assert.ok(mobileVersion('1.0.0').code > mobileVersion('0.999.999').code);
-    assert.ok(mobileVersion('0.10.0').code > mobileVersion('0.9.999').code);
-    for (const value of ['0.0.0', 'v0.8.0', '0.8.0-beta', '0.8.0+1', '00.8.0', '1000.0.0', '0.1000.0', '0.0.1000', null]) {
+  it('maps releases and test builds to increasing Android version codes', () => {
+    assert.deepEqual(mobileVersion('0.10.0-beta.1'), { name: '0.10.0-beta.1', code: 1000033, marketing: '0.10.0' });
+    // 9015 is the versionCode Electron-era 0.9.15 APKs shipped with.
+    const codes = ['0.10.0-beta.1', '0.10.0-beta.2', '0.10.0', '0.10.1', '1.0.0'].map(value => mobileVersion(value).code);
+    assert.ok([9015, ...codes].every((code, i, all) => i === 0 || code > all[i - 1]), String(codes));
+    for (const value of ['v0.8.0', '0.8.0-beta', '0.8.0+1', '00.8.0', '1000.0.0', '0.1000.0', '0.0.1000', null]) {
       assert.throws(() => mobileVersion(value));
     }
   });
@@ -66,7 +67,8 @@ describe('mobile release contract', () => {
   });
   it('keeps desktop and headless coverage and gates publication on the mobile job', () => {
     const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
-    assert.match(workflow, /needs: \[package, headless, mobile\]/);
+    assert.match(workflow, /needs: \[package, mobile\]/);
+    assert.match(workflow, /node scripts\/package-rust-headless\.mjs/);
     assert.match(workflow, /dist\/\*\*\/\*\.apk/);
     assert.match(workflow, /shellfox-mobile-\*-android\.apk/);
     // The action defaults include obsolete SDK "tools", removed upstream.
@@ -75,7 +77,6 @@ describe('mobile release contract', () => {
     for (const key of Object.keys(signing)) assert.ok(workflow.includes(`secrets.${key}`));
     for (const target of ['linux', 'win32', 'darwin']) {
       assert.ok(workflow.includes(`platform: ${target}`));
-      assert.ok(readFileSync('.github/workflows/headless-packages.yml', 'utf8').includes(`platform: ${target}`));
     }
   });
   it('keeps the native terminal fixture isolated from distributable apps', () => {
@@ -83,9 +84,9 @@ describe('mobile release contract', () => {
     const gradle = readFileSync('mobile/android/app/build.gradle', 'utf8');
     const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
     assert.match(build, /delete env\.ENTRY_FILE/);
-    assert.match(gradle, /terminalTest \{[\s\S]*?applicationIdSuffix ["']\.terminaltest["']/);
-    assert.match(workflow, /:app:assembleTerminalTest/);
-    assert.match(workflow, /mobile-terminal-native-e2e\.mjs --serial emulator-5554/);
+    assert.match(gradle, /nativeFixture \{[\s\S]*?applicationIdSuffix ["']\.nativefixture["']/);
+    assert.match(workflow, /:app:assembleNativeFixture :app:assembleNativeFixtureAndroidTest/);
+    assert.match(workflow, /ANDROID_SERIAL=emulator-5554 .*:app:connectedNativeFixtureAndroidTest/);
   });
   it('keeps iOS source versions aligned with the distributable apps', () => {
     const version = JSON.parse(readFileSync('package.json', 'utf8')).version;
@@ -94,17 +95,14 @@ describe('mobile release contract', () => {
     const project = readFileSync('mobile/ios/ShellfoxMobile.xcodeproj/project.pbxproj', 'utf8');
     const names = [...project.matchAll(/MARKETING_VERSION = ([^;]+);/g)].map(match => match[1]);
     const codes = [...project.matchAll(/CURRENT_PROJECT_VERSION = (\d+);/g)].map(match => Number(match[1]));
-    assert.deepEqual(names, [expected.name, expected.name]);
+    assert.deepEqual(names, [expected.marketing, expected.marketing]);
     assert.deepEqual(codes, [expected.code, expected.code]);
   });
-  it('installs browser prerequisites before browser-backed unit suites', () => {
+  it('installs browser prerequisites before the mobile and Electron unit suites', () => {
     const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
     const mobile = workflow.slice(workflow.indexOf('  mobile:'), workflow.indexOf('  package:'));
     assert.ok(mobile.indexOf('- name: Install browser test prerequisites') >= 0);
     assert.ok(mobile.indexOf('- name: Install browser test prerequisites') < mobile.indexOf('- name: Mobile updater and build contracts'));
-    const desktop = workflow.slice(workflow.indexOf('  package:'));
-    assert.ok(desktop.indexOf('- name: Browser unit-test prerequisites') >= 0);
-    assert.ok(desktop.indexOf('- name: Browser unit-test prerequisites') < desktop.indexOf('- name: Unit tests'));
     const embedded = readFileSync('.github/workflows/embedded-packages.yml', 'utf8');
     assert.ok(embedded.indexOf('- name: Browser unit-test prerequisites') >= 0);
     assert.ok(embedded.indexOf('- name: Browser unit-test prerequisites') < embedded.indexOf('run: pnpm test:unit'));
@@ -161,7 +159,12 @@ describe('mobile release contract', () => {
     const gradle = readFileSync('mobile/android/app/build.gradle', 'utf8');
     assert.match(gradle, /preview \{[\s\S]*?initWith release[\s\S]*?signingConfig signingConfigs\.debug[\s\S]*?debuggable false/);
     assert.match(gradle, /Release APK requires all SHELLFOX_UPLOAD_\*/);
-    assert.match(gradle, /implementation\(files\("\.\.\/\.\.\/\.\.\/tmp\/mobile-native\/android\/shellfox-mobile\.aar"\)\)/);
+  });
+  it('uses the selected Go Android directory for the embedded AAR and assets', () => {
+    const gradle = readFileSync('mobile/android/app/build.gradle', 'utf8');
+    assert.match(gradle, /def goAndroidDir = file\(providers\.gradleProperty\("shellfoxGoAndroidDir"\)\s*\.getOrElse\("\.\.\/\.\.\/\.\.\/tmp\/mobile-native\/android"\)\)/);
+    assert.match(gradle, /implementation\(files\(new File\(goAndroidDir, "shellfox-mobile\.aar"\)\)\)/);
+    assert.match(gradle, /sourceSets\.main\.assets\.srcDirs \+= \[new File\(goAndroidDir, "assets"\)\]/);
   });
 });
 

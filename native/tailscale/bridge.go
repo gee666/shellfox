@@ -117,17 +117,18 @@ func (b *bridge) outgoing(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A dedicated transport cannot reuse a connection after peer ownership changes.
-	transport := &http.Transport{Proxy: nil, DialContext: func(ctx context.Context, network, target string) (net.Conn, error) {
+	transport := oneRequestTransport(func(ctx context.Context, network, target string) (net.Conn, error) {
 		if network != "tcp" || target != address {
 			return nil, errors.New("invalid tailnet target")
 		}
 		return b.dial(ctx, "tcp", address)
-	}, DisableKeepAlives: true, ResponseHeaderTimeout: requestTimeout, MaxResponseHeaderBytes: 16 * 1024}
+	})
 	defer transport.CloseIdleConnections()
 	forward(w, ctx, transport, "http://"+address+p.Path, p.Body, nil)
 }
 
 func (b *bridge) incoming(w http.ResponseWriter, r *http.Request) {
+	defer awaitCallerClose(w, r)
 	if !validPost(w, r) {
 		return
 	}
@@ -153,10 +154,42 @@ func (b *bridge) incoming(w http.ResponseWriter, r *http.Request) {
 	// Start with empty headers. No caller-supplied identity, authorization,
 	// forwarding, cookies or connection headers can reach the Node service.
 	headers := signedHeaders(b.backendSecret, identity, r.Method, r.URL.Path, body, time.Now())
-	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
-		DisableKeepAlives: true, ResponseHeaderTimeout: requestTimeout, MaxResponseHeaderBytes: 16 * 1024}
+	transport := oneRequestTransport((&net.Dialer{Timeout: 5 * time.Second}).DialContext)
 	defer transport.CloseIdleConnections()
 	forward(w, ctx, transport, b.backend.Scheme+"://"+b.backend.Host+r.URL.Path, body, headers)
+}
+
+// oneRequestTransport carries one request. Keep-alive stays on so that this
+// side closes the connection (CloseIdleConnections after the reply) and holds
+// the TIME_WAIT. When the server closes first, TIME_WAIT lands on its listening
+// port, and a later connection that reuses the same client port hangs in SYN
+// retries for seconds: netstack on the tailnet, the OS on loopback.
+func oneRequestTransport(dial func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	return &http.Transport{Proxy: nil, DialContext: dial, MaxIdleConnsPerHost: 1,
+		ResponseHeaderTimeout: requestTimeout, MaxResponseHeaderBytes: 16 * 1024}
+}
+
+// callerCloseWait matches the Rust backend's wait for the helper's close.
+const callerCloseWait = 2 * time.Second
+
+// awaitCallerClose keeps a Connection: close reply open until the caller
+// hangs up. 0.9.15 helpers still send Connection: close, and the server
+// would otherwise close first and leave TIME_WAIT on the tailnet listener
+// port. Only a Content-Length reply is held: the caller can read it to the
+// end and close, while a chunked reply ends only when the handler returns.
+func awaitCallerClose(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !r.Close || !ok || w.Header().Get("Content-Length") == "" {
+		return
+	}
+	flusher.Flush()
+	timer := time.NewTimer(callerCloseWait)
+	defer timer.Stop()
+	// The server's background read cancels the context at the caller's FIN.
+	select {
+	case <-r.Context().Done():
+	case <-timer.C:
+	}
 }
 
 func (b *bridge) incomingIdentity(ctx context.Context, remote string) (peer, error) {
@@ -207,6 +240,8 @@ func forward(w http.ResponseWriter, ctx context.Context, transport *http.Transpo
 		http.Error(w, "Invalid upstream request", http.StatusBadGateway)
 		return
 	}
+	// A failed POST has an uncertain outcome. Never make its body replayable.
+	req.GetBody = nil
 	if headers != nil {
 		req.Header = headers
 	}
@@ -227,6 +262,8 @@ func forward(w http.ResponseWriter, ctx context.Context, transport *http.Transpo
 	// Never relay Location, Set-Cookie or upstream identity headers.
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	// A framed reply lets the keep-alive caller close first.
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(response.StatusCode)
 	_, _ = w.Write(data)
 }

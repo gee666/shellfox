@@ -1,0 +1,15 @@
+[package]
+name = "shellfox-ghostty-vt"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+url = "2"
+shellfox-ghostty-vt-sys = { path = "../ghostty-vt-sys" }
+
+[dev-dependencies]
+shellfox-test-support = { path = "../shellfox-test-support" }
+serde_json = "1"

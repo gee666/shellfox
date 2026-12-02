@@ -6,8 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TerminalKeys } from './TerminalKeys';
 
 const native = vi.hoisted(() => ({ os: 'android', read: vi.fn<() => Promise<string>>(), alert: vi.fn() }));
-type NativeProps = { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean };
+type NativeProps = { children?: ReactNode; accessibilityLabel?: string; onPress?: () => void; disabled?: boolean;
+  onPressIn?: () => void; onPressOut?: () => void; onAccessibilityAction?: () => void };
 vi.mock('react-native', () => ({
+  AppState: { addEventListener: () => ({ remove: () => undefined }) },
   Platform: { get OS() { return native.os; } },
   Alert: { alert: (...args: unknown[]) => native.alert(...args) },
   StyleSheet: { create: <T,>(styles: T) => styles },
@@ -20,15 +22,17 @@ vi.mock('react-native', () => ({
   TextInput: ({ value, onChangeText, accessibilityLabel }: {
     value: string; onChangeText: (text: string) => void; accessibilityLabel: string;
   }) => <textarea aria-label={accessibilityLabel} value={value} onChange={event => onChangeText(event.target.value)} />,
-  Pressable: ({ children, onPress, accessibilityLabel, disabled }: NativeProps) =>
-    <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>,
+  // Pointer events stand in for touch-down/release; double-click for screen-reader activation.
+  Pressable: ({ children, onPress, onPressIn, onPressOut, onAccessibilityAction, accessibilityLabel, disabled }: NativeProps) =>
+    <button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} onPointerDown={onPressIn}
+      onPointerUp={onPressOut} onPointerCancel={onPressOut} onDoubleClick={onAccessibilityAction}>{children}</button>,
 }));
 vi.mock('@react-native-clipboard/clipboard', () => ({ default: { getString: () => native.read(), setString: vi.fn() } }));
 
-function setup(attach?: ReactNode) {
+function setup(attach?: ReactNode, onKey = vi.fn()) {
   const onPaste = vi.fn();
   const result = render(<TerminalKeys attach={attach} bottomInset={0} control={false} selecting={false} selection=""
-    onControl={vi.fn()} onSelect={vi.fn()} onKey={vi.fn()} systemKeyboard={false} specialKeyboard={false}
+    onControl={vi.fn()} onSelect={vi.fn()} onKey={onKey} onHold={vi.fn()} systemKeyboard={false} specialKeyboard={false}
     onKeyboard={vi.fn()} onSpecialKeyboard={vi.fn()} onPaste={onPaste} />);
   return { ...result, onPaste };
 }
@@ -161,5 +165,48 @@ describe.each(['android', 'ios'])('mobile paste dialog on %s', os => {
     await pending.reject();
     expect(native.alert).not.toHaveBeenCalled();
     expect(onPaste).not.toHaveBeenCalled();
+  });
+});
+
+describe.each(['android', 'ios'])('mobile key bar arrows on %s', os => {
+  beforeEach(() => { native.os = os; vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const key = (name: string) => screen.getByRole('button', { name, exact: true });
+  const elapse = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+
+  it('sends one arrow on a tap and repeats it while held', async () => {
+    const onKey = vi.fn();
+    setup(undefined, onKey);
+    fireEvent.pointerDown(key('↑'));
+    fireEvent.pointerUp(key('↑'));
+    fireEvent.click(key('↑'));
+    await elapse(1000);
+    expect(onKey).toHaveBeenCalledExactlyOnceWith('ArrowUp');
+    onKey.mockClear();
+    fireEvent.pointerDown(key('→'));
+    await elapse(400 + 50 * 3);
+    fireEvent.pointerCancel(key('→'));
+    await elapse(1000);
+    expect(onKey.mock.calls).toEqual(Array(4).fill(['ArrowRight']));
+  });
+
+  it('sends one arrow on screen-reader activation and keeps other keys on tap', async () => {
+    const onKey = vi.fn();
+    setup(undefined, onKey);
+    fireEvent.doubleClick(key('↓'));
+    fireEvent.pointerDown(key('Esc'));
+    await elapse(1000);
+    fireEvent.click(key('Esc'));
+    expect(onKey.mock.calls).toEqual([['ArrowDown'], ['Escape']]);
+  });
+
+  it('stops a hold when the arrows unmount without a release', async () => {
+    const onKey = vi.fn();
+    const { unmount } = setup(undefined, onKey);
+    fireEvent.pointerDown(key('←'));
+    await elapse(400 + 50);
+    unmount();
+    await elapse(1000);
+    expect(onKey).toHaveBeenCalledTimes(2);
   });
 });

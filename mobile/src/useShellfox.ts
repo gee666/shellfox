@@ -3,17 +3,18 @@ import { AppState } from 'react-native';
 import { isAttachmentPickerOpen } from './attachment-picker-lifecycle';
 import { v4 as uuid } from 'uuid';
 import type { ManagerSnapshot } from '../../src/shared/contracts';
-import { RemoteClient, type ClientState } from './client/client';
-import { RemoteClientError } from './client/protocol';
+import type { HostClient, ClientState } from './client/host-client';
+import { createNativeClient } from './rust-client/create-client';
+import { isHostBusy, RemoteClientError } from './client/protocol';
 import { isConnectionFailure } from './connection-status';
 import { NetworkRecovery } from './network-recovery';
 import { nativeNetwork, discoverHosts, networkStatus, type NetworkPeer, type NetworkStatus } from './network';
 import { defaultPreferences, loadPreferences, savePreferences, type Preferences } from './preferences';
 
-export interface MachineView { peer: NetworkPeer; client: RemoteClient; state: ClientState; snapshot: ManagerSnapshot | null; snapshotConnectionId: string | null; busyTabIds: Record<string, boolean> }
+export interface MachineView { peer: NetworkPeer; client: HostClient; state: ClientState; snapshot: ManagerSnapshot | null; snapshotConnectionId: string | null; busyTabIds: Record<string, boolean> }
 interface SnapshotRefresh { connectionId: string | null; promise: Promise<void>; next?: SnapshotRefresh }
 export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : 'Something went wrong.';
-export function useShellfox() {
+export function useShellfox(controlURL?: string) {
   const [preferences, setPreferences] = useState(defaultPreferences);
   const [ready, setReady] = useState(false);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
@@ -22,9 +23,9 @@ export function useShellfox() {
   const [network, setNetwork] = useState<NetworkStatus>({ status: 'starting', loginUrl: null, error: null });
   const [peers, setPeers] = useState<NetworkPeer[]>([]);
   const [machines, setMachines] = useState<MachineView[]>([]);
-  const [snapshotRequests, setSnapshotRequests] = useState(new Map<RemoteClient, string | null>());
+  const [snapshotRequests, setSnapshotRequests] = useState(new Map<HostClient, string | null>());
   const [error, setError] = useState<string | null>(null);
-  const clients = useRef(new Map<string, { client: RemoteClient; dispose: () => void }>());
+  const clients = useRef(new Map<string, { client: HostClient; dispose: () => void }>());
   const current = useRef(defaultPreferences);
   const disconnecting = useRef(new Set<string>());
   const cancelled = useRef(new Set<string>());
@@ -41,7 +42,7 @@ export function useShellfox() {
   const nextStart = useRef(0);
   const recovery = useRef(new NetworkRecovery());
   const pollNow = useRef<() => Promise<void>>(async () => {});
-  const refreshes = useRef(new WeakMap<RemoteClient, SnapshotRefresh>());
+  const refreshes = useRef(new WeakMap<HostClient, SnapshotRefresh>());
 
   const report = useCallback((cause: unknown) => {
     if (cause instanceof RemoteClientError && isConnectionFailure(cause.detail)) return;
@@ -62,10 +63,24 @@ export function useShellfox() {
     return work;
   }, []);
   const updatePreferences = useCallback((patch: Partial<Preferences>) => changePreferences(value => ({ ...value, ...patch })), [changePreferences]);
-  const readSnapshot = useCallback(async (client: RemoteClient) => {
+  const readSnapshot = useCallback(async (client: HostClient) => {
     const connectionId = client.getState().connectionId;
+    const isCurrent = () => {
+      const state = client.getState();
+      return alive.current && foreground.current && state.status === 'connected' && state.connectionId === connectionId;
+    };
+    const fetchSnapshot = async () => {
+      // Never sent twice: a read the host rejected waits for the next host change
+      // or a pull to refresh. Only one that never left this phone tries again.
+      let result = await client.request('getSnapshot', {}, { background: true });
+      if (!result.ok && isHostBusy(result.error) && isCurrent()) {
+        await new Promise<void>(resolve => setTimeout(resolve, 2000));
+        if (isCurrent()) result = await client.request('getSnapshot', {}, { background: true });
+      }
+      return result;
+    };
     setSnapshotRequests(requests => new Map(requests).set(client, connectionId));
-    const result = await client.request('getSnapshot', {}).finally(() => {
+    const result = await fetchSnapshot().finally(() => {
       if (alive.current) setSnapshotRequests(requests => {
         if (requests.get(client) !== connectionId) return requests;
         const next = new Map(requests);
@@ -73,17 +88,17 @@ export function useShellfox() {
         return next;
       });
     });
-    const state = client.getState();
-    if (!alive.current || !foreground.current || state.status !== 'connected' || state.connectionId !== connectionId) return;
+    if (!isCurrent()) return;
     if (result.ok) {
       const tabIds = new Set(result.value.sessions.flatMap(session => session.tabs.map(tab => tab.id)));
       setMachines(items => items.map(item => item.client === client && (!item.snapshot || item.snapshotConnectionId !== connectionId || result.value.revision >= item.snapshot.revision)
         ? { ...item, snapshot: result.value, snapshotConnectionId: connectionId, busyTabIds: Object.fromEntries(Object.entries(item.busyTabIds).filter(([id, busy]) => busy && tabIds.has(id))) }
         : item));
     }
-    else if (!isConnectionFailure(result.error)) report(new RemoteClientError(result.error));
+    // A busy client needs no warning: the next host change or a pull to refresh reads again.
+    else if (!isConnectionFailure(result.error) && !isHostBusy(result.error)) report(new RemoteClientError(result.error));
   }, [report]);
-  const refresh = useCallback((client: RemoteClient): Promise<void> => {
+  const refresh = useCallback((client: HostClient): Promise<void> => {
     const connectionId = client.getState().connectionId;
     const previous = refreshes.current.get(client);
     const pending = previous?.connectionId === connectionId ? previous : undefined;
@@ -103,7 +118,8 @@ export function useShellfox() {
   }, [readSnapshot]);
   const ensureClient = useCallback((peer: NetworkPeer) => {
     const found = clients.current.get(peer.id); if (found) return found.client;
-    const client = new RemoteClient(peer.id, nativeNetwork, { createClientId: uuid });
+    const options = { createClientId: uuid };
+    const client = createNativeClient(peer.id, options);
     const unsubState = client.subscribeState(state => {
       if (!alive.current) return;
       const denied = state.status === 'rejected' || state.status === 'awaiting-approval';
@@ -159,7 +175,10 @@ export function useShellfox() {
       }
       await nativeStarting.current?.catch(() => {});
       if (!alive.current || attempt !== startAttempt.current) return;
-      const task = nativeNetwork.start(current.current.hostname);
+      const explicitStart=nativeNetwork.startWithControlServer;
+      const task = controlURL === undefined ? nativeNetwork.start(current.current.hostname)
+        : explicitStart ? explicitStart(current.current.hostname, controlURL)
+        : Promise.reject(new Error('This binary has no explicit control-server start API.'));
       nativeStarting.current = task;
       try { await task; } finally { if (nativeStarting.current === task) nativeStarting.current = null; }
       if (!alive.current || attempt !== startAttempt.current) return;
@@ -173,7 +192,7 @@ export function useShellfox() {
         nextStart.current = Date.now() + 1000;
       }
     } finally { if (starting.current === attempt) starting.current = null; }
-  }, [report, networkFailure]);
+  }, [report, networkFailure, controlURL]);
 
   useEffect(() => {
     alive.current = true;
@@ -279,6 +298,19 @@ export function useShellfox() {
     if (alive.current && token === epoch.current) setNetwork(status);
     return status;
   }, []);
+  const stopNetwork = useCallback(async () => {
+    ++epoch.current; ++startAttempt.current; started.current = false; starting.current = null;
+    transitioning.current = true; recovery.current.reset();
+    for (const entry of clients.current.values()) entry.dispose();
+    clients.current.clear(); setMachines([]); setSnapshotRequests(new Map());
+    try {
+      await nativeStarting.current?.catch(() => {});
+      await nativeNetwork.stop();
+      const status = await networkStatus();
+      if (status.status !== 'disabled') throw new Error('Network stop was not confirmed.');
+      if (alive.current) {setReady(false);setNetwork(status);setPeers([]);setDiscovering(false);}
+    } finally {transitioning.current = false;}
+  }, []);
   const logout = useCallback(async () => {
     ++epoch.current; ++startAttempt.current; started.current = false; starting.current = null; transitioning.current = true; setReady(false);
     for (const entry of clients.current.values()) entry.dispose(); clients.current.clear(); setMachines([]); setPeers([]);
@@ -307,6 +339,6 @@ export function useShellfox() {
       || machines.length > 0 && machines.every(machine => !machine.snapshot && (
         machine.state.status === 'connecting' || machine.state.status === 'reconnecting'
         || machine.state.status === 'connected' && snapshotRequests.get(machine.client) === machine.state.connectionId))));
-  return { ready, preferencesLoaded, loading, network, peers, machines, preferences, error, setError, report, updatePreferences, connect, disconnect, login, logout, renameDevice, refresh, retryStart };
+  return { ready, preferencesLoaded, loading, network, peers, machines, preferences, error, setError, report, updatePreferences, connect, disconnect, login, logout, stopNetwork, renameDevice, refresh, retryStart };
 }
 export type ShellfoxModel = ReturnType<typeof useShellfox>;

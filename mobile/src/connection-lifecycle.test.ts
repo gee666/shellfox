@@ -12,10 +12,15 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => ({ AppState: mocks.appState }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: mocks.start, request: mocks.request },
+  nativeNetwork: { start: mocks.start },
   networkStatus: mocks.status,
   discoverHosts: async () => ({ peers: await mocks.peers(), discovering: false }),
 }));
+vi.mock('./rust-client/create-client', async () => {
+  const { RemoteClient } = await import('./client/client');
+  return { createNativeClient: (peerId: string, options: import('./client/host-client').RemoteClientOptions) =>
+    new RemoteClient(peerId, { request: mocks.request }, options) };
+});
 vi.mock('./preferences', () => ({
   defaultPreferences: { hostname: 'test-phone', remembered: [], fontSize: 14 },
   loadPreferences: async () => ({ hostname: 'test-phone', remembered: [], fontSize: 14 }),
@@ -155,6 +160,26 @@ it('keeps a working authenticated stream through a control health error but drop
   expect(transport.calls('/v1/disconnect')).toHaveLength(0); expect(mocks.peers).toHaveBeenCalledTimes(peerReads);
   await act(async () => { transport.polls.at(-1)?.reject(new Error('HTTP connection lost')); await flush(); });
   expect(client.getState().status).toBe('reconnecting');
+});
+it('reads a stale snapshot once and reads again only on the next host change', async () => {
+  const peer: NetworkPeer = { id: 'host-1', hostname: 'workstation', online: true, addresses: [] };
+  const transport = new TestTransport();
+  const stale = 'The host changed while reading sessions.';
+  let reads = 0;
+  transport.operation = async body => {
+    expect(JSON.parse(body).method).toBe('getSnapshot');
+    return JSON.stringify(++reads === 1 ? failure('TARGET_LOST', stale) : success(snapshot()));
+  };
+  mocks.request.mockImplementation(transport.request); mocks.peers.mockResolvedValue([peer]);
+  const { result } = renderHook(useShellfox); await act(async () => { await flush(); });
+  await act(async () => { await result.current.connect(peer); await flush(); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+  expect(reads).toBe(1);
+  expect(result.current.loading).toBe(false);
+  expect(result.current.error).toBe(stale);
+  await act(async () => { transport.events([{ type: 'changed', event: { revision: 2, reason: 'sessions' } }]); await flush(); });
+  expect(reads).toBe(2);
+  expect(result.current.machines[0].snapshot).toMatchObject(snapshot());
 });
 it('reports real operation failures but does not turn reconnects into sticky warnings', async () => {
   const { result } = renderHook(useShellfox);

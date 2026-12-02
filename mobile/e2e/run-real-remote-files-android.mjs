@@ -28,7 +28,7 @@ try {
   assert(!d.dump().some(node => d.matches(node, 'Open file code.ts')), 'Files must not be exposed before real host approval.');
   capture('real-host-approval-required'); await host.control('approve'); await d.find('Open file code.ts'); capture('real-windows-directory');
   proof.approvalRequired = true; proof.actualWindowsListing = true;
-  console.log('PASS Android production RemoteClient requested approval and listed actual Windows disk files after host approval.');
+  console.log('PASS Android QA RemoteClient requested approval and listed actual Windows disk files after host approval.');
   await d.tap('Open file code.ts'); await d.find('Code preview'); await d.tap('Show file path'); await d.find('File path'); capture('real-windows-canonical-path'); await d.tap('Close path');
   if (d.qaClipboardReady()) await d.tap('Copy file path');
   await d.tap('Edit source'); d.tapNode(await d.find('File source')); d.shell('input', 'keycombination', 'KEYCODE_CTRL_LEFT', 'KEYCODE_A'); d.shell('input', 'text', 'RemoteSavedFromAndroid');

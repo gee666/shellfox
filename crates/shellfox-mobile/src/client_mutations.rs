@@ -1,0 +1,288 @@
+use super::{operations, runtime::*, terminal::Binding};
+use shellfox_protocol::*;
+use std::{collections::VecDeque, sync::Arc};
+use tokio::sync::oneshot;
+
+pub(super) const MAX_INTENTS: usize = 64;
+/// Input waiting in one lane; typing past it gets BUSY.
+pub(super) const MAX_BYTES: usize = 1024 * 1024;
+struct Intent {
+    operation: Operation,
+    command: RemoteCommand,
+    bytes: usize,
+    reply: oneshot::Sender<Result<serde_json::Value>>,
+}
+pub(super) struct MutationLane {
+    serial: u64,
+    failed: bool,
+    running: bool,
+    active: Option<Operation>,
+    queue: VecDeque<Intent>,
+    bytes: usize,
+    /// Input or a resize failed in a way only a fresh attachment repairs.
+    reattach: bool,
+    /// JS was asked to reattach and no attach has finished since.
+    asked: bool,
+    /// A lost resize reattached once. Until a resize succeeds, another loss
+    /// only drops it: a host that always refuses must not loop reattaches.
+    resize_reattached: bool,
+    /// The latest size the host refused. It goes once more when the host next
+    /// sends output from this terminal, which shows the terminal running.
+    refused_size: Option<(u16, u16)>,
+}
+impl Default for MutationLane {
+    fn default() -> Self {
+        Self {
+            serial: 0,
+            failed: true,
+            running: false,
+            active: None,
+            queue: VecDeque::new(),
+            bytes: 0,
+            reattach: false,
+            asked: false,
+            resize_reattached: false,
+            refused_size: None,
+        }
+    }
+}
+impl MutationLane {
+    pub fn available(&self) -> bool {
+        !self.failed
+    }
+    /// Whether JS should reattach this terminal; asks once.
+    pub fn take_reattach(&mut self) -> bool {
+        let wanted = std::mem::take(&mut self.reattach);
+        self.asked |= wanted;
+        wanted
+    }
+    /// An attach finished. If it failed, the next refused input asks again.
+    pub fn attach_finished(&mut self) {
+        self.asked = false;
+    }
+    /// The refused size to send now that the host shows the terminal running.
+    pub fn take_refused_size(&mut self) -> Option<(u16, u16)> {
+        self.refused_size.take()
+    }
+    pub fn fence(&mut self) {
+        self.serial = self.serial.saturating_add(1);
+        self.failed = true;
+        self.running = false;
+        if let Some(active) = self.active.take() {
+            active.cancel.cancel();
+        }
+        for intent in self.queue.drain(..) {
+            intent.operation.cancel.cancel();
+        }
+        self.bytes = 0;
+    }
+    /// A new attachment opens a fresh lane. Input that failed before it is
+    /// never replayed: its intent was cancelled with the old lane.
+    pub fn open(&mut self) -> Result<()> {
+        self.fence();
+        if self.serial == u64::MAX {
+            return Err(BUSY);
+        }
+        self.failed = false;
+        self.reattach = false;
+        self.asked = false;
+        // The fresh attachment's fit sends the current size.
+        self.refused_size = None;
+        Ok(())
+    }
+}
+impl Drop for MutationLane {
+    fn drop(&mut self) {
+        self.fence();
+    }
+}
+
+pub(super) fn validate(binding: &Binding, command: &RemoteCommand, connection: u64) -> Result<()> {
+    if binding.attaching.is_some() || binding.reset_required {
+        return Err(BUSY);
+    }
+    if binding.lane.failed {
+        return Err(STALE);
+    }
+    if !super::terminal::ready(binding)? {
+        return Err(BUSY);
+    }
+    let cursor = binding.cursor.as_ref().ok_or(STALE)?;
+    let valid = match command {
+        RemoteCommand::WriteTerminal(v) => {
+            let expected = cursor
+                .write(v.data.clone(), v.user_initiated, connection)
+                .map_err(|_| STALE)?;
+            expected.generation == v.generation && expected.control_epoch == v.control_epoch
+        }
+        RemoteCommand::ResizeTerminal(v) => {
+            let expected = cursor
+                .resize(v.cols, v.rows, connection)
+                .map_err(|_| STALE)?;
+            expected.generation == v.generation && expected.control_epoch == v.control_epoch
+        }
+        _ => return Err(INVALID),
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(STALE)
+    }
+}
+pub(super) fn enqueue(
+    mobile: Arc<Mobile>,
+    command: RemoteCommand,
+    origin: CompletionOrigin,
+) -> Result<u64> {
+    admit(mobile, command, origin)
+}
+/// A lane fenced by a lost write whose reattach request never led anywhere
+/// (the attach failed, or another one was in flight): ask again.
+fn needs_reattach(b: &Binding, command: &RemoteCommand, connection: u64) -> bool {
+    let Some(cursor) = b.cursor.as_ref() else {
+        return false;
+    };
+    let owned = match command {
+        RemoteCommand::WriteTerminal(v) => cursor
+            .write(v.data.clone(), v.user_initiated, connection)
+            .is_ok(),
+        RemoteCommand::ResizeTerminal(v) => cursor.resize(v.cols, v.rows, connection).is_ok(),
+        _ => false,
+    };
+    owned
+        && b.lane.failed
+        && !b.lane.reattach
+        && !b.lane.asked
+        && b.attaching.is_none()
+        && !b.reset_required
+}
+fn admit(mobile: Arc<Mobile>, command: RemoteCommand, origin: CompletionOrigin) -> Result<u64> {
+    let executor = runtime()?;
+    if matches!(command, RemoteCommand::WriteTerminal(_))
+        && origin != CompletionOrigin::NativeInternal
+    {
+        return Err(INVALID);
+    }
+    command.validate().map_err(|_| INVALID)?;
+    let tab = match &command {
+        RemoteCommand::WriteTerminal(v) => v.tab_id,
+        RemoteCommand::ResizeTerminal(v) => v.tab_id,
+        _ => return Err(INVALID),
+    };
+    let connection = mobile.client.state();
+    if connection.status != shellfox_client::ConnectionStatus::Connected {
+        return Err(STALE);
+    }
+    let (operation, receive, start, serial) = {
+        let mut s = mobile.state.lock().map_err(|_| PANIC)?;
+        let b = s.bindings.get_mut(&tab).ok_or(STALE)?;
+        if let Err(error) = validate(b, &command, connection.connection_id) {
+            let ask = error == STALE && needs_reattach(b, &command, connection.connection_id);
+            if ask {
+                b.lane.reattach = true;
+                drop(s);
+                // The completion carries the reattach request to JS.
+                let _ = launch_small(mobile, CompletionOrigin::NativeInternal, |_| async {
+                    Err(STALE)
+                });
+            }
+            return Err(error);
+        }
+        let b = &*b;
+        // Freeze native settlement confirmation at acceptance, not when a
+        // Tokio worker eventually dequeues the input after later host events.
+        let command = if origin == CompletionOrigin::NativeInternal {
+            match command {
+                RemoteCommand::WriteTerminal(v) => RemoteCommand::WriteTerminal(
+                    b.cursor
+                        .as_ref()
+                        .ok_or(STALE)?
+                        .write(v.data, v.user_initiated, connection.connection_id)
+                        .map_err(|_| STALE)?,
+                ),
+                value => value,
+            }
+        } else {
+            command
+        };
+        let bytes = match &command {
+            RemoteCommand::WriteTerminal(v) => {
+                v.data.len()
+                    + v.settled_at
+                        .as_ref()
+                        .and_then(Option::as_ref)
+                        .map_or(0, String::len)
+            }
+            RemoteCommand::ResizeTerminal(_) => std::mem::size_of::<ResizeTerminal>(),
+            _ => return Err(INVALID),
+        };
+        if b.lane.bytes + bytes > MAX_BYTES {
+            return Err(BUSY);
+        }
+        let b = s.bindings.get_mut(&tab).ok_or(STALE)?;
+        let command = match join(&mut b.lane, command) {
+            Ok(operation) => return Ok(operation),
+            Err(command) => command,
+        };
+        if b.lane.queue.len() + usize::from(b.lane.active.is_some()) >= MAX_INTENTS {
+            return Err(BUSY);
+        }
+        let operation = reserve_locked(&mut s, origin, SMALL_RESERVE)?;
+        let b = s.bindings.get_mut(&tab).ok_or(STALE)?;
+        let (reply, receive) = oneshot::channel();
+        b.lane.bytes += bytes;
+        // A newer size supersedes one the host refused.
+        if matches!(command, RemoteCommand::ResizeTerminal(_)) {
+            b.lane.refused_size = None;
+        }
+        b.lane.queue.push_back(Intent {
+            operation: operation.clone(),
+            command,
+            bytes,
+            reply,
+        });
+        let start = !b.lane.running;
+        b.lane.running = true;
+        (operation, receive, start, b.lane.serial)
+    };
+    let id = operation.id;
+    watch(executor, mobile.clone(), operation, receive);
+    if start {
+        executor.spawn(drain(mobile, tab, serial));
+    }
+    Ok(id)
+}
+/// Appends a write to the lane's last waiting write, so a burst of typing
+/// goes out in a few requests instead of filling the lane. The joined input
+/// completes with that write's operation, whose id is returned.
+fn join(
+    lane: &mut MutationLane,
+    command: RemoteCommand,
+) -> std::result::Result<u64, RemoteCommand> {
+    let RemoteCommand::WriteTerminal(write) = &command else {
+        return Err(command);
+    };
+    let Some(tail) = lane.queue.back_mut() else {
+        return Err(command);
+    };
+    match &mut tail.command {
+        RemoteCommand::WriteTerminal(waiting)
+            if !tail.operation.cancel.is_cancelled()
+                && waiting.tab_id == write.tab_id
+                && waiting.generation == write.generation
+                && waiting.control_epoch == write.control_epoch
+                && waiting.user_initiated == write.user_initiated
+                && waiting.settled_at == write.settled_at
+                && waiting.data.len() + write.data.len() <= crate::MAX_INPUT =>
+        {
+            waiting.data.push_str(&write.data);
+            tail.bytes += write.data.len();
+            lane.bytes += write.data.len();
+            Ok(tail.operation.id)
+        }
+        _ => Err(command),
+    }
+}
+#[path = "client_lane_drain.rs"]
+mod lane_drain;
+use lane_drain::drain;

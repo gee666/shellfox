@@ -1,16 +1,26 @@
 #import <Foundation/Foundation.h>
-#import <UIKit/UIKit.h>
+#import <CommonCrypto/CommonDigest.h>
 #import <React/RCTBridgeModule.h>
 #import <React/RCTInvalidating.h>
 #import <Mobile/Mobile.h>
+
+static NSURL *SFNetworkStateDirectory(NSString *name, NSError **error) {
+  NSURL *base = [[NSFileManager defaultManager] URLForDirectory:NSApplicationSupportDirectory
+    inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:error];
+  if (!base) return nil;
+  NSURL *directory = [base URLByAppendingPathComponent:name isDirectory:YES];
+  NSDictionary *attributes = @{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication};
+  if (![[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:attributes error:error] ||
+      ![directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:error]) return nil;
+  return directory;
+}
 
 @interface ShellfoxNetwork : NSObject <RCTBridgeModule, RCTInvalidating>
 @end
 
 @implementation ShellfoxNetwork {
   NSOperationQueue *_control;
-  dispatch_semaphore_t _requestSlots;
-  dispatch_semaphore_t _pollSlots;
+  dispatch_semaphore_t _discoverySlots;
   NSLock *_lock;
   NSUInteger _pending;
   BOOL _invalidated;
@@ -26,8 +36,7 @@ RCT_EXPORT_MODULE(ShellfoxNetwork)
     _control = [NSOperationQueue new];
     _control.maxConcurrentOperationCount = 1;
     _control.qualityOfService = NSQualityOfServiceUserInitiated;
-    _requestSlots = dispatch_semaphore_create(12);
-    _pollSlots = dispatch_semaphore_create(64);
+    _discoverySlots = dispatch_semaphore_create(12);
   }
   return self;
 }
@@ -61,13 +70,10 @@ RCT_EXPORT_MODULE(ShellfoxNetwork)
   }];
 }
 
-- (void)submitConcurrent:(BOOL)poll
-                    work:(id (^)(NSError **))work
-                 resolve:(RCTPromiseResolveBlock)resolve
-                  reject:(RCTPromiseRejectBlock)reject {
-  dispatch_semaphore_t slots = poll ? _pollSlots : _requestSlots;
-  // Admission happens now, not after a queued JS operation has timed out.
-  if (dispatch_semaphore_wait(slots, DISPATCH_TIME_NOW) != 0) {
+- (void)submitDiscovery:(id (^)(NSError **))work
+               resolve:(RCTPromiseResolveBlock)resolve
+                reject:(RCTPromiseRejectBlock)reject {
+  if (dispatch_semaphore_wait(_discoverySlots, DISPATCH_TIME_NOW) != 0) {
     reject(@"NETWORK_BUSY", @"Too many pending network operations.", nil);
     return;
   }
@@ -80,7 +86,7 @@ RCT_EXPORT_MODULE(ShellfoxNetwork)
       id result = stopped ? nil : work(&error);
       if (stopped || error) reject(@"NETWORK_ERROR", @"Network operation failed.", nil);
       else resolve(result ?: [NSNull null]);
-      dispatch_semaphore_signal(slots);
+      dispatch_semaphore_signal(self->_discoverySlots);
     }
   });
 }
@@ -90,15 +96,26 @@ RCT_REMAP_METHOD(start,
                  resolver:(RCTPromiseResolveBlock)resolve
                  rejecter:(RCTPromiseRejectBlock)reject) {
   [self submit:_control work:^id(NSError **error) {
-    NSURL *base = [[NSFileManager defaultManager] URLForDirectory:NSApplicationSupportDirectory
-                          inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:error];
-    if (!base) return nil;
-    NSURL *directory = [base URLByAppendingPathComponent:@"shellfox-tailscale" isDirectory:YES];
-    NSDictionary *attributes = @{NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication};
-    if (![[NSFileManager defaultManager] createDirectoryAtURL:directory withIntermediateDirectories:YES
-                                              attributes:attributes error:error]) return nil;
-    if (![directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:error]) return nil;
+    NSURL *directory = SFNetworkStateDirectory(@"shellfox-tailscale", error);
+    if (!directory) return nil;
     if (!MobileStart(directory.path, hostname, error)) return nil;
+    return MobileStatus(error);
+  } resolve:resolve reject:reject];
+}
+
+RCT_REMAP_METHOD(startWithControlServer,
+                 startHostname:(NSString *)hostname controlURL:(NSString *)controlURL
+                 resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
+  [self submit:_control work:^id(NSError **error) {
+    NSData *origin = [controlURL dataUsingEncoding:NSUTF8StringEncoding];
+    if (!origin || origin.length > 2048) { *error = [NSError errorWithDomain:@"ShellfoxNetwork" code:1 userInfo:nil]; return nil; }
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(origin.bytes, (CC_LONG)origin.length, digest);
+    NSMutableString *name = [NSMutableString stringWithString:@"shellfox-tailscale-loopback-"];
+    for (unsigned index = 0; index < 16; ++index) [name appendFormat:@"%02x", digest[index]];
+    // State isolation only. The shared Go parser validates the control origin.
+    NSURL *directory = SFNetworkStateDirectory(name, error);
+    if (!directory || !MobileStartWithControlServer(directory.path, hostname, controlURL, error)) return nil;
     return MobileStatus(error);
   } resolve:resolve reject:reject];
 }
@@ -120,49 +137,10 @@ RCT_REMAP_METHOD(login,
   } resolve:resolve reject:reject];
 }
 
-RCT_REMAP_METHOD(peers,
-                 peersResolver:(RCTPromiseResolveBlock)resolve
-                 rejecter:(RCTPromiseRejectBlock)reject) {
-  [self submitConcurrent:NO work:^id(NSError **error) { return MobilePeers(error); }
-       resolve:resolve reject:reject];
-}
-
 RCT_REMAP_METHOD(hosts,
                  hostsResolver:(RCTPromiseResolveBlock)resolve
                  rejecter:(RCTPromiseRejectBlock)reject) {
-  [self submitConcurrent:NO work:^id(NSError **error) { return MobileHosts(error); }
-       resolve:resolve reject:reject];
-}
-
-RCT_REMAP_METHOD(request,
-                 requestPeerId:(NSString *)peerId
-                 path:(NSString *)path
-                 body:(NSString *)body
-                 resolver:(RCTPromiseResolveBlock)resolve
-                 rejecter:(RCTPromiseRejectBlock)reject) {
-  if ([path isEqualToString:@"/v1/pair"]) {
-    // iOS grants a finite completion window, not indefinite background networking.
-    dispatch_async(dispatch_get_main_queue(), ^{
-      __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
-      void (^finish)(void) = ^{
-        dispatch_async(dispatch_get_main_queue(), ^{
-          if (task != UIBackgroundTaskInvalid) {
-            [[UIApplication sharedApplication] endBackgroundTask:task];
-            task = UIBackgroundTaskInvalid;
-          }
-        });
-      };
-      task = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"Shellfox approval" expirationHandler:finish];
-      [self submitConcurrent:NO
-                       work:^id(NSError **error) { return MobileRequest(peerId, path, body, error); }
-                    resolve:^(id value) { finish(); resolve(value); }
-                     reject:^(NSString *code, NSString *message, NSError *error) { finish(); reject(code, message, error); }];
-    });
-    return;
-  }
-  // Long-polls must never occupy the workers used for terminal input or peers.
-  [self submitConcurrent:[path isEqualToString:@"/v1/events"]
-                    work:^id(NSError **error) { return MobileRequest(peerId, path, body, error); }
+  [self submitDiscovery:^id(NSError **error) { return MobileHosts(error); }
        resolve:resolve reject:reject];
 }
 

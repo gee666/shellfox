@@ -35,10 +35,13 @@ it('streams mobile file previews and edits through the paired host with shared v
   expect(await client.files.write({ ...location, text: 'saved', revision })).toMatchObject({ ok: true });
   expect(await client.files.readAsset({ ...location, assetPath: 'styles.css' })).toMatchObject({ ok: true });
   expect(await client.files.writeImage({ ...location, dataUrl: 'data:image/png;base64,YQ==', revision })).toMatchObject({ ok: true });
-  const methods = transport.calls('/v1/request').map(body => JSON.parse(body).method);
+  const requests = transport.calls('/v1/request').map(body => JSON.parse(body));
+  const methods = requests.map(({ method }) => method);
   expect(methods).toContain('beginFileRead'); expect(methods).toContain('writeFileChunk');
   expect(methods).not.toContain('readFile'); expect(methods).not.toContain('writeImageFile');
-  expect(JSON.parse(transport.calls('/v1/request')[0]).payload).toEqual(location);
+  const starts = requests.filter(({ method }) => ['listFiles', 'beginFileRead', 'beginFileWrite'].includes(method));
+  expect(starts).toHaveLength(5);
+  for (const { payload } of starts) expect(payload).toMatchObject(location);
 });
 it('keeps host conflicts visible and rejects oversized/invalid edits before sending', async () => {
   transport.operation = async () => JSON.stringify(failure('FILE_CONFLICT', 'Changed on host. Reload first.'));
@@ -48,6 +51,13 @@ it('keeps host conflicts visible and rejects oversized/invalid edits before send
   expect(await client.files.read({ ...location, path: 'file:///etc/passwd' })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
   expect(transport.calls('/v1/request')).toHaveLength(1);
   expect(client.getState().status).toBe('connected');
+});
+it('keeps its view after a guest file permission denial', async () => {
+  transport.operation = async () => JSON.stringify(failure('ACCESS_DENIED', 'The path belongs to another distribution.'));
+  expect(await client.files.list(location)).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } });
+  expect(client.getState().status).toBe('connected');
+  transport.operation = async () => JSON.stringify(success({ path: '/work', parentPath: '/', entries: [], truncated: false }));
+  expect(await client.files.list({ ...location, path: '.' })).toMatchObject({ ok: true });
 });
 it('opens the host home without a running session', async () => {
   transport.operation = async () => JSON.stringify(success({ path: '/home/host', parentPath: '/home', entries: [], truncated: false }));

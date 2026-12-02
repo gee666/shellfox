@@ -7,7 +7,6 @@ import { failure, success } from '../../shared/contracts';
 import { posixHelper } from './cli-helper';
 import { launchConfig } from './shellfox-cli-launch';
 import type { CliPort } from './shellfox-cli';
-import updateScript from '../update/shellfox-update.sh';
 export const LINUX_OWNER = 'Shellfox/linux-v1';
 export const ownsLinuxFile = (content: string) => content.split(/\r?\n/).includes('# ' + LINUX_OWNER);
 export interface LinuxCliOptions { executable: string; appPath?: string; cliHelper?: string; userData?: string; home?: string; env?: NodeJS.ProcessEnv; prefixArgs?: string[]; launchEnv?: Record<string,string>; systemLauncher?: string; resourcesPath?: string; projectRoot?: string }
@@ -16,14 +15,6 @@ export function linuxLauncher(options: LinuxCliOptions): string {
   return `#!/bin/sh
 # ${LINUX_OWNER}
 export SHELLFOX_CLI_LAUNCH=${shQuote(launchConfig(options.executable, [...(options.appPath ? [options.appPath] : []), ...(options.prefixArgs ?? [])], options.launchEnv ?? {}))}
-case "$#:\${1:-}:\${2:-}" in
-  1:update:|2:update:--check)
-    unset ELECTRON_RUN_AS_NODE
-    shift
-    shellfox_update_script=${shQuote(updateScript)}
-    SHELLFOX_APP_EXECUTABLE=${shQuote(options.executable)} exec /bin/sh -c "$shellfox_update_script" shellfox-update "$@"
-    ;;
-esac
 ${posixHelper({ ...options, userDataIsDefault: true }, false)}`;
 }
 

@@ -10,6 +10,8 @@ namespace Shellfox.ElevatedTerminal;
 internal sealed class ConPty : IDisposable
 {
     private IntPtr console;
+    private readonly PseudoConsoles consoles;
+    internal bool Bundled => consoles.Bundled;
     private readonly SafeFileHandle job;
     private readonly SafeFileHandle process;
     private readonly FileStream input;
@@ -23,6 +25,10 @@ internal sealed class ConPty : IDisposable
     private readonly Channel<(byte[] Data, long Id, Func<object, Task> Send)> writes = Channel.CreateBounded<(byte[], long, Func<object, Task>)>(new BoundedChannelOptions(128) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.Wait });
     private readonly object closeLock = new();
     private Task? closing;
+
+    // The OS system directory, never PATH or a payload executable.
+    internal static string Executable =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
 
     internal static void ValidateLaunch(JsonElement value)
     {
@@ -53,16 +59,24 @@ internal sealed class ConPty : IDisposable
         if (cols is < 2 or > 500 || rows is < 2 or > 500) throw new InvalidDataException("Invalid dimensions.");
         return new Coord { X = (short)cols, Y = (short)rows };
     }
-    internal ConPty(JsonElement launch)
+    // The shell loads the account's profile. Only tests pass arguments, to stay hermetic.
+    internal ConPty(JsonElement launch, PseudoConsoles consoles, string testArguments = "")
     {
         ValidateLaunch(launch);
+        this.consoles = consoles;
         SafeFileHandle? inRead = null, outWrite = null, inWrite = null, outRead = null, thread = null, createdProcess = null, createdJob = null;
         IntPtr attributes = IntPtr.Zero, environment = IntPtr.Zero;
         try
         {
             Check(CreatePipe(out inRead, out inWrite, IntPtr.Zero, 0));
             Check(CreatePipe(out outRead, out outWrite, IntPtr.Zero, 0));
-            Marshal.ThrowExceptionForHR(CreatePseudoConsole(Dimensions(launch), inRead, outWrite, 0, out console));
+            var created = consoles.Create(Dimensions(launch), inRead, outWrite, out console);
+            if (created < 0 && consoles.Bundled)
+            {
+                this.consoles = PseudoConsoles.Inbox;
+                created = PseudoConsoles.Inbox.Create(Dimensions(launch), inRead, outWrite, out console);
+            }
+            Marshal.ThrowExceptionForHR(created);
             // Handles are non-inheritable. The child must join this job BEFORE
             // its first instruction. No breakaway permission is set on the job.
             createdJob = CreateJobObject(IntPtr.Zero, null);
@@ -78,9 +92,8 @@ internal sealed class ConPty : IDisposable
             // launcher stdio out of the shell. ConPTY supplies console handles;
             // otherwise PowerShell can read the app pipe and exit on its EOF.
             var start = new StartupInfoEx { Info = new StartupInfo { Size = Marshal.SizeOf<StartupInfoEx>(), Flags = 0x100 }, Attributes = attributes };
-            // Never accept an executable or shell script in the IPC launch frame.
-            var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-            var command = new StringBuilder($"\"{executable}\" -NoLogo");
+            var executable = Executable;
+            var command = new StringBuilder($"\"{executable}\" -NoLogo{testArguments}");
             // Final privileged boundary, after inherited and session variables
             // were merged. Never let either source inject a CLR profiler, startup
             // hook or runtime override before the first interactive command.
@@ -107,7 +120,7 @@ internal sealed class ConPty : IDisposable
                         // Ack means the bytes reached the ConPTY pipe, not that a
                         // shell command executed. Pending application bytes stay
                         // bounded until this exact acknowledgement.
-                        await write.Send(new { type = "ack", id = write.Id });
+                        await write.Send(Wire.Object(("type", "ack"), ("id", write.Id)));
                     }
                 }
                 catch { await Close(); }
@@ -122,7 +135,7 @@ internal sealed class ConPty : IDisposable
             if (console != IntPtr.Zero)
             {
                 var failedConsole = console; console = IntPtr.Zero;
-                if (!Task.Run(() => ClosePseudoConsole(failedConsole)).Wait(TimeSpan.FromSeconds(5))) Environment.Exit(1);
+                if (!Task.Run(() => this.consoles.Close(failedConsole)).Wait(TimeSpan.FromSeconds(5))) Environment.Exit(1);
             }
             throw;
         }
@@ -139,7 +152,7 @@ internal sealed class ConPty : IDisposable
         var id = value.GetProperty("id").GetInt64();
         var text = value.GetProperty("data").GetString() ?? "";
         var data = Wire.Utf8.GetBytes(text);
-        if (id <= lastInput || data.Length is < 1 or > 65536 || text.Contains('\0')) throw new InvalidDataException("Invalid input.");
+        if (id <= lastInput || data.Length is < 1 or > 65536) throw new InvalidDataException("Invalid input.");
         if (Interlocked.Add(ref inputBytes, data.Length) > 131072 || !writes.Writer.TryWrite((data, id, send))) throw new InvalidDataException("Input queue full.");
         lastInput = id;
     }
@@ -150,7 +163,7 @@ internal sealed class ConPty : IDisposable
         lock (closeLock)
         {
             if (closing != null) return;
-            Marshal.ThrowExceptionForHR(ResizePseudoConsole(console, Dimensions(value)));
+            Marshal.ThrowExceptionForHR(consoles.Resize(console, Dimensions(value)));
         }
     }
     internal Task WaitForExit(CancellationToken cancel) => Task.Run(async () =>
@@ -174,7 +187,7 @@ internal sealed class ConPty : IDisposable
             }
             // Kernel job termination is now confirmed for all members. Keep output
             // draining while ClosePseudoConsole flushes; never kill by PID.
-            if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
+            if (console != IntPtr.Zero) { consoles.Close(console); console = IntPtr.Zero; }
         });
     }
     public void Dispose()
@@ -184,7 +197,6 @@ internal sealed class ConPty : IDisposable
         job.Dispose(); process.Dispose(); input.Dispose(); Output.Dispose();
     }
     private static void Check(bool value) { if (!value) throw new Win32Exception(Marshal.GetLastWin32Error()); }
-    [StructLayout(LayoutKind.Sequential)] private struct Coord { public short X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct StartupInfo { public int Size; public IntPtr Reserved, Desktop, Title; public uint X, Y, XSize, YSize, XChars, YChars, Fill, Flags; public short Show, ReservedSize; public IntPtr Reserved2, In, Out, Error; }
     [StructLayout(LayoutKind.Sequential)] private struct StartupInfoEx { public StartupInfo Info; public IntPtr Attributes; }
     [StructLayout(LayoutKind.Sequential)] private struct ProcessInfo { public IntPtr Process, Thread; public uint Pid, Tid; }
@@ -192,22 +204,34 @@ internal sealed class ConPty : IDisposable
     [StructLayout(LayoutKind.Sequential)] private struct JobAccounting { public long UserTime, KernelTime, PeriodUserTime, PeriodKernelTime; public uint PageFaults, TotalProcesses, ActiveProcesses, TerminatedProcesses; }
     [StructLayout(LayoutKind.Sequential)] private struct IoCounters { public ulong ReadOperations, WriteOperations, OtherOperations, ReadBytes, WriteBytes, OtherBytes; }
     [StructLayout(LayoutKind.Sequential)] private struct JobLimits { public BasicLimits Basic; public IoCounters Io; public nuint ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory; }
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CreatePipe(out SafeFileHandle read, out SafeFileHandle write, IntPtr attributes, uint size);
-    [DllImport("kernel32.dll")] private static extern int CreatePseudoConsole(Coord size, SafeFileHandle input, SafeFileHandle output, uint flags, out IntPtr console);
-    [DllImport("kernel32.dll")] private static extern int ResizePseudoConsole(IntPtr console, Coord size);
-    [DllImport("kernel32.dll")] private static extern void ClosePseudoConsole(IntPtr console);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateProcess(string application, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref StartupInfoEx startup, out ProcessInfo info);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, uint flags, ref nuint size);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, nuint size, IntPtr previous, IntPtr returned);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll")] private static extern void DeleteProcThreadAttributeList(IntPtr list);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint ResumeThread(SafeFileHandle thread);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern SafeFileHandle CreateJobObject(IntPtr attributes, string? name);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool SetInformationJobObject(SafeFileHandle job, int infoClass, ref JobLimits limits, uint size);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool QueryInformationJobObject(SafeFileHandle job, int infoClass, out JobAccounting accounting, uint size, IntPtr returned);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool AssignProcessToJobObject(SafeFileHandle job, SafeFileHandle process);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateJobObject(SafeFileHandle job, uint code);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool TerminateProcess(SafeFileHandle process, uint code);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetProcessTimes(SafeFileHandle process, out long creation, out long exit, out long kernel, out long user);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern bool GetExitCodeProcess(SafeFileHandle process, out uint code);
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [DllImport("kernel32.dll", SetLastError = true)] private static extern uint WaitForSingleObject(SafeFileHandle process, uint milliseconds);
 }

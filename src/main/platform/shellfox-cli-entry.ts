@@ -20,8 +20,6 @@ import { applyRuntimeContext, resolveRuntimeContext } from '../../cli/runtime-co
 import { managerControlRequest } from '../../cli/control';
 import { sessionNamespaces } from '../../cli/session';
 import { trailingHelpRequested } from '../../cli/global-values';
-import { parseUpdateArgs, runHeadlessUpdate } from '../../cli/update';
-import { forwardHeadlessUpdate, watchUpdateParent } from '../../cli/update-activation';
 declare const __SHELLFOX_VERSION__: string;
 let foregroundHostSettled = false;
 function decodeArguments(argv: string[]): string[] {
@@ -48,8 +46,6 @@ export async function runShellfoxCli(argv: string[]): Promise<number> {
   let restoreContext = () => {};
   try {
     argv = decodeArguments(argv); json = argv.includes('--json');
-    const forwarded = await forwardHeadlessUpdate(argv, __filename);
-    if (forwarded !== null) return forwarded;
     let defaultData: string | undefined;
     if (argv[0] === '--shellfox-default-user-data') {
       if (!argv[1] || /[\0\r\n]/.test(argv[1])) throw new CliUsageError('Invalid launcher user data directory.');
@@ -89,16 +85,6 @@ export async function runShellfoxCli(argv: string[]): Promise<number> {
     }
     const runtimeContext = await resolveRuntimeContext(__filename);
     restoreContext = applyRuntimeContext(runtimeContext);
-    if (args[0] === 'update') {
-      const update = parseUpdateArgs(args.slice(1), options.host);
-      if (runtimeContext.headless) {
-        const result = await runHeadlessUpdate({ entry: __filename, current: __SHELLFOX_VERSION__, ...update });
-        printValue(json ? result : result.message, json, process.stdout); return 0;
-      }
-      if (json) throw new CliUsageError('Desktop updates use api getUpdateStatus or api downloadUpdate for JSON automation.');
-      const code = await dispatchDesktopLaunch(args); if (code !== null) return code;
-      throw new CliFailure('UNSUPPORTED', 'This desktop CLI cannot install updates directly. Use the installed desktop launcher or the in-app updater. Headless deployments need the separate headless release package.');
-    }
     if (args[0] === 'host' && args[1] === 'service') {
       const result = await runHostService(args.slice(2), userData, options);
       if (json) printValue(result, true, process.stdout); return 0;
@@ -154,7 +140,6 @@ export async function runShellfoxCli(argv: string[]): Promise<number> {
   finally { try { await client?.close(); } finally { restoreContext(); } }
 }
 if (require.main === module) {
-  watchUpdateParent();
   void runShellfoxCli(process.argv.slice(2)).then(async code => {
   process.exitCode = code;
   if (foregroundHostSettled) {

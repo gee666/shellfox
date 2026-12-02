@@ -1,18 +1,16 @@
 {
   "name": "@shellfox/mobile",
-  "version": "0.9.15",
+  "version": "0.10.0-beta.7",
   "private": true,
   "scripts": {
-    "start": "node ../scripts/mobile-terminal.mjs && react-native start",
-    "android": "node ../scripts/mobile-terminal.mjs && react-native run-android",
-    "ios": "node ../scripts/mobile-terminal.mjs && react-native run-ios",
-    "typecheck": "node ../scripts/mobile-terminal.mjs && tsc --noEmit"
+    "start": "react-native start",
+    "android": "react-native run-android",
+    "ios": "react-native run-ios",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-clipboard/clipboard": "1.16.3",
-    "@xterm/addon-fit": "0.11.0",
-    "@xterm/xterm": "6.0.0",
     "fast-text-encoding": "1.0.6",
     "marked": "^18.1.3",
     "parse5": "8.0.1",
@@ -39,6 +37,22 @@
     "@types/prismjs": "1.26.5",
     "@types/react": "19.2.14",
     "typescript": "5.9.3"
+  },
+  "codegenConfig": {
+    "name": "ShellfoxRustSpecs",
+    "type": "all",
+    "jsSrcsDir": "./src/rust-client/specs",
+    "android": {
+      "javaPackageName": "com.shellfox.mobile"
+    },
+    "ios": {
+      "componentProvider": {
+        "ShellfoxRustTerminal": "ShellfoxRustTerminalComponentView"
+      },
+      "modulesProvider": {
+        "NativeShellfoxRustClient": "ShellfoxRustClient"
+      }
+    }
   },
   "engines": {
     "node": ">=22.11.0"

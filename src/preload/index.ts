@@ -94,9 +94,6 @@ const api: ManagerApi = {
   resolveDirectory: input => request('resolveDirectory', input),
   createDirectory: input => request('createDirectory', input),
   completeDirectory: input => request('completeDirectory', input),
-  getUpdateStatus: () => request('getUpdateStatus', {}),
-  downloadUpdate: () => request('downloadUpdate', {}),
-  installUpdate: input => request('installUpdate', input),
   subscribe(listener: (event: ChangedEvent) => void): () => void {
     if (typeof listener !== 'function') return () => {};
     const receive = (_event: unknown, value: unknown) => {

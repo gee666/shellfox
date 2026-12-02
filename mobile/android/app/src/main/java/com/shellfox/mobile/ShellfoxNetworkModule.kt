@@ -1,6 +1,5 @@
 package com.shellfox.mobile
 
-import android.os.PowerManager
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -17,10 +16,7 @@ import java.util.concurrent.RejectedExecutionException
 /** Promise strings contain the Go library's bounded JSON, never SDK diagnostics. */
 class ShellfoxNetworkModule(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   private val control = executor(1)
-  // No operation queue: a queued terminal mutation could run after JS timed out.
-  private val requests = immediateExecutor(12, "ShellfoxNetworkRequest")
-  // Polls cannot occupy operation workers. Idle poll threads expire after a minute.
-  private val polls = immediateExecutor(64, "ShellfoxNetworkPoll")
+  private val discovery = immediateExecutor(12, "ShellfoxDiscovery")
   @Volatile private var invalidated = false
   private val networkProvider = AndroidNetworkProvider(context)
 
@@ -83,6 +79,18 @@ class ShellfoxNetworkModule(context: ReactApplicationContext) : ReactContextBase
   }
 
   @ReactMethod
+  fun startWithControlServer(hostname: String, controlURL: String, promise: Promise) = submit(control, promise, start = true) {
+    val originBytes = controlURL.toByteArray(Charsets.UTF_8)
+    require(originBytes.size <= 2048)
+    // State isolation only, never a URL validator or authority stamp.
+    val stateId = java.security.MessageDigest.getInstance("SHA-256").digest(originBytes)
+      .take(16).joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+    val directory = File(reactApplicationContext.noBackupFilesDir, "shellfox-tailscale-loopback-$stateId")
+    Mobile.startWithControlServer(directory.absolutePath, hostname, controlURL)
+    Mobile.status()
+  }
+
+  @ReactMethod
   fun status(promise: Promise) = submit(control, promise) { Mobile.status() }
 
   @ReactMethod
@@ -92,22 +100,7 @@ class ShellfoxNetworkModule(context: ReactApplicationContext) : ReactContextBase
   }
 
   @ReactMethod
-  fun peers(promise: Promise) = submit(requests, promise) { Mobile.peers() }
-
-  @ReactMethod
-  fun hosts(promise: Promise) = submit(requests, promise) { Mobile.hosts() }
-
-  @ReactMethod
-  fun request(peerId: String, path: String, body: String, promise: Promise) = submit(if (path == "/v1/events") polls else requests, promise) {
-    // Finish a foreground-started approval POST across screen-off. Never keep an idle client awake.
-    val wakeLock = if (path == "/v1/pair") {
-      reactApplicationContext.getSystemService(PowerManager::class.java)
-        ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Shellfox:PairApproval")
-        ?.apply { acquire(35_000L) }
-    } else null
-    try { Mobile.request(peerId, path, body) }
-    finally { if (wakeLock?.isHeld == true) wakeLock.release() }
-  }
+  fun hosts(promise: Promise) = submit(discovery, promise) { Mobile.hosts() }
 
   @ReactMethod
   fun stop(promise: Promise) = submit(control, promise) {
@@ -129,8 +122,7 @@ class ShellfoxNetworkModule(context: ReactApplicationContext) : ReactContextBase
       try { Mobile.stop() } catch (_: Exception) { /* Bridge is already closed. */ }
     }, "ShellfoxNetworkStop").apply { isDaemon = true }.start()
     control.shutdown()
-    requests.shutdown()
-    polls.shutdown()
+    discovery.shutdown()
     super.invalidate()
   }
 }

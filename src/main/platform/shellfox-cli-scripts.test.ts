@@ -122,5 +122,5 @@ it.skipIf(!linuxNode)('runs the native Linux CLI with path spaces, latest conten
   expect(result.stdout.split('\0').slice(0, -1)).toEqual(literalArgs);
   await writeFile(file, 'printf "latest Linux"');
   expect((await invoke(['cmd', 'linuxargs'])).stdout).toBe('latest Linux');
-  await expect(invoke(['update', '--nope'])).rejects.toMatchObject({ code: 2 });
+  await expect(invoke(['unknown'])).rejects.toMatchObject({ code: 2 });
 }, 30000);

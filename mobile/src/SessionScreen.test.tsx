@@ -10,7 +10,7 @@ import { RemoteClientError } from './client';
 import { TestTransport } from './client/test-fixtures';
 import type { MachineView, ShellfoxModel } from './useShellfox';
 import type { MenuConfig } from './ActionMenu';
-import type { TerminalBridgeState } from './terminal/bridge';
+import type { TerminalViewState } from './terminal/terminal-view-props';
 import { TerminalOperationError } from './terminal/errors';
 import { SessionScreen, type SessionControlIntent } from './SessionScreen';
 
@@ -18,7 +18,7 @@ type NativeProps = {
   children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; disabled?: boolean;
   onPress?: () => void; onLongPress?: () => void; testID?: string;
 };
-type TerminalProps = { tabId: string; onFileOpen?: (target: { path: string; line?: number; column?: number }) => void; readOnly?: boolean; takeoverIntent?: string; onTakeoverIntentConsumed?: (id: string) => void; onError: (error: Error) => void; onState: (state: TerminalBridgeState) => void };
+type TerminalProps = { tabId: string; onFileOpen?: (target: { path: string; line?: number; column?: number }) => void; readOnly?: boolean; takeoverIntent?: string; onTakeoverIntentConsumed?: (id: string) => void; onError: (error: Error) => void; onState: (state: TerminalViewState) => void };
 let terminalProps: TerminalProps | null = null;
 vi.mock('react-native', () => ({
   Alert: { alert: vi.fn() },
@@ -34,6 +34,8 @@ vi.mock('./ui', () => ({
   Note: ({ children }: NativeProps) => <span>{children}</span>,
 }));
 vi.mock('./terminal/TerminalView', () => ({ TerminalView: (props: TerminalProps) => { terminalProps = props; return <div data-testid="terminal" data-tab={props.tabId} data-readonly={props.readOnly} />; } }));
+vi.mock('./SwipeView', () => ({ SwipeView: ({ children, onRight }: { children: ReactNode; onRight?: () => void }) =>
+  <div>{onRight && <button onClick={onRight}>Swipe right</button>}{children}</div> }));
 vi.mock('./ActionMenu', () => ({ ActionMenu: ({ menu, close }: { menu: MenuConfig; close: () => void }) => (
   <div role="dialog">{menu.actions.map(action => <button key={action.title} onClick={() => { close(); action.action(); }}>{action.title}</button>)}</div>
 ) }));
@@ -78,6 +80,14 @@ describe('compact terminal chrome', () => {
     expect(f.openFiles).toHaveBeenCalledExactlyOnceWith({ sessionId: f.item.id, tabId: f.item.tabs[0].id });
     expect(screen.getByTestId('terminal')).toBeInTheDocument();
     expect(terminalProps?.takeoverIntent).toBeUndefined();
+  });
+  it('resumes Files for the active tab on a right swipe, only while connected', async () => {
+    const f = setup();
+    await press('Swipe right');
+    expect(f.openFiles).toHaveBeenCalledExactlyOnceWith({ sessionId: f.item.id, tabId: f.item.tabs[0].id }, true);
+    expect(screen.getByTestId('terminal')).toBeInTheDocument();
+    f.update({ state: { ...f.machine.state, status: 'disconnected' } });
+    expect(screen.queryByRole('button', { name: 'Swipe right' })).toBeNull();
   });
   it('opens terminal file targets in the full-screen Files view', () => {
     const f = setup();
@@ -234,10 +244,16 @@ describe('compact terminal chrome', () => {
     expect(f.request).not.toHaveBeenCalledWith('addTab', expect.anything());
     expect(f.item.tabs[0].lifecycle).toBe(lifecycle);
   });
+  it('attaches a tab whose shell is not running yet, as after a host restart', () => {
+    const item = session(); item.tabs[0].lifecycle = 'launch-uncertain'; delete item.tabs[0].generation;
+    setup(true, item);
+    expect(screen.getByTestId('terminal')).toHaveAttribute('data-tab', item.tabs[0].id);
+  });
   it('never mounts closed tabs and opens the new default shell without a stale global warning', async () => {
     const item = session(); item.tabs[0].lifecycle = 'closed';
     const f = setup(true, item);
     expect(screen.queryByTestId('terminal')).toBeNull(); expect(f.model.report).not.toHaveBeenCalled();
+    expect(screen.getByText('This terminal has exited.')).toBeInTheDocument();
     expect(screen.queryByText('No open terminal.')).toBeNull();
     const added = newLiveSession(item); f.request.mockResolvedValueOnce(success(added));
     vi.mocked(f.model.refresh).mockImplementation(async () => { f.replace(added); });

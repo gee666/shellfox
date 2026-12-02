@@ -16,8 +16,13 @@ vi.mock('react-native', () => ({
   AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
 }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: native.start, request: native.request }, networkStatus: native.status, discoverHosts: native.hosts,
+  nativeNetwork: { start: native.start }, networkStatus: native.status, discoverHosts: native.hosts,
 }));
+vi.mock('./rust-client/create-client', async () => {
+  const { RemoteClient } = await import('./client/client');
+  return { createNativeClient: (peerId: string, options: import('./client/host-client').RemoteClientOptions) =>
+    new RemoteClient(peerId, { request: native.request }, options) };
+});
 vi.mock('./preferences', () => ({
   defaultPreferences: { hostname: 'phone', fontSize: 14, remembered: [] },
   loadPreferences: native.load, savePreferences: vi.fn(),

@@ -41,7 +41,8 @@ vi.mock('react-native', () => ({
   Image: ({ accessibilityLabel }: NativeProps) => <div role="img" aria-label={accessibilityLabel} />,
   FlatList: React.forwardRef((props: ListProps, ref: React.ForwardedRef<{ scrollToOffset: typeof scroll }>) => {
     listProps = props; React.useImperativeHandle(ref, () => ({ scrollToOffset: scroll }));
-    useEffect(() => { props.onContentSizeChange(); }, [props.data]);
+    // Native lays out content before any user scroll; a passive effect could still be pending when a test scrolls.
+    React.useLayoutEffect(() => { props.onContentSizeChange(); }, [props.data]);
     return <div>{props.data.length ? props.data.map(item => <div key={item.path}>{props.renderItem({ item })}</div>) : props.ListEmptyComponent}</div>;
   }),
 }));

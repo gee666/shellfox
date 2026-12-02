@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import path from 'node:path';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, writeFile, rm, access, readdir, readFile, chmod, cp, stat, realpath } from 'node:fs/promises';
-import { execFile } from 'node:child_process';
+import { execFile } from './child-process.mjs';
 import { promisify } from 'node:util';
 import { stageSshRuntime, fileSha256 } from './ssh-runtime.mjs';
 import { run } from './common.mjs';
@@ -41,7 +41,11 @@ test('Windows ships the self-contained elevated ConPTY helper outside ASAR on bo
   }
   assert.ok(!config('linux', 'x64').packagerConfig.extraResource.some(file => file.includes('elevated-terminal')));
   const build = readFileSync('scripts/terminal-native.mjs', 'utf8');
-  assert.ok(build.includes("'win-' + process.arch")); assert.ok(build.includes("'--self-contained', 'true'"));
+  assert.ok(build.includes("'win-' + arch")); assert.ok(build.includes("'--self-contained', 'true'"));
+  assert.ok(build.includes('windowsBuildOptions(process.argv.slice(2))'));
+  assert.ok(build.includes("aot ? 'tmp/terminal-native-aot' : 'tmp/terminal-native'"));
+  assert.ok(build.includes('if (arch === process.arch)'));
+  assert.ok(build.includes("run(helper, ['probe']"));
   const project = readFileSync('native/Shellfox.ElevatedTerminal/Shellfox.ElevatedTerminal.csproj', 'utf8');
   assert.ok(!project.includes('ForSelfExtract')); assert.ok(!project.includes('<PublishSingleFile>true'));
 });
@@ -52,12 +56,12 @@ test('Debian installs an owned launcher, setuid sandbox and guarded unconfined A
  assert.ok(postinst.includes('chmod 4755'));assert.ok(postinst.includes('chown root:root'));assert.ok(postinst.includes('apparmor_restrict_unprivileged_userns'));assert.ok(postinst.includes('abi/4.0'));assert.ok(postinst.includes('flags=(unconfined)'));assert.ok(postinst.includes('userns,'));assert.ok(postrm.includes('apparmor_parser -R'));assert.ok(!postinst.includes('--no-sandbox'));
  assert.ok(readFileSync(options.desktopTemplate,'utf8').includes('Exec=/usr/lib/shellfox/shellfox'));assert.ok(!readFileSync(options.desktopTemplate,'utf8').includes('%U'));
 });
-test('Debian ships the launcher with its update script, which the launcher routes to', () => {
+test('Debian ships the launcher, which routes every command to the CLI', () => {
   const c = config('linux', 'x64').packagerConfig;
-  assert.deepEqual([...c.extraResource], [path.resolve('resources/linux/shellfox-launcher'), path.resolve('src/main/update/shellfox-update.sh'), path.resolve('tmp/build/cli'), path.resolve('tmp/package-resources/tailscale')]);
-  for (const file of c.extraResource.slice(0,2)) assert.ok(existsSync(file));
+  assert.deepEqual([...c.extraResource], [path.resolve('resources/linux/shellfox-launcher'), path.resolve('tmp/build/cli'), path.resolve('tmp/package-resources/tailscale')]);
+  assert.ok(existsSync(c.extraResource[0]));
   const launcher = readFileSync(c.extraResource[0], 'utf8');
-  assert.ok(launcher.includes('exec /bin/sh "$shellfox_root/resources/shellfox-update.sh" "$@"'));
+  assert.ok(!launcher.includes('shellfox-update'));
   assert.ok(launcher.includes('/resources/cli/main/cli.cjs'));
   assert.ok(launcher.includes('export SHELLFOX_RESOURCES_PATH="$shellfox_root/resources"'));
   assert.ok(!launcher.includes('mode=show') && !launcher.includes('setsid'));
@@ -67,6 +71,38 @@ test('Debian ships the launcher with its update script, which the launcher route
     .includes('install -m 755 "$root/resources/shellfox-launcher" /usr/bin/shellfox'));
 });
 const launcherShell = process.platform === 'win32' ? path.join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe') : '/bin/sh';
+test('the Rust Debian launcher runs the CLI, preserves its exit status and streams, and starts desktop launches in the background', { skip: !existsSync(launcherShell) }, async () => {
+  await mkdir('tmp', { recursive: true });
+  const prefix = await mkdtemp(path.resolve('tmp/rust package '));
+  const posix = value => process.platform === 'win32' ? value.replace(/^([A-Za-z]):/, (_, drive) => '/' + drive.toLowerCase()).replaceAll('\\', '/') : value;
+  try {
+    const bin = path.join(prefix, 'usr/bin'), lib = path.join(prefix, 'usr/lib/shellfox');
+    await mkdir(bin, { recursive: true }); await mkdir(lib, { recursive: true });
+    const source = 'resources/linux/shellfox-rust-launcher';
+    assert.doesNotMatch(await readFile(source, 'utf8'), /\/usr\/lib\/shellfox/);
+    await cp(source, path.join(bin, 'shellfox')); await chmod(path.join(bin, 'shellfox'), 0o755);
+    const desktopLog = path.join(prefix, 'desktop.log');
+    await writeFile(path.join(lib, 'shellfox'), `#!/bin/sh\nprintf "desktop:%s %s\\n" "$1" "$2" > '${posix(desktopLog)}'\n`, { mode: 0o755 });
+    await writeFile(path.join(lib, 'shellfox-cli'), '#!/bin/sh\nIFS= read -r data\nprintf "%s:%s\\n" "$1" "$data"\nprintf "%s\\n" "$2" >&2\nexit 7\n', { mode: 0o755 });
+    const opts = { timeout: 5000, env: { ...process.env, FIXTURE_BIN: posix(bin) } };
+    const command = args => promisify(execFile)(launcherShell, ['-c', 'export PATH="$FIXTURE_BIN:$PATH"; ' + args], opts);
+    for (const [args, expected] of [['--new-session', 'desktop:--new-session '], ["start '/a b'", 'desktop:start /a b']]) {
+      await rm(desktopLog, { force: true });
+      assert.equal((await command(`shellfox ${args}`)).stdout, '');
+      const deadline = Date.now() + 5000;
+      while (!existsSync(desktopLog) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal((await readFile(desktopLog, 'utf8')).trim(), expected.trim());
+    }
+    await assert.rejects(command(`printf 'in\\n' | shellfox session list`), error => {
+      assert.equal(error.code, 7); assert.equal(error.stdout.trim(), 'session:in'); assert.equal(error.stderr.trim(), 'list');
+      return true;
+    });
+    await assert.rejects(command(`printf 'stdin\\n' | shellfox ssh 'profile name'`), error => {
+      assert.equal(error.code, 7); assert.equal(error.stdout.trim(), 'ssh:stdin'); assert.equal(error.stderr.trim(), 'profile name');
+      return true;
+    });
+  } finally { await rm(prefix, { recursive: true, force: true }); }
+});
 test('the real Debian launcher delegates help, canonical groups and rejected aliases to the universal CLI', { skip: !existsSync(launcherShell), timeout: 120000 }, async () => {
   const exec = promisify(execFile);
   const posix = value => process.platform === 'win32' ? value.replace(/^([A-Za-z]):/, (_, drive) => '/' + drive.toLowerCase()).replaceAll('\\', '/') : value;
@@ -91,7 +127,6 @@ printf '%s\\n' gui "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"
 `);
     await chmod(path.join(appRoot, 'shellfox'), 0o755); await writeFile(helper, 'fixture');
     await writeFile(gui, 'require("node:fs").writeFileSync(process.env.SHELLFOX_TEST_GUI_LOG,JSON.stringify({args:process.argv.slice(2),runAsNode:process.env.ELECTRON_RUN_AS_NODE??null}));');
-    await writeFile(path.join(appRoot, 'resources', 'shellfox-update.sh'), '#!/bin/sh\nprintf "%s\\n" updater "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"\nexit 23\n');
     const shipped = config('linux', 'x64').packagerConfig.extraResource.find(file => path.basename(file) === 'shellfox-launcher');
     const source = await readFile(shipped, 'utf8');
     const binding = /export SHELLFOX_CLI_LAUNCH=([^\r\n]+)/.exec(source)[1];
@@ -108,30 +143,19 @@ printf '%s\\n' gui "\${ELECTRON_RUN_AS_NODE-unset}" "$@" > "$SHELLFOX_TEST_LOG"
       catch (error) { if (typeof error.code !== 'number') throw error; return error; }
     };
     await exec(launcherShell, ['-n', posix(launcher)], { timeout: 5000 });
-    const removed = ['start', 'add', 'new', 'create', 'ls', 'list', 'stats', 'status', 'processes', 'delete', 'settle', 'unsettle', 'tab'];
-    const jsonUpdates = [['update', '--json'], ['--json', 'update'], ['update', '--check', '--json'], ['update', '--json', '--check'], ['--host', 'local', 'update', '--json'], ['--yes', 'update', '--json']];
-    const helpUpdates = ['--help', '-h', 'help'].flatMap(help => [['update', help], ['update', '--check', help]]);
+    const removed = ['start', 'add', 'new', 'create', 'update', 'ls', 'list', 'stats', 'status', 'processes', 'delete', 'settle', 'unsettle', 'tab'];
     const helperCommands = [[], ...removed.map(command => [command]), ['session', 'list', '--name', 'two words'],
       ['ss', 'stats', '--current'], ['sessions', 'processes', marker], ['tm', 'create'], ['terminals', 'write', marker, 'literal & $(touch unsafe) % !'],
       ['session', 'rename', marker, 'title "quotes"'], ['commands', 'script', '', '--json'], ['ssh', '--profile', 'prod'],
-      ['--version'], ['-v'], ['help', 'session'], ['session', 'create', '--help'], ['unknown'], ['update', '--bad'], ...jsonUpdates, ...helpUpdates];
+      ['--version'], ['-v'], ['help', 'session'], ['session', 'create', '--help'], ['unknown'], ['update', '--check']];
     for (const args of helperCommands) {
       const result = await invoke(args); assert.equal(result.code, 17, JSON.stringify(args) + ': ' + result.stderr);
       assert.equal(await readFile(log, 'utf8'), ['helper', '1', marker, posix(path.join(appRoot, 'resources')), 'unset', 'unset', posix(helper), ...args, ''].join('\n'));
-    }
-    for (const args of [[], ['--check']]) {
-      assert.equal((await invoke(['update', ...args])).code, 23);
-      assert.equal(await readFile(log, 'utf8'), ['updater', 'unset', ...args, ''].join('\n'));
     }
     await build({ entryPoints: ['src/main/platform/shellfox-cli-entry.ts'], outfile: helper, bundle: true, platform: 'node', format: 'cjs',
       packages: 'external', loader: { '.sh': 'text', '.ps1': 'text' }, define: { __SHELLFOX_VERSION__: '"test"' } });
     assert.equal((await invoke([], true)).code, 0); assert.match((await invoke([], true)).stdout, /^Session$/m);
     for (const command of removed) { assert.equal((await invoke([command], true)).code, 2, command); await assert.rejects(access(log), { code: 'ENOENT' }); }
-    for (const args of jsonUpdates) {
-      const result = await invoke(args, true); assert.equal(result.code, 2, JSON.stringify(args)); assert.equal(result.stderr, '');
-      assert.equal(JSON.parse(result.stdout).error.code, 'VALIDATION'); await assert.rejects(access(log), { code: 'ENOENT' });
-    }
-    for (const help of ['--help', '-h', 'help']) { const result = await invoke(['update', help], true); assert.equal(result.code, 0); assert.match(result.stdout, /^Update$/m); assert.match(result.stdout, /future launches/); }
     const folder = path.join(root, "project 'quotes' & % !"); await mkdir(folder); await mkdir(path.join(root, '--leading')); await mkdir(path.join(root, '-'));
     const canonicalRoot = await realpath(root);
     for (const namespace of ['session', 'ss', 'sessions']) for (const target of [undefined, path.basename(folder), '--leading', '-']) {
@@ -264,19 +288,29 @@ test('node-pty prerequisite refuses Debug and prebuild loader fallback instead o
     const rebuild = readFileSync('scripts/rebuild.mjs', 'utf8');
     const postInstall = rebuild.indexOf("runNode('node_modules/node-pty/scripts/post-install.js'");
     const prepare = rebuild.indexOf('prepareDarwinPtyHelper(ptyDir)');
-    const smoke = rebuild.indexOf("runNode('node_modules/electron/cli.js'");
+    const smoke = rebuild.indexOf("runNode('node_modules/electron/cli.js', ['scripts/native-load-smoke.cjs']");
     assert.ok(postInstall >= 0 && postInstall < prepare && prepare < smoke);
-    assert.ok(readFileSync('src/main/terminal/supervisor-native.test.ts', 'utf8').includes('verifyBuiltUnixPty(require)'));
-    assert.ok(readFileSync('scripts/native-load-smoke.cjs', 'utf8').includes("pty.spawn('/bin/sh', ['-c', 'exit 7']"));
+    const nativeSmoke = readFileSync('scripts/native-load-smoke.cjs', 'utf8');
+    assert.match(nativeSmoke, /verifyBuiltUnixPty\(require\);\s+const pty = require\('node-pty'\);/);
+    assert.match(nativeSmoke, /pty\.spawn\('\/bin\/sh', \['-c', 'exit 7'\]/);
+    assert.match(nativeSmoke, /assert\.equal\(event\.exitCode, 7\)/);
   } finally { await rm(scratch, { recursive: true, force: true }); }
 });
-test('Darwin release collects packaged close diagnostics before independent lifecycle regression', () => {
+test('Rust desktop release smokes extracted installers on both Mac architectures before upload', () => {
   const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
-  assert.ok(workflow.includes('id: make'));
-  assert.ok(workflow.indexOf('- name: Packaged native smoke\n') < workflow.indexOf('- name: macOS supervisor lifecycle regression'));
-  const lifecycle = workflow.slice(workflow.indexOf('- name: macOS supervisor lifecycle regression'), workflow.indexOf('- name: Upload build failure diagnostics'));
-  assert.ok(lifecycle.includes("!cancelled() && matrix.platform == 'darwin' && steps.make.outcome == 'success'"));
-  assert.ok(!lifecycle.includes('continue-on-error'));
+  const job = /^  package:\r?\n([\s\S]*?)(?=^  release:)/m.exec(workflow)?.[1];
+  assert.ok(job, 'Missing desktop package job');
+  assert.match(job, /platform: darwin, arch: arm64, target: aarch64-apple-darwin/);
+  assert.match(job, /platform: darwin, arch: x64, target: x86_64-apple-darwin/);
+  const steps = job.split(/^      - /m);
+  const build = steps.findIndex(step => /^\s+run: node scripts\/package-rust\.mjs\s*$/m.test(step));
+  const smoke = steps.findIndex(step => /^\s+run: node scripts\/package-rust-smoke\.mjs\s*$/m.test(step));
+  const upload = steps.findIndex(step => /^uses: actions\/upload-artifact@/m.test(step));
+  assert.ok(build >= 0 && build < smoke && smoke < upload, 'Build, smoke, then upload the Rust installers');
+  assert.match(steps[upload], /^\s+path: tmp\/rust-installers\/\s*$/m);
+  for (const index of [build, smoke, upload]) {
+    assert.doesNotMatch(steps[index], /^\s+(?:if|continue-on-error):/m, 'Each step must run on every target and require the prior steps to pass');
+  }
 });
 test('Darwin helper source contracts point to existing backend-owned sources', () => {
   for (const helper of darwinHelpers) {

@@ -25,7 +25,7 @@ beforeEach(()=>{state.handler=undefined;state.removed=false;});
 it('returns a specific PuTTY import error rather than the generic IPC toast',async()=>{
   const {window,event,service}=fixture();const read=vi.spyOn(putty,'readPuttySessions').mockRejectedValue(new Error('PuTTY sessions exceed the 8 MiB import limit.'));
   try{
-    installIpc(window,url,service,undefined,undefined,new SshProfileStore(path.resolve('tmp/ssh-ipc-import-unused')));
+    installIpc(window,url,service,undefined,new SshProfileStore(path.resolve('tmp/ssh-ipc-import-unused')));
     expect(await state.handler!(event,{version:1,method:'importPuttySessions',payload:{}})).toMatchObject({ok:false,error:{code:'STORAGE_FAILED',message:'PuTTY import failed: PuTTY sessions exceed the 8 MiB import limit.'}});
   }finally{read.mockRestore();}
 });
@@ -103,7 +103,7 @@ it('routes narrow global environment writes only from trusted validated requests
 it('routes SSH storage through trusted validated IPC without exposing the saved password',async()=>{
   await mkdir('tmp',{recursive:true});const directory=await mkdtemp(path.resolve('tmp/ssh-ipc-'));
   try {
-    const {window,event,service}=fixture(),store=new SshProfileStore(directory);installIpc(window,url,service,undefined,undefined,store);
+    const {window,event,service}=fixture(),store=new SshProfileStore(directory);installIpc(window,url,service,undefined,store);
     const request=(method:string,payload:unknown={})=>state.handler!(event,{version:1,method,payload});
     const input={id:'00000000-0000-4000-8000-000000000001',name:'prod',host:'host',port:22,user:'user',password:'private-secret',keyFile:null,remoteCwd:null};
     expect(await request('listSshProfiles')).toEqual({ok:true,value:[]});

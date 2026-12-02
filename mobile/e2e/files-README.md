@@ -31,7 +31,7 @@ Build logs are beside those APKs. Use `qa` or `demo` instead of `both` for a tar
 
 ## Real Windows remote-device proof
 
-`files-remote-entry.js` is a separate, explicit QA bundle. It mounts the production `FilesScreen` and unchanged production `RemoteClient` against a real Windows `RemoteHost`, approvals, HMAC verification, chunk API and filesystem. Windows files are created under `tmp/mobile-real-remote-host/<run>/Windows-host-files`, not an Android in-memory map. The driver verifies native text/image saves on that disk and compares upload/download SHA256 outside Android.
+`files-remote-entry.js` is a separate, explicit QA bundle. It mounts the production `FilesScreen` with the TypeScript v1 `RemoteClient` (`mobile/src/client/client.ts`, a QA and host-compatibility client; the app itself uses the native `RustHostClient`) against a real Windows `RemoteHost`, approvals, HMAC verification, chunk API and filesystem. Windows files are created under `tmp/mobile-real-remote-host/<run>/Windows-host-files`, not an Android in-memory map. The driver verifies native text/image saves on that disk and compares upload/download SHA256 outside Android.
 
 ```powershell
 node mobile/e2e/build-files-android.mjs qa

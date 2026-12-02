@@ -163,7 +163,7 @@ export async function executeCommand(command: Command, host: CliHost, options: G
       if (['forget', 'revoke', 'reject'].includes(command.method) || (command.method === 'configure' && !remoteRequestSchemas.configure.parse(command.payload).enabled)) await requireConfirmation(options, 'remote ' + command.method);
       if (command.method === 'request') {
         const input = remoteForwardRequestSchema.parse(command.payload);
-        if (!isTerminalUploadMethod(input.method) && isDestructive(input.method, input.payload)) await requireConfirmation(options, input.method);
+        if (input.method !== 'getUploadDeleteHours' && input.method !== 'setUploadDeleteHours' && !isTerminalUploadMethod(input.method) && isDestructive(input.method, input.payload)) await requireConfirmation(options, input.method);
       }
       const value = await rawRequest(host, `remote.${command.method}`, command.payload);
       if (command.method === 'request') {

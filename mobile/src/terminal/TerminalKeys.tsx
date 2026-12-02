@@ -14,9 +14,12 @@ import { useTheme, type ThemeColors } from '../theme';
 import { AccessoryButton, KeyboardAccessory, KeyboardAccessoryScroll } from './KeyboardAccessory';
 import { KeyboardIcon } from './KeyboardIcon';
 import type { TerminalKey } from './protocol';
+import { useKeyRepeat } from './useKeyRepeat';
 
 interface Props {
   readOnly?: boolean;
+  /** The Keyboard toggle can be shown while input is not ready yet: the request waits for it. */
+  keyboardToggle?: boolean;
   attach?: React.ReactNode;
   bottomInset: number;
   control: boolean;
@@ -24,7 +27,10 @@ interface Props {
   selection: string;
   onControl: () => void;
   onSelect: () => void;
-  onKey: (key: TerminalKey) => void;
+  /** Resolves when the key is written; a held arrow waits for it before repeating. */
+  onKey: (key: TerminalKey) => Promise<void> | void;
+  /** Brackets a held repeating key; latched modifiers stay on until it ends. */
+  onHold: (held: boolean) => void;
   systemKeyboard: boolean;
   specialKeyboard: boolean;
   onKeyboard: () => void;
@@ -34,11 +40,20 @@ interface Props {
 const keys = [
   ['Esc', 'Escape'],
   ['Tab', 'Tab'],
+] as const;
+const arrows = [
   ['↑', 'ArrowUp'],
   ['↓', 'ArrowDown'],
   ['←', 'ArrowLeft'],
   ['→', 'ArrowRight'],
 ] as const;
+
+/** Unmounting (read-only, closed bar) stops a hold that never saw its release. */
+function RepeatingKey({ label, name, onKey, onHold }:
+  { label: string; name: TerminalKey } & Pick<Props, 'onKey' | 'onHold'>) {
+  const repeat = useKeyRepeat(name, onKey, onHold);
+  return <AccessoryButton label={label} onPress={repeat.tap} hold={repeat} />;
+}
 export function TerminalKeys(props: Props) {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -82,13 +97,15 @@ export function TerminalKeys(props: Props) {
       <KeyboardAccessory bottomInset={props.bottomInset}>
         <KeyboardAccessoryScroll>
           {!props.readOnly && button('Ctrl', props.onControl, props.control)}
-          {!props.readOnly && keys.map(([label, data]) => button(label, () => props.onKey(data)))}
+          {!props.readOnly && keys.map(([label, data]) => button(label, () => { void props.onKey(data); }))}
+          {!props.readOnly && arrows.map(([label, data]) =>
+            <RepeatingKey key={label} label={label} name={data} onKey={props.onKey} onHold={props.onHold} />)}
           {button('Select', props.onSelect, props.selecting)}
           {!props.readOnly && button('Paste', () => { void openPaste(); })}
           {!props.readOnly && props.attach}
         </KeyboardAccessoryScroll>
         {!!props.selection && button(copied ? 'Copied' : 'Copy', copy)}
-        {!props.readOnly && <AccessoryButton label="Keyboard" onPress={props.onKeyboard} active={props.systemKeyboard}>
+        {(props.keyboardToggle ?? !props.readOnly) && <AccessoryButton label="Keyboard" onPress={props.onKeyboard} active={props.systemKeyboard}>
           <KeyboardIcon active={props.systemKeyboard} />
         </AccessoryButton>}
         {!props.readOnly && <AccessoryButton label="Special keys" onPress={props.onSpecialKeyboard} active={props.specialKeyboard}>

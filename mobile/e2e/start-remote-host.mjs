@@ -1,6 +1,6 @@
 // QA-only Windows process launcher. Does not rebuild native files or touch an enrolled tailnet.
 import { build } from 'esbuild';
-import { spawn } from 'node:child_process';
+import { spawn } from '../../scripts/child-process.mjs';
 import { mkdir, readFile, open } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

@@ -1,0 +1,263 @@
+//! Bounded async fact collection from immutable owner evidence, never &Service.
+mod commands;
+#[cfg(test)]
+mod tests;
+use super::*;
+pub(super) use commands::requires_facts;
+use commands::{capabilities_only, recollects_when_stale, required_session};
+use shellfox_runtime::{Identity, Phase};
+use std::{future::Future, pin::Pin, sync::Arc};
+#[derive(Clone)]
+pub struct RuntimeFactIdentity {
+    pub identity: Identity,
+    pub phase: Phase,
+}
+#[derive(Clone)]
+pub struct ManagerFactsRequest {
+    /// Internal response scope only. Snapshot itself always remains complete.
+    pub target_session: Option<SessionId>,
+    /// Actual owner local-only tab exclusions, never a dropped session inventory.
+    pub private_tabs: std::collections::HashSet<shellfox_core::TabId>,
+    pub snapshot: Snapshot,
+    pub settings: shellfox_core::Settings,
+    pub terminals: Vec<RuntimeFactIdentity>,
+    pub cancelled: wire::CancellationToken,
+}
+pub struct ManagerFactsResult {
+    pub facts: ManagerFacts,
+    pub profiles: Option<wire::TerminalProfiles>,
+    pub home: Option<wire::Directory>,
+}
+pub type ManagerFactsFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<ManagerFactsResult, AppError>> + Send + 'a>>;
+/// Implement with actual discovery/owned process providers. Missing evidence
+/// remains absent. No default Running state, copied tab timestamp or numeric-PID authority.
+pub trait ManagerFactsProvider: Send + Sync {
+    fn collect(&self, request: ManagerFactsRequest) -> ManagerFactsFuture<'_>;
+    /// Actual native/system capabilities without the strict V1 session mapper.
+    fn collect_capabilities(&self, _request: ManagerFactsRequest) -> ManagerFactsFuture<'_> {
+        Box::pin(async {
+            Err(capability_unavailable(
+                "independent native capability collection",
+            ))
+        })
+    }
+}
+pub(super) struct FactsJob {
+    pub request: shellfox_remote::OwnerRequest,
+    pub evidence: ManagerFactsRequest,
+    pub result: Result<ManagerFactsResult, AppError>,
+    pub capabilities_only: bool,
+    wake: crate::OwnerWakeSlot,
+    attempt: u8,
+}
+/// Fresh collections for a request whose facts changed underneath it.
+const STALE_RETRIES: u8 = 2;
+pub(super) struct FactsPipeline {
+    pub provider: Arc<dyn ManagerFactsProvider>,
+    pub runtime: tokio::runtime::Handle,
+    pub sender: tokio::sync::mpsc::Sender<FactsJob>,
+    pub receiver: tokio::sync::mpsc::Receiver<FactsJob>,
+    pub pending: usize,
+    stop: wire::CancellationToken,
+}
+impl Drop for FactsPipeline {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+impl FactsPipeline {
+    pub fn new(provider: Arc<dyn ManagerFactsProvider>, runtime: tokio::runtime::Handle) -> Self {
+        let (sender, receiver) = tokio::sync::mpsc::channel(8);
+        Self {
+            provider,
+            runtime,
+            sender,
+            receiver,
+            pending: 0,
+            stop: wire::CancellationToken::new(),
+        }
+    }
+    /// `wake` is notified when the collected job is ready for [`Self::finish`].
+    /// True when `admit` would refuse the next request.
+    pub fn full(&self) -> bool {
+        self.pending >= 8
+    }
+    pub fn admit(
+        &mut self,
+        service: &mut Service,
+        request: shellfox_remote::OwnerRequest,
+        wake: crate::OwnerWakeSlot,
+    ) {
+        self.admit_attempt(service, request, wake, 0);
+    }
+    fn admit_attempt(
+        &mut self,
+        service: &mut Service,
+        request: shellfox_remote::OwnerRequest,
+        wake: crate::OwnerWakeSlot,
+        attempt: u8,
+    ) {
+        if request.is_cancelled() {
+            return;
+        }
+        if self.full() {
+            request.complete(Err(failure(
+                ErrorCode::NativeUnavailable,
+                "Fact collection queue full. No mutation was executed.",
+            )));
+            return;
+        }
+        let evidence = (|| {
+            let snapshot = service.host().snapshot().map_err(host_error)?;
+            let terminals = identities(service, &snapshot);
+            let target_session = required_session(&request.command, &snapshot)?;
+            Ok(ManagerFactsRequest {
+                target_session,
+                private_tabs: snapshot
+                    .sessions
+                    .iter()
+                    .flat_map(|session| session.tabs.iter())
+                    .filter(|tab| {
+                        super::privacy::elevated_profile(tab.profile_id.as_str())
+                            || service.terminals.get(&tab.id).is_some_and(|terminal| {
+                                terminal.runtime.identity().session_id == tab.session_id
+                                    && super::v1_privilege::explicitly_elevated(
+                                        &terminal.runtime.launch_privilege_facts(),
+                                    )
+                            })
+                    })
+                    .map(|tab| tab.id)
+                    .collect(),
+                snapshot,
+                settings: service.host().global_settings().map_err(host_error)?,
+                terminals,
+                cancelled: service.ownership_lost.child_token(),
+            })
+        })();
+        let evidence = match evidence {
+            Ok(evidence) => evidence,
+            Err(error) => {
+                request.complete(Err(error));
+                return;
+            }
+        };
+        let actor = request.command.actor().clone();
+        if let Err(error) = actor.with_authorized(request.command.operation(), || Ok(())) {
+            request.complete(Err(error));
+            return;
+        }
+        // Catalog writes and new terminal titles need to be visible to this
+        // request, independent of the next activity poll. Genuine changes
+        // during projection are still fenced.
+        let source = crate::activity::integration::read_source(&service.source_facts_watch());
+        if service.activity.dirty
+            || source.is_none_or(|source| {
+                !source.matches_request(&evidence)
+                    || !crate::facts::capture::lifecycle_current(service, &source)
+            })
+        {
+            let _ =
+                service.publish_source_facts(evidence.snapshot.clone(), evidence.settings.clone());
+        }
+        self.pending += 1;
+        let capabilities_only = capabilities_only(&request.command);
+        let provider = self.provider.clone();
+        let sender = self.sender.clone();
+        let input = evidence.clone();
+        let stop = self.stop.clone();
+        let collected=self.runtime.spawn(async move {
+            tokio::select! {
+                _=stop.cancelled()=>Err(failure(ErrorCode::NativeUnavailable,"Remote dispatcher stopped during fact collection.")),
+                _=input.cancelled.cancelled()=>Err(failure(ErrorCode::NativeUnavailable,"Owner lost during fact collection.")),
+                result=tokio::time::timeout(std::time::Duration::from_secs(15),async { if capabilities_only { provider.collect_capabilities(input.clone()).await } else { provider.collect(input.clone()).await } })=>result.unwrap_or_else(|_|Err(capability_unavailable("owner facts collection deadline"))),
+            }
+        });
+        self.runtime.spawn(async move {
+            let result = collected.await.unwrap_or_else(|_| {
+                Err(failure(
+                    ErrorCode::NativeUnavailable,
+                    "Owner fact provider stopped. No mutation was executed.",
+                ))
+            });
+            let _ = sender
+                .send(FactsJob {
+                    request,
+                    evidence,
+                    result,
+                    capabilities_only,
+                    wake: wake.clone(),
+                    attempt,
+                })
+                .await;
+            wake.notify();
+        });
+    }
+    pub fn finish(&mut self, service: &mut Service, state: &mut RemoteState) -> bool {
+        let Ok(job) = self.receiver.try_recv() else {
+            return false;
+        };
+        self.pending = self.pending.saturating_sub(1);
+        if job.request.is_cancelled() {
+            return true;
+        }
+        let result = (|| {
+            let snapshot = service.host().snapshot().map_err(host_error)?;
+            if snapshot.revision != job.evidence.snapshot.revision
+                || !same_runtime(&identities(service, &snapshot), &job.evidence.terminals)
+            {
+                return Err(failure(ErrorCode::TargetLost,"Owner state changed while facts were collected. Refresh explicitly; mutation was not executed."));
+            }
+            job.result
+        })();
+        match result {
+            Ok(facts) => {
+                if job.capabilities_only {
+                    state.facts.settings = facts.facts.settings;
+                    state.facts.probe = facts.facts.probe;
+                    state.facts.explorer = facts.facts.explorer;
+                    state.facts.cli = facts.facts.cli;
+                } else {
+                    state.facts = facts.facts;
+                }
+                state.profiles = facts.profiles;
+                state.home = facts.home;
+                state.dispatch_request(service, job.request);
+            }
+            // Activity bookkeeping such as the once-a-minute session touch
+            // changes the snapshot too. File commands carry their own target
+            // and revision, so they collect again instead of failing.
+            Err(error)
+                if error.code == ErrorCode::TargetLost
+                    && job.attempt < STALE_RETRIES
+                    && recollects_when_stale(&job.request.command) =>
+            {
+                self.admit_attempt(service, job.request, job.wake, job.attempt + 1);
+            }
+            Err(error) => job.request.complete(Err(error)),
+        }
+        true
+    }
+}
+fn identities(service: &Service, snapshot: &shellfox_core::Snapshot) -> Vec<RuntimeFactIdentity> {
+    let mut identities: Vec<_> = service
+        .terminals
+        .values()
+        .filter(|terminal| {
+            crate::facts::membership::contains(snapshot, terminal.runtime.identity())
+        })
+        .map(|terminal| RuntimeFactIdentity {
+            identity: terminal.runtime.identity(),
+            phase: terminal.runtime.phase(),
+        })
+        .collect();
+    identities.sort_by_key(|item| item.identity.tab_id);
+    identities
+}
+fn same_runtime(left: &[RuntimeFactIdentity], right: &[RuntimeFactIdentity]) -> bool {
+    left.len() == right.len()
+        && left
+            .iter()
+            .zip(right)
+            .all(|(a, b)| a.identity == b.identity && a.phase == b.phase)
+}

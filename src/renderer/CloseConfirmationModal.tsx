@@ -28,7 +28,6 @@ function ClosePrompt({ confirmation, respond, onAnswered }: {
   const locked = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const update = confirmation.kind === 'update';
   async function answer(approved: boolean) {
     if (locked.current) return;
     locked.current = true; setPending(true); setError(null);
@@ -39,12 +38,12 @@ function ClosePrompt({ confirmation, respond, onAnswered }: {
     else setError(result.error.message);
   }
   const count = confirmation.terminalCount;
-  return <Modal title={update ? 'Install update?' : 'Quit Shellfox?'} className="close-app-modal" initialFocus="[data-cancel-close]" onClose={() => void answer(false)}>
+  return <Modal title="Quit Shellfox?" className="close-app-modal" initialFocus="[data-cancel-close]" onClose={() => void answer(false)}>
     <div className="close-app-body">
-      <p>{count ? `Close ${count} shell${count === 1 ? '' : 's'}${update ? ' and install the update' : ' and quit'}?` : 'Install the update and restart Shellfox?'}</p>
+      <p>{`Close ${count} shell${count === 1 ? '' : 's'} and quit?`}</p>
       {count > 0 && <p className="settings-hint">Running commands will stop. Shells restart fresh next time. External terminals stay open.</p>}
       {error && <small className="field-error" role="alert">{error}</small>}
-      <footer><button data-cancel-close disabled={pending} onClick={() => void answer(false)}>Cancel</button><button disabled={pending} onClick={() => void answer(true)}>{update ? 'Close shells and install' : 'Close shells and quit'}</button></footer>
+      <footer><button data-cancel-close disabled={pending} onClick={() => void answer(false)}>Cancel</button><button disabled={pending} onClick={() => void answer(true)}>Close shells and quit</button></footer>
     </div>
   </Modal>;
 }

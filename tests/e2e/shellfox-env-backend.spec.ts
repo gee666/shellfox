@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
+import { execFile } from '../../scripts/child-process.mjs';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { seedTerminal, launch, scratch, snapshot, value } from '../fixtures/electron';

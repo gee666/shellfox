@@ -3,11 +3,9 @@ import { failure, success, type ManagerSnapshot, type Result } from '../shared/c
 import { CLIPBOARD_PASTE_BYTES, requestSchemas, type ManagerMethod } from '../shared/schemas';
 import { validateDirectory } from './directory';
 import { openFileExplorer } from './desktop-explorer';
-import type { UpdateSource } from './update/self-updater';
 
 interface DesktopRequests {
   window: BrowserWindow;
-  updates?: UpdateSource;
   snapshot?(): Result<ManagerSnapshot> | Promise<Result<ManagerSnapshot>>;
   sessionDirectory(sessionId: string): string | null | Promise<string | null>;
 }
@@ -50,9 +48,6 @@ export async function desktopRequest(method: ManagerMethod, payload: unknown, op
       const selection = await dialog.showOpenDialog(options.window, { properties: ['openFile'], title: 'Choose SSH private key' });
       return success(selection.canceled || !selection.filePaths[0] ? null : { path: selection.filePaths[0] });
     }
-    case 'getUpdateStatus': return options.updates ? success(await options.updates.status()) : failure('UNSUPPORTED', 'Update checks are unavailable.');
-    case 'downloadUpdate': return options.updates?.download ? options.updates.download() : failure('UNSUPPORTED', 'In-app updates are unavailable.');
-    case 'installUpdate': return options.updates?.install ? options.updates.install() : failure('UNSUPPORTED', 'In-app updates are unavailable.');
     default: return undefined;
   }
 }

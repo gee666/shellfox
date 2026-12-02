@@ -1,4 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import type { SessionDto } from '../shared/contracts';
 import { parseWslUnc } from '../shared/wsl-path';
 import { request } from './api';
@@ -14,7 +15,7 @@ export function shortenHome(cwd: string) {
   return cwd.replace(/^[a-z]:[\\/]Users[\\/][^\\/]+(?=[\\/]|$)/i, '~').replace(/^\/home\/[^/]+(?=\/|$)|^\/Users\/[^/]+(?=\/|$)/, '~');
 }
 export function SessionSidebar({ client, sessions, selectedId, busy, pageSize, onSelect, label = 'Local', remote = false, actions, onSectionSelect, scrollContainer }: {
-  client: ManagerClient; sessions: SessionDto[]; selectedId: string | null; busy: Record<string, boolean>; pageSize: number; onSelect?: () => void;
+  client: ManagerClient; sessions: SessionDto[]; selectedId: string | null; busy: Record<string, boolean>; pageSize: number; onSelect?: () => (() => boolean);
   label?: string; remote?: boolean; actions?: ReactNode; onSectionSelect?: () => void; scrollContainer?: RefObject<HTMLDivElement | null>;
 }) {
   const [expanded, setExpanded] = useState(true);
@@ -24,6 +25,9 @@ export function SessionSidebar({ client, sessions, selectedId, busy, pageSize, o
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [deleting, setDeleting] = useState<SessionDto | null>(null);
+  const confirmDelete = useRef<HTMLButtonElement>(null);
+  // Focus after the context menu's cleanup restores the prior focus.
+  useEffect(() => { if (deleting) confirmDelete.current?.focus(); }, [deleting]);
   const ownScrollRef = useRef<HTMLDivElement>(null);
   const scrollRef = scrollContainer ?? ownScrollRef;
   const moreFocus = useRef<HTMLElement | null>(null);
@@ -46,16 +50,20 @@ export function SessionSidebar({ client, sessions, selectedId, busy, pageSize, o
   }
   /** The backend serializes activation and returns an existing shell if one is live. */
   async function open(session: SessionDto) {
-    onSelect?.();
+    const stillOnMachine = onSelect?.();
+    const current = client.store.getState();
+    const opening = current.openingSessionIds[session.id];
+    if (opening && current.selectedId === session.id) return;
     client.select(session);
+    const { selectionEpoch } = client.store.getState();
     const hasOpenTabs = session.tabs.some(tab => isViewableTab(tab));
-    if (hasOpenTabs && session.adapterId !== 'embedded-pty') return;
-    if (client.store.getState().openingSessionIds[session.id]) return;
+    if (opening || (hasOpenTabs && session.adapterId !== 'embedded-pty')) return;
     client.store.setState(state => ({ openingSessionIds: { ...state.openingSessionIds, [session.id]: true } }));
     try {
       const result = await request(() => client.api.activateSession({ sessionId: session.id }));
+      const latest = client.store.getState();
+      if (latest.selectedId !== session.id || latest.selectionEpoch !== selectionEpoch || stillOnMachine?.() === false) return;
       if (!result.ok) { notify(result.error); return; }
-      if (client.store.getState().selectedId !== session.id) return;
       client.accept(result.value);
       if (!hasOpenTabs) {
         const tab = result.value.tabs.find(item => isViewableTab(item));
@@ -115,8 +123,11 @@ export function SessionSidebar({ client, sessions, selectedId, busy, pageSize, o
   }
   const retainedIds = [renaming, menu?.session.id ?? null, deleting?.id ?? null];
   const menuSettled = menu && sessionDot(menu.session, busy).kind === 'settled';
+  const deleteConfirmation = deleting && <div className="inline-confirm delete-confirm" role="dialog" aria-label="Delete session" onKeyDown={event => { if (event.key === 'Escape') setDeleting(null); }}><p>Permanently delete “{deleting.title}”?{deleting.tabs.some(tab => tab.terminalKind === 'embedded' && tab.lifecycle !== 'closed') ? ' Its running terminals will be closed.' : ''} This cannot be undone.</p><div><button ref={confirmDelete} disabled={action.pending} onClick={() => void remove(deleting)}>Delete</button><button onClick={() => setDeleting(null)}>Cancel</button></div></div>;
+  // A short machine section cannot contain a bottom-aligned confirmation.
+  const deleteLayer = deleting ? ownScrollRef.current?.closest('.sidebar-content') : null;
   return <div className="sidebar-scroll" ref={ownScrollRef}>
-    <div className="machine-section-heading"><button className="session-section-toggle" aria-expanded={expanded} onClick={() => { setExpanded(value => !value); onSectionSelect?.(); }}><span className={`section-chevron${expanded ? ' expanded' : ''}`}><Icon name="chevron" /></span><span className="section-label">{label} · {sessions.length}</span></button>{actions}</div>
+    <div className="machine-section-heading"><button className="session-section-toggle" aria-label={`${label} · ${sessions.length}`} aria-expanded={expanded} onClick={() => { setExpanded(value => !value); onSectionSelect?.(); }}><span className={`section-chevron${expanded ? ' expanded' : ''}`}><Icon name="chevron" /></span>{remote ? <span className="section-summary"><span className="section-label" title={label}>{label}</span><span className="section-count">· {sessions.length}</span></span> : <span className="section-label">{label} · {sessions.length}</span>}</button>{actions}</div>
     {expanded && <div role="region" aria-label={`${label} sessions`}>{shown.length ? <WindowedSessionList sessions={shown} scrollRef={scrollRef} selectedId={selectedId} retainedIds={retainedIds} renderRow={row} /> : <p className="empty-small">No sessions, press +</p>}{shown.length < sessions.length && <button className="text-button session-more" onClick={more}>Show more</button>}</div>}
     {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>
       <button role="menuitem" disabled={action.pending} onClick={() => void pin(menu.session, !menu.session.pinnedAt)}>{menu.session.pinnedAt ? 'Unpin' : 'Pin to top'}</button>
@@ -129,6 +140,6 @@ export function SessionSidebar({ client, sessions, selectedId, busy, pageSize, o
       <button role="menuitem" disabled={action.pending} onClick={() => { setDeleting(menu.session); setMenu(null); }}>Delete…</button>
     </ContextMenu>}
     {editingEnv && <ShellfoxEnvModal key={editingEnv.id} client={client} session={editingEnv} onClose={() => setEditingEnv(null)} />}
-    {deleting && <div className="inline-confirm delete-confirm" role="dialog" aria-label="Delete session" onKeyDown={event => { if (event.key === 'Escape') setDeleting(null); }}><p>Permanently delete “{deleting.title}”?{deleting.tabs.some(tab => tab.terminalKind === 'embedded' && tab.lifecycle !== 'closed') ? ' Its running terminals will be closed.' : ''} This cannot be undone.</p><div><button autoFocus disabled={action.pending} onClick={() => void remove(deleting)}>Delete</button><button onClick={() => setDeleting(null)}>Cancel</button></div></div>}
+    {deleteLayer ? createPortal(deleteConfirmation, deleteLayer) : deleteConfirmation}
   </div>;
 }

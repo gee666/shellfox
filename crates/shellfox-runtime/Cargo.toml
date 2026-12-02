@@ -1,0 +1,22 @@
+[package]
+name = "shellfox-runtime"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+shellfox-core = { path = "../shellfox-core" }
+shellfox-terminal = { path = "../shellfox-terminal" }
+shellfox-ghostty-vt = { path = "../ghostty-vt" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Console"] }
+
+[[bin]]
+name = "shellfox-runtime-fixture"
+path = "src/bin/fixture.rs"
+
+[dev-dependencies]
+shellfox-test-support = { path = "../shellfox-test-support" }

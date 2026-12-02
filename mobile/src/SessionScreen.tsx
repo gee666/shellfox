@@ -12,9 +12,9 @@ import { tabDot } from '../../src/shared/terminal-status';
 import { StatusIndicator } from './StatusIndicator';
 import { ConnectionStatus } from './ConnectionStatus';
 import { TerminalOperationError } from './terminal/errors';
-import type { TerminalBridgeState } from './terminal/bridge';
+import type { TerminalViewState } from './terminal/terminal-view-props';
 import { isConnectionFailure } from './connection-status';
-import { RemoteClientError } from './client';
+import { RemoteClientError } from './client/protocol';
 import { FolderButton } from './FileTransferBar';
 import type { FileOpenRequest } from './file-browser-types';
 import { SwipeView } from './SwipeView';
@@ -57,7 +57,7 @@ export function SessionScreen({
   const consumeIntent = useCallback((id: string) => setFocusIntent(value => value?.id === id ? null : value), []);
   const client = machine.client;
   const terminalApi = client.terminalApi;
-  const subscribeTerminal = client.subscribeTerminal;
+
   useEffect(() => {
     setFocusIntent(value => {
       if (!value) return value;
@@ -66,14 +66,17 @@ export function SessionScreen({
       return { ...value, tabId: active.id, generation: active.generation };
     });
   }, [machine.state.connectionId, metadataCurrent, active?.id, active?.generation]);
-  const canAttach = metadataCurrent && !!active && (active.lifecycle === 'open' || active.lifecycle === 'closed' && isAutomationView(active)) && active.terminalKind !== 'external-legacy';
+  // A tab with no live shell (launch-uncertain, e.g. after a host restart) attaches too:
+  // the host starts its shell on attach. Never leave the tab blank.
+  const canAttach = metadataCurrent && !!active && (active.lifecycle === 'open' || active.lifecycle === 'launch-uncertain'
+    || active.lifecycle === 'closed' && isAutomationView(active)) && active.terminalKind !== 'external-legacy';
   const terminalKey = `${machine.peer.id}/${sessionId}/${active?.id ?? ''}/${active?.generation ?? ''}/${machine.state.connectionId ?? ''}`;
   const currentTerminalKey = useRef(terminalKey);
   currentTerminalKey.current = terminalKey;
-  const [terminalPhase, setTerminalPhase] = useState<{ key: string; state: TerminalBridgeState } | null>(null);
+  const [terminalPhase, setTerminalPhase] = useState<{ key: string; state: TerminalViewState } | null>(null);
   const [terminalError, setTerminalError] = useState<{ key: string; message: string } | null>(null);
   const phase = terminalPhase?.key === terminalKey ? terminalPhase.state : canAttach || !metadataCurrent || active?.lifecycle === 'launching' ? 'attaching' : 'closed';
-  const onTerminalState = useCallback((state: TerminalBridgeState) => {
+  const onTerminalState = useCallback((state: TerminalViewState) => {
     if (currentTerminalKey.current !== terminalKey) return;
     setTerminalPhase(previous => previous?.key === terminalKey && previous.state === state ? previous : { key: terminalKey, state });
     if (state === 'attached' || state === 'closed' || state === 'blocked') setTerminalError(previous => previous?.key === terminalKey ? null : previous);
@@ -88,9 +91,9 @@ export function SessionScreen({
   }, [terminalKey, model.refresh, client]);
   useEffect(() => {
     if (machine.state.status !== 'connected') return;
-    void client.request('setVisibleSessions', { sessionIds: [sessionId] });
+    void client.request('setVisibleSessions', { sessionIds: [sessionId] }, { background: true });
     return () => {
-      void client.request('setVisibleSessions', { sessionIds: [] });
+      void client.request('setVisibleSessions', { sessionIds: [] }, { background: true });
     };
   }, [client, sessionId, machine.state.status, machine.state.connectionId]);
   const run = (operation: () => Promise<void>) => {
@@ -275,7 +278,7 @@ export function SessionScreen({
               key={`${active.id}/${active.generation ?? ''}`}
               api={terminalApi}
               uploadApi={client}
-              subscribeTerminal={subscribeTerminal}
+
               tabId={active.id}
               readOnly={isAutomationView(active)}
               takeoverIntent={focusIntent?.connectionId === machine.state.connectionId && focusIntent?.tabId === active.id
@@ -289,7 +292,8 @@ export function SessionScreen({
             />
           ) : (
             <View style={styles.content}>
-              {!metadataCurrent || active?.lifecycle === 'launching' ? <StatusIndicator loading label="Opening terminal" /> : active?.terminalKind === 'external-legacy' ? <Note>External terminal</Note> : null}
+              {!metadataCurrent || active?.lifecycle === 'launching' ? <StatusIndicator loading label="Opening terminal" /> : active?.terminalKind === 'external-legacy' ? <Note>External terminal</Note>
+                : active?.lifecycle === 'closed' ? <Note>This terminal has exited.</Note> : null}
             </View>
           )}
         </>

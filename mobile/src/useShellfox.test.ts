@@ -17,9 +17,14 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => ({ AppState: mocks.appState }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: mocks.start, stop: mocks.stop, login: mocks.login, logout: mocks.logout, request: mocks.request },
+  nativeNetwork: { start: mocks.start, stop: mocks.stop, login: mocks.login, logout: mocks.logout },
   networkStatus: mocks.status, discoverHosts: async () => ({ peers: await mocks.peers(), discovering: mocks.discovering }),
 }));
+vi.mock('./rust-client/create-client', async () => {
+  const { RemoteClient } = await import('./client/client');
+  return { createNativeClient: (peerId: string, options: import('./client/host-client').RemoteClientOptions) =>
+    new RemoteClient(peerId, { request: mocks.request }, options) };
+});
 vi.mock('./preferences', () => ({
   defaultPreferences: { hostname: 'shellfox-mobile', remembered: [], fontSize: 14 },
   loadPreferences: mocks.load, savePreferences: mocks.save,
@@ -424,6 +429,29 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     await act(async () => { older.resolve(JSON.stringify({ ok: true, value: { ...snapshot, revision: 3 } })); await pending[0]; await flush(); }); expect(requests).toBe(2);
     await act(async () => { newer.resolve(JSON.stringify({ ok: true, value: { ...snapshot, revision: 2 } })); await Promise.all(pending); });
     expect(result.current.machines[0].snapshot?.revision).toBe(3);
+  });
+  it('reads snapshots in the background and warns for host failures, not a busy client', async () => {
+    mocks.status.mockResolvedValue(online);
+    const { result } = renderHook(useShellfox); await settle();
+    await act(async () => { await result.current.connect(host); await flush(); });
+    const client = result.current.machines[0].client, request = vi.spyOn(client, 'request');
+    const busy = { ok: false as const, error: { code: 'VALIDATION' as const, message: 'The host is busy. Try again in a moment.', retryable: true } };
+    request.mockResolvedValueOnce(busy).mockResolvedValueOnce({ ok: true, value: { ...snapshot, revision: 5 } });
+    let pending = Promise.resolve(); act(() => { pending = result.current.refresh(client); });
+    await act(async () => { await flush(); });
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); await pending; });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenLastCalledWith('getSnapshot', {}, { background: true });
+    expect(result.current.machines[0].snapshot?.revision).toBe(5);
+    request.mockResolvedValueOnce(busy).mockResolvedValueOnce(busy);
+    act(() => { pending = result.current.refresh(client); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); await pending; });
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(result.current.error).toBeNull();
+    request.mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: 'Catalog unreadable.', retryable: true } });
+    await act(async () => { await result.current.refresh(client); });
+    expect(result.current.error).toBe('Catalog unreadable.');
   });
   it('ignores a refresh completed by an older connection epoch', async () => {
     mocks.status.mockResolvedValue(online);

@@ -4,7 +4,7 @@ The React Native app is under `mobile/`. Android builds produce a universal APK 
 
 Sessions use compact title/path rows and the shared desktop status-dot logic. Search opens from the header icon. Settings includes the same accent/background presets, custom-color history, picker, contrast calculation, and terminal palette as the desktop app. Colors are local to the mobile client and never change host settings.
 
-The terminal row has separate system-keyboard and special-key icons. They toggle independently but never remain open together. The special panel provides modifiers, function keys, navigation and editing keys through xterm's encoder. The same accessory row presents touch directory suggestions above the keyboard in the session dialog. OK resolves the path first; a missing directory prompts for recursive creation. No returns to the unchanged draft. Tap the tab plus to use the default shell, or hold it to choose a profile.
+The terminal row has separate system-keyboard and special-key icons. They toggle independently but never remain open together. The special panel provides modifiers, function keys, navigation and editing keys through Ghostty's encoder. The same accessory row presents touch directory suggestions above the keyboard in the session dialog. OK resolves the path first; a missing directory prompts for recursive creation. No returns to the unchanged draft. Tap the tab plus to use the default shell, or hold it to choose a profile.
 
 Both clients show live directory matches. Desktop arrows choose a candidate, the first Enter accepts it, and the next submits the chosen directory. Tab completion remains available. A sole exact match is hidden; ambiguous siblings stay visible. Mobile suggestions select the path without creating a session.
 
@@ -12,7 +12,9 @@ Both clients show live directory matches. Desktop arrows choose a candidate, the
 
 The folder button on the sessions list opens the host's home folder. In a terminal session, it opens that terminal's current working directory. Each folder-button tap starts a fresh browser, with a discard prompt if the previous browser has unsaved edits.
 
-Swipe right in a terminal to open Files, or swipe right on a host header or session row in the sessions list. Swipe left in Files to return to the terminal or sessions list. Swiping restores the last browser for that host and terminal, including its folder, directory scroll position, open file and source draft. It does not walk up the folder tree. Back and file Close still navigate or close the browser normally. More also offers Hide files. During image editing, use that action rather than swiping so crop drags remain available.
+Swipe right in a terminal to open Files, or swipe right on a host header or session row in the sessions list. Swipe left in Files to return to the terminal or sessions list. Swiping restores the last browser for that host and terminal, including its folder, directory scroll position, open file and source draft. It does not walk up the folder tree. Back and file Close still navigate or close the browser normally. More also offers Hide files. During image editing, use that action rather than swiping so crop drags remain available. The native terminal scrolls only on mostly vertical motion and leaves horizontal swipes to Files; a terminal scroll, long press or selection drag never opens Files.
+
+More > New file creates an empty text file with any extension in the open folder and opens it for editing. An existing file is never overwritten. A terminal link that can't be opened shows the error with the full path that was searched and a copy button.
 
 Sticky terminal modifiers release 430 ms after the last input. The delay is fixed and is not shown in Settings.
 
@@ -22,21 +24,25 @@ Tap **Attach** beside the terminal keyboard controls. Android opens the system d
 
 After uploading, **Copy path** copies the host path and **Insert path** pastes it into the current terminal. Neither action presses Enter or runs a command. Uploading requires control of that terminal. Switching terminals, losing control or disconnecting cancels the transfer and suppresses stale results. Older hosts show an upgrade message. Both mobile and host builds need attachment support.
 
-Desktop and headless hosts store uploads in their private user-data `uploads` directory. Filenames are sanitized, storage directories are randomized, and uploads cannot choose arbitrary destination paths or overwrite files. Windows hosts return a guest path for WSL terminals. Completed attachments are temporary and expire after 24 hours; abandoned partial uploads expire after five minutes. The default storage budget is 512 MiB, with two active uploads per client and eight globally. Host administrators can set `SHELLFOX_UPLOAD_ROOT` and `SHELLFOX_UPLOAD_MAX_BYTES`; the mobile picker still has its own 64 MiB limit.
+Desktop and headless hosts store uploads in their private user-data `uploads` directory. Filenames are sanitized, storage directories are randomized, and uploads cannot choose arbitrary destination paths or overwrite files. Windows hosts return a guest path for WSL terminals. The storage budget is 512 MiB and 128 uploads, with two active uploads per client and eight globally. The mobile picker has its own 64 MiB limit.
+
+Uploads are temporary. The host deletes a finished upload once it is older than its **Delete terminal uploads after** setting, or when the upload's terminal tab closes. The choices are 1 hour, 1 day (the default), 7 days, 30 days and Never, which keeps uploads until you delete them. Change it in desktop Settings > General, on the host's card in mobile Settings, or with `shellfox settings update --input '{"uploadDeleteHours":168}'` (0 is Never). A new value applies at once. The clock starts when the host finished saving the upload. The host records that time in a private `.shellfox-upload` file beside it, since access and creation times are unreliable across file systems. Uploads from 0.10.0-beta.5 and beta.6 have no such file and count from their modification time. The host sweeps leftovers from earlier runs when it starts, and checks again at least hourly. Abandoned partial uploads go after five minutes. Links, files you add next to an upload and anything else in the folder that Shellfox did not write stay where they are.
 
 The host validates approval, client identity, terminal generation and control epoch on every upload operation. Uploads are not executed. Revocation, cancellation, expiry and failed publication remove partial files.
 
 ## Native text input
 
-Android and iOS use a mobile-only DOM edit adapter for native keyboards. It consumes `beforeinput`/`input` edits once instead of also letting xterm schedule textarea-diff timers for key code 229. Composition, autocorrect and paste preserve their edit semantics; intentionally repeated text is not deduplicated. The adapter lives under `mobile/src/terminal/` and is not imported by desktop. Desktop text input and IME composition use xterm's built-in handling.
+Android and iOS use native input and rendering with Ghostty. The keyboard
+works on a small editor holding the text since the last Enter or key, so
+suggestions, swipe typing, voice input and corrections behave as in 0.9.15.
+After each edit the shared Rust composer sends the terminal only the change:
+backspaces to the first changed character, then the new text. Keys from
+hardware keyboards and the key bar are Ghostty key events.
 
-The Android terminal fixture can exercise real Gboard taps with `--gboard`:
-
-```sh
-node scripts/mobile-terminal-native-e2e.mjs --serial emulator-5554 --apk mobile/android/app/build/outputs/apk/terminalTest/app-terminalTest.apk --gboard
-```
-
-That optional check requires the documented portrait 1080x2400 API 35 AVD and Gboard. It captures native DOM edits and terminal input through CDP, enabled only by the isolated `terminalTest` Android source set. Preview and release apps do not include that diagnostic provider. The fixture also selects a real document, validates its bytes across multiple chunks, inserts the returned path without submitting a command, and cancels a second picker. Its upload endpoint is a deterministic test fixture, not a live Tailscale host. Authenticated host HTTP tests cover the storage and permission path separately. Two-device Tailscale transfer, real cloud-provider cancellation and native iOS behavior still need device acceptance.
+The Android `nativeFixture` tests run against production C ABI, JNI and
+Ghostty code in an isolated package. The iOS simulator UI test exercises
+connect, approval, terminal input, rotation, reconnect and Files against an
+isolated Rust host. See the platform terminal READMEs for the exact scope.
 
 ## Local Android build
 
@@ -51,9 +57,9 @@ node scripts/mobile-native.mjs test
 node scripts/mobile-build.mjs --test
 ```
 
-`--test` builds the `preview` variant. It embeds the JavaScript bundle and terminal HTML, disables developer support, and signs with the scaffold's debug keystore. It needs no Metro server. The APK is written to `tmp/mobile-artifacts/shellfox-mobile-<version>-android-test.apk`, with a `.sha256` sidecar. It is never uploaded as the stable APK. `--test` is rejected on GitHub tag refs.
+`--test` builds the `preview` variant. It embeds the JavaScript bundle, disables developer support, and signs with the scaffold's debug keystore. It needs no Metro server. The APK is written to `tmp/mobile-artifacts/shellfox-mobile-<version>-android-test.apk`, with a `.sha256` sidecar. It is never uploaded as the stable APK. `--test` is rejected on GitHub tag refs.
 
-The build script generates terminal HTML, sets up gomobile when absent, builds the native AAR, invokes the pinned Gradle wrapper, then checks the actual APK with `apksigner` and `aapt`. It verifies the package name, version, signer, non-debuggable status and both ABIs before copying the artifact. A failed build removes its publishable output.
+The build script sets up gomobile when absent, builds the native AAR, invokes the pinned Gradle wrapper, then checks the actual APK with `apksigner` and `aapt`. It verifies the package name, version, signer, non-debuggable status and both ABIs before copying the artifact. A failed build removes its publishable output.
 
 Prerequisites:
 
@@ -77,7 +83,7 @@ On macOS with Xcode 16.1 or newer, an iOS SDK, Go, and CocoaPods installed:
 
 ```sh
 pnpm install --frozen-lockfile
-node scripts/mobile-terminal.mjs
+node mobile/ios/scripts/build-rust.mjs --fetch-zig
 node scripts/mobile-native.mjs setup
 node scripts/mobile-native.mjs build ios
 cd mobile/ios
@@ -85,9 +91,9 @@ pod install
 open ShellfoxMobile.xcworkspace
 ```
 
-Choose a development team in Xcode and run the app on a simulator or device. The local pod links the generated `Mobile.xcframework`; the same React Native screens and host protocol run on both platforms. iOS does not request a device-wide VPN entitlement or promise background terminal connectivity. On return to the foreground, it reconnects to the host-owned shells. APK installation is Android-only.
+Run on an unsigned simulator, or configure development signing for an owned device. The local pod links the generated `Mobile.xcframework`; the same React Native screens and host protocol run on both platforms. iOS does not request a device-wide VPN entitlement or promise background terminal connectivity. On return to the foreground, it reconnects to the host-owned shells. APK installation is Android-only.
 
-The Xcode app version currently matches root `0.9.7`, build `9007`. Until iOS distribution is automated, update both Xcode configurations when changing the root release version. These sources have not been compiled on this Windows development machine. A Mac build and iOS device acceptance are still required. iOS is intentionally absent from GitHub release builds.
+The Xcode project version matches the root package version. iOS build and simulator checks run in the Apple platforms workflow, not the release workflow. Physical devices are tested separately.
 
 ## Emulator and E2E
 
@@ -219,11 +225,13 @@ Metadata comes only from `https://api.github.com/repos/gee666/shellfox/releases/
 
 Automatic updates are on by default, including for existing preferences. Android checks on launch, hourly while active, and on return to the foreground. Once preferences have loaded, it downloads and verifies an available APK without opening any permission or installer UI. The staged APK can then be installed with the manual button. Turning the setting off keeps checks and manual controls but disables automatic downloads. An already-running download may finish. Android does not allow this app to install silently or at process exit.
 
-The native bridge is `ShellfoxUpdates`, with `getVersion(): Promise<string>`, `download(url, sha256): Promise<void>` and `install(url, sha256): Promise<void>`. Download stops after private staging and verification. Install reuses a matching staged APK and verifies it again before opening system UI. Android validates the exact repository URL again, follows only HTTPS GitHub release/CDN redirects, downloads into private `cacheDir/updates`, bounds download size and time, and checks SHA-256. Before opening the installer it checks the APK package, version name, increasing version code and exact installed signing certificates. A release app rejects a debuggable candidate.
+The native bridge is `ShellfoxUpdates`, with `getVersion(): Promise<string>`, `download(url, sha256, size): Promise<void>`, `install(url, sha256, size): Promise<void>` and `progress(): Promise<{ received, size } | null>`. Download stops after private staging and verification. Install reuses a matching staged APK and verifies it again before opening system UI. Android validates the exact repository URL again, follows only HTTPS GitHub release/CDN redirects, downloads into private `cacheDir/updates`, bounds download size and time, and checks size and SHA-256.
 
-Android 8 and newer require permission to install from Shellfox. If absent, the module opens the per-app unknown-source Settings screen and waits for its activity result. Denial rejects the request. Approval rechecks the saved file and opens the normal system installer. No installer is launched silently, no permission is granted programmatically, and no root or shell installation path exists. A non-exported FileProvider grants temporary read access only to files under the dedicated update cache directory. APKs are retained for the installer, and old cached files expire on a later update attempt.
+Downloads resume like the desktop updater's. Each release gets `cacheDir/updates/<version>-<digest prefix>/`, so a partial file is only continued with the same release bytes, and preparing a release deletes every other folder. Bytes land in `<apk>.part` with the server's ETag in `<apk>.etag`. A later attempt, including one after the app was killed, asks for the rest with `Range` and, for a strong ETag, `If-Range`. A 206 must carry the exact `Content-Range`, `Content-Length` and saved ETag, or the file restarts from 0. So do a 200 that ignores the range and a 416. A file that fails its digest is deleted. If it held bytes from an earlier run it is downloaded once more from 0, otherwise the request fails. When the connection drops, the partial file stays and automatic updates retry a minute later. Failures reject with `OFFLINE`, `DISK_FULL`, `STORAGE`, `VERIFICATION`, `DOWNLOAD`, `INSTALL_PERMISSION`, `INSTALLER_UNAVAILABLE` or `INSTALL`, which `mobile/src/updates/status.ts` turns into the Settings message. At startup the module deletes downloads that are not newer than the installed version, so an installed APK goes on the next launch. Before opening the installer it checks the APK package, version name, increasing version code and exact installed signing certificates. A release app rejects a debuggable candidate.
 
-The iOS bridge returns its installed version and rejects both `download()` and `install()` with `UNSUPPORTED`. The same default-on setting appears on iOS with an explicit explanation: iOS updates must use its distribution channel, not APK downloads. Shellfox cannot enable that channel's automatic updates, replace its own bundle, or install on quit. Enable automatic updates in the channel itself.
+Android 8 and newer require permission to install from Shellfox. If absent, the module opens the per-app unknown-source Settings screen and waits for its activity result. Denial rejects the request. Approval rechecks the saved file and opens the normal system installer. No installer is launched silently, no permission is granted programmatically, and no root or shell installation path exists. A non-exported FileProvider grants temporary read access only to files under the dedicated update cache directory. APKs are retained for the installer until the next launch after the upgrade, or until a newer release is prepared.
+
+The iOS bridge returns its installed version, rejects both `download()` and `install()` with `UNSUPPORTED`, and reports no progress. Shared JS never calls it on iOS. The same default-on setting appears on iOS with an explicit explanation: iOS updates must use its distribution channel, not APK downloads. Shellfox cannot enable that channel's automatic updates, replace its own bundle, or install on quit. Enable automatic updates in the channel itself.
 
 The trust model is the pinned GitHub repository plus the installed APK's signing key. Checksums alone are not proof of publisher identity. Native certificate comparison supplies the second check. Signing secrets must remain protected even if repository publishing access is compromised.
 

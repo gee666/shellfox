@@ -18,7 +18,7 @@ shellfox --user-data /absolute/private/data host status
 | Option | Meaning |
 | --- | --- |
 | `--host local` | Use the local host, the default. |
-| `--host <peer-id-or-hostname>` | Route manager requests through the local host to an approved, connected Tailscale peer. Hostnames must be unambiguous. |
+| `--host <peer-id-or-hostname>` | Send the command through the local host's Tailscale node to a peer that has approved this machine. Each command pairs one view and disconnects it. Hostnames must be unambiguous. |
 | `--user-data <path>` | Select the host's data directory. An explicit value overrides the installed launcher's default. |
 | `--json` | Structured output and errors instead of human formatting. Never prompt. |
 | `--yes` | Confirm a destructive operation without an interactive prompt. |
@@ -34,9 +34,11 @@ JSON is opt-in. Each ordinary command writes exactly one compact record to stdou
 {"ok":false,"error":{"code":"VALIDATION","message":"A session ID is required.","retryable":false}}
 ```
 
+As in 0.9, records escape U+007F–U+009F, U+2028/U+2029 and the bidi controls as `\uXXXX`, so a record is always one line and never drives the terminal.
+
 Exit status is `0` for success or help, `2` for invalid arguments or missing context, and `1` for failed operations or cancellation. SSH retains the remote exit code, `130` for cancellation, and `255` for connection failure. A failed manager result is never wrapped as a successful value.
 
-`--input` accepts inline JSON, `@file.json`, or `-` to read stdin. JSON files and stdin are limited to 1 MiB. Terminal writes from stdin have a 64 KiB limit. Interactive attach, SSH, and custom script execution reject `--json`; registry management and completion generation support it.
+`--input` accepts inline JSON, `@file.json`, or `-` to read stdin. JSON files and stdin are limited to 1 MiB. A file that can't be read, or input that isn't UTF-8, fails with `VALIDATION`. Terminal writes from stdin have a 64 KiB limit. Interactive attach, SSH, and custom script execution reject `--json`; registry management and completion generation support it.
 
 ## Updates
 
@@ -45,12 +47,12 @@ Exit status is `0` for success or help, `2` for invalid arguments or missing con
 | Installation | CLI update support |
 | --- | --- |
 | Headless Windows, macOS, Linux, x64/ARM64 | Verified matching archive, selected for future launches; supports `--json`. |
-| Desktop Windows x64 Squirrel | `ShellfoxSetup.exe` installer; requires the installed `Update.exe`. |
-| Desktop Linux x64/ARM64 `.deb` | Package installer; the bound executable must belong to the `shellfox` package. May request sudo. |
-| Desktop macOS x64/ARM64 `Shellfox.app` | Replaces the bound bundle; may request sudo if its parent is not writable. |
-| Desktop Windows ZIP/ARM64, Linux portable ZIP, source checkout | Manual update. No fallback to an unrelated installed copy. |
+| Desktop Windows x64 Squirrel | Verified `ShellfoxSetup.exe`. The command returns at once; the install finishes in the background after the CLI exits, because Setup.exe stops every process running from the install folder. |
+| Desktop Linux x64/ARM64 `.deb` | Verified package through `apt-get`, with `sudo` in a terminal and PolicyKit otherwise. |
+| Desktop macOS x64/ARM64 `Shellfox.app` | Verified, signature-checked bundle swapped in place; the app must be in a writable Applications folder. |
+| Desktop Windows ZIP/ARM64, Linux portable archive, source checkout | Manual update (exit code 3). No fallback to an unrelated installed copy. |
 
-Desktop `update` and `update --check` use the installed platform launcher and reject `--json`. Use `api getUpdateStatus` and `api downloadUpdate` against a running local desktop host for JSON automation, or use the in-app updater. A directly invoked desktop CLI without a launcher binding reports an unsupported operation. Valid global options work before or after `update`; `shellfox help update` describes both product families without starting an updater. Headless updates leave running hosts untouched; desktop installers have their existing restart/elevation behavior and do not provide that guarantee.
+On desktop installs `update`, `update --check`, `update --resume` and `update --rollback` use the same release, checksum and package checks as the in-app updater, without its confirmation dialog, and reject `--json`. Pre-releases are never offered; a test build such as 0.10.0-beta.2 is offered the final 0.10.0. `update` refuses while this installation's app, its terminal host or another `shellfox` command is running: use Update in the app, or quit Shellfox and run it again. Exit codes: 0 up to date, available or installed; 1 failed; 2 usage; 3 unsupported installation. `--resume` retries an interrupted or rolled-back update and `--rollback` restores the version the last update replaced; see [rollback](self-update.md#downloads-health-check-and-rollback). Headless updates leave running hosts untouched.
 
 See [headless updates](headless.md#updates) for stable launcher paths, explicit host restart, rollback and account restrictions, and [in-app updates](self-update.md) for the desktop confirmation and verification flow. These are different update mechanisms.
 
@@ -81,7 +83,7 @@ shellfox session clear-error SESSION_UUID
 
 `list` lists all sessions by default. `create` uses the caller's working directory unless a path is supplied; on a remote host its default is the remote home directory. Creating sessions does not change desktop selection. New sessions use the host's default terminal profile.
 
-Targeted operations accept a positional session UUID or `--id UUID`. If neither is given, the CLI resolves `SHELLFOX_TERMINAL_MARKER` through the local host's authenticated context resolver. Missing, stale or ambiguous context fails. It never falls back to a selected desktop session, working directory or caller PID.
+Targeted operations accept a positional session UUID or `--id UUID`. If neither is given, the CLI uses `SHELLFOX_TERMINAL_MARKER`: each Shellfox terminal gets its tab UUID there, and the command targets that tab's session while the tab is running. Missing, stale or unknown context fails. It never falls back to a selected desktop session, working directory or caller PID.
 
 An explicit ID always wins over the ambient marker and `--current`. Supplying two explicit IDs, even if identical, is an error. Remote targeted commands require an explicit ID. A local marker is never forwarded to another host. Commands run inside that remote host's own terminal naturally use its localhost context instead.
 
@@ -97,7 +99,7 @@ shellfox ss processes
 shellfox ss rm --yes
 ```
 
-`stats` and `processes` require a session ID, current context, or explicit `--all`. They use the same validated `getSessionStats` method locally and remotely. `list` also requests fresh observations. Generic `api getSnapshot` reads the cached manager snapshot instead; it does not force a native tracking poll.
+`stats` and `processes` require a session ID, current context, or explicit `--all`. They use the same validated `getSessionStats` method locally and remotely. Each request measures the running terminals once: the processes inside each tab's own Job (Windows), cgroup or session (Linux) or session (macOS), run by this user, with their parent PID, resident memory and start time. Nothing is sampled in the background.
 
 `env --input` replaces the entire saved environment. Without `--input`, it reads it. `settle` and `unsettle` change status without closing terminals or stopping agents. If settling active work requires confirmation, use `--confirm-active --yes`. `delete`, `rm`, and `-rm` are the same operation within the session namespace. Noninteractive deletion requires `--yes`; piping `yes` is not a substitute. Interactive deletion inspects the resolved target before prompting and keeps that UUID pinned for the mutation.
 
@@ -138,12 +140,13 @@ shellfox tm reorder --current FIRST_TAB_UUID SECOND_TAB_UUID
 shellfox terminals write TAB_UUID "text without an Enter key"
 shellfox terminals write TAB_UUID --stdin < commands.txt
 shellfox terminals write TAB_UUID --take "explicitly switch control before writing"
+shellfox terminals read TAB_UUID --after 41 --generation GENERATION_UUID --json
 shellfox terminals close TAB_UUID --yes
 shellfox terminals attach TAB_UUID
 shellfox tm attach TAB_UUID
 ```
 
-`tm` is a namespace alias for the same terminals. `create` and `rename` can resolve the containing session from current context when their session ID is omitted. `list` defaults to all terminals; `--current` selects the current session. `reorder` takes the complete saved permutation, including closed terminals. Supply the session ID first, or use `--current` or `--id SESSION_UUID` to treat all positional UUIDs as terminal IDs. Write and close require an explicit terminal UUID.
+`tm` is a namespace alias for the same terminals. `create` and `rename` can resolve the containing session from current context when their session ID is omitted. Without `--profile`, a new terminal gets the same profile as a new session in its folder: on Windows a WSL share opens in its distro, and other folders in the saved local profile or PowerShell. `list` defaults to all terminals; `--current` selects the current session. `reorder` takes the complete saved permutation, including closed terminals. Supply the session ID first, or use `--current` or `--id SESSION_UUID` to treat all positional UUIDs as terminal IDs. Write and close require an explicit terminal UUID.
 
 `attach TAB_UUID` requires an existing terminal UUID and never creates a session or tab. It does not accept `--cwd` or `--session-id`, and it never falls back to desktop selection or ambient session context. The terminal keeps its existing shell and working directory.
 
@@ -155,14 +158,27 @@ Queries answered by the host parser are not replayed to a second terminal respon
 
 Output is acknowledged after delivery. Input is limited to 64 KiB per frame and 128 KiB pending. Oversized paste or a full queue detaches with an explicit error, not silent truncation. A lost reply may mean input was already delivered. The CLI never reconnects and resends that uncertain input. Inspect the terminal before sending it again. Detaching or exiting a client never closes the shell or stops the host.
 
-### External TTY verification
+With a remote `--host`, attach pairs one view of that peer and streams its terminal the same way. Keys are encoded for the remote terminal's modes on this machine; Ctrl+T takes control and Ctrl+] detaches.
 
-After the final test build, run this smoke against an isolated real desktop host:
+### Reading output from automation
 
-```sh
-pnpm build:test
-pnpm exec playwright test --project=e2e tests/e2e/cli-attach-tty.spec.ts
+`terminals read TAB_UUID [--after SEQ] [--generation UUID]` (`api readTerminal`) reads a terminal's output without taking or changing control. It works while the desktop, a phone or `terminals attach` controls the terminal, never disconnects that client and never changes `controlEpoch`. It works on an automation run whose process has exited (`state: "closed"`), and never starts a shell. A shell tab is removed once its shell exits, as in 0.9, so reading it then fails with `NOT_FOUND`. It is local-only: with `--host` it fails with `UNSUPPORTED`.
+
+A read, and an owned `api attachTerminal`, return:
+
+```json
+{ "tabId": "…", "sessionId": "…", "generation": "…",
+  "firstSequence": 42, "lastSequence": 57,
+  "chunks": [{ "type": "data", "tabId": "…", "generation": "…", "sequence": 42, "data": "…" }],
+  "truncated": false, "state": "open", "exitCode": null, "cols": 120, "rows": 30,
+  "lifetime": "app-owned", "settledAt": null }
 ```
+
+- Output positions: `chunks[].sequence`, `firstSequence` and `lastSequence` count raw output chunks of one terminal generation. They keep increasing across CLI processes and never restart while the shell runs. The reply covers the positions from `firstSequence` to `lastSequence`. Chunks that decode to nothing are left out, so gaps are normal. A character split across chunks arrives whole in the later chunk.
+- Resume: pass `afterSequence` (`--after`) set to the last `lastSequence` and the same `generation` to get only newer output. Without a cursor, the read starts at the generation's first output.
+- Snapshot: when the requested output is no longer retained, or is more than 256 KiB, the reply instead has `snapshot: true`, `truncated: true`, `snapshotSequence` equal to `lastSequence`, an empty `chunks` and `snapshotChunks: [{"index": 1, "data": "…"}, …]`. Those pieces are the serialized screen with scrollback (ANSI, starting with a reset) at that position. `index` numbers the pieces and is not an output position.
+- `replayLost: true` is set when the caller's cursor could not be continued: a stale `afterSequence`, or a `generation` that is no longer running. With a changed generation, the reply describes the current generation from its start (or a snapshot). Resume with `afterSequence: lastSequence` and the reply's `generation`.
+- An `afterSequence` ahead of the terminal's output fails with `VALIDATION`. A tab without a running or retained terminal fails with `NOT_FOUND`.
 
 The smoke creates its sessions and tabs through the window API before launching the built CLI through `node-pty`, not mocked streams. A separate bundled-Node driver loads the staged terminal addon; the Playwright worker never loads it. The harness exchanges JSON lines over ordinary stdio pipes, with only input-write and test-owned kill commands after startup. Evidence records native PTY data/exit events, command acknowledgements, driver errors, stderr and driver exit status. A driver failure never substitutes a terminal exit code. It attaches existing UUIDs through `terminals` and `tm`, checks that a missing UUID fails without mutation, and verifies that no CLI attach changes the session/tab identities. Each client explicitly takes control with Ctrl+T if another viewer owns the terminal, sends a shell command, checks the returned live working directory, and detaches with Ctrl+]. The test checks that the shell remains open after the client exits. A second case starts a resize-driven Node TUI on a pre-sized 90x40 terminal and takes it from an external 90x40 CLI. It checks that the TUI repaints at 90x40 without manually resizing the external TTY. Playwright attaches `external-tty-evidence.json` and `same-grid-repaint.json` with the isolated data directory, CLI/runtime paths, session/tab IDs, shell output, exit codes and repaint counters. It does not access the installed host or register startup tasks. Windows, macOS and Linux require their normal desktop/native build prerequisites. Mobile and headless clients use the same existing manager contracts; the external desktop smoke does not verify those platforms.
 
@@ -176,7 +192,7 @@ shellfox runs show RUN_UUID --json
 shellfox runs stop RUN_UUID --yes
 ```
 
-`run` starts an ordinary piped process in the local desktop or headless host. Foreground mode forwards stdin, separate stdout/stderr bytes, and the exit code without adding output. It rejects `--json`; detached mode closes stdin and returns a run record instead. Arguments after `--` are literal. Invoke a shell explicitly when shell parsing is required.
+`run` starts an ordinary piped process in the local desktop or headless host. Foreground mode forwards stdin, separate stdout/stderr bytes, and the exit code without adding output. It rejects `--json`; detached mode closes stdin and returns a run record instead. Arguments after `--` are literal. Invoke a shell explicitly when shell parsing is required. Options go before `--`, once each, as `--cwd PATH` or `--cwd=PATH`; `--request-id` and run IDs must be full UUIDs. Invalid arguments fail with `VALIDATION` and exit code 2.
 
 `runs show` creates or selects a read-only terminal view and returns its session/tab IDs. Viewing does not change the process's pipes. Recent visual replay remains available for finished jobs during the current host lifetime. It is bounded text, not a full transcript. Use foreground pipe capture for exact output.
 
@@ -197,7 +213,9 @@ shellfox host service uninstall --yes
 
 An existing desktop-owned or headless-owned host handles commands without opening or focusing a window. With no host, human-readable `session create` in a desktop install retains GUI fallback. JSON mode reports `HOST_UNAVAILABLE` rather than claiming an asynchronous GUI launch created a session. Headless packages never launch Electron or a GUI; start their host explicitly.
 
-`host run` stays in the foreground until stopped or signaled. With `--json`, it writes one readiness record and stays running; a later fatal error is a separate error record. `host status` reports ownership mode, PID, start time and capabilities. `host stop` waits for shutdown and requires confirmation or `--yes`.
+`host run` stays in the foreground until stopped or signaled. With `--json`, it writes one readiness record and stays running; a later fatal error is a separate error record.
+
+A host that cannot start exits with code 3 and says what went wrong and what to do. With `--json`, the error record's `startup` object carries the stable `code`, its facts, `recovery` and `recoverable`. A data directory holding items Shellfox did not create is refused before any permission changes. On a terminal, `host run` lists them and asks whether to move them aside to `<data dir>-unexpected-<time>`, delete them, or quit. In scripts, start again with `--repair-data-dir=move` or `--repair-data-dir=delete` before the command. Either acts only on the items the refusal names. `host status` reports ownership mode, PID, start time and capabilities. `host stop` waits for shutdown and requires confirmation or `--yes`.
 
 `host service` uses the installer shipped with either the desktop CLI or headless package. Linux uses systemd user services, macOS a LaunchAgent, and Windows a same-user limited Scheduled Task, not an SCM service. Without `--startup`, Windows installation is login autostart. The startup option requires elevated registration and uses the current account, never LocalSystem. See [headless deployment](headless.md) for boot-time, account, credential and network limitations. No test or ordinary status command installs OS startup.
 
@@ -226,6 +244,8 @@ Login without a key returns a Tailscale login URL when authentication is needed.
 
 Approval listing includes saved approvals and pending requests. Reject denies a pending pairing attempt. Revoke removes an existing grant. Being on the same tailnet is not enough to access a Shellfox host. Machine states distinguish waiting for approval, explicit rejection, disconnection and connection errors. Network, machine and approval commands always manage the local host and reject a remote `--host` instead of silently changing the wrong machine.
 
+These commands and `remote api` print 0.9's network records: `status` is `disabled`, `starting`, `login-required`, `online` or `error`; `error` is a message or `null`; peer `connection` is `disconnected`, `connecting`, `reconnecting`, `awaiting-approval`, `rejected` or `connected`, and peers carry `approved`. Approvals are `{peerId, hostname, approvedAt, permission}` with an ISO `approvedAt`. Pending requests are `{id, hostname, addresses, online, clients}`; a requester missing from the peer list has no addresses and `online: false`. Fields this version added, such as `attempts`, `cleanupRetained`, `rootAccount` and each peer's `attemptId`, are kept.
+
 ## Settings and automation
 
 ```sh
@@ -242,9 +262,13 @@ shellfox api renameSession --input '{"sessionId":"SESSION_UUID","title":"new tit
 shellfox remote api getState --json
 ```
 
-Settings updates merge supplied fields into current settings and validate the full result. `profiles` lists terminal profiles and availability. Directory helpers run on the selected host; `path create` is an explicit request to create a directory.
+Settings updates merge supplied fields into current settings and validate the full result. `uploadDeleteHours` is how long the host keeps finished terminal uploads, in whole hours up to 720, and 0 keeps them. The record `settings read` prints can be sent back as it is; its `pythonPath` field is ignored. `profiles` lists terminal profiles and availability. Directory helpers run on the selected host and resolve relative paths against its home directory; `path create` is an explicit request to create a directory. On a Windows host they also take WSL shares such as `\\wsl.localhost\Debian\home` or `//wsl.localhost/Debian/home`. With a remote `--host`, `settings read` reads the peer's settings and `settings update` is rejected.
 
-`api` accepts every validated `ManagerMethod` from `src/shared/schemas.ts`, including methods without a dedicated spelling. Input defaults to `{}`. Requests and responses use the application schemas. Desktop-only or unavailable OS actions report `UNSUPPORTED`. Remote requests cannot bypass the existing method allowlist. `remote api` exposes validated local remote management and generic peer requests. Destructive methods require confirmation or `--yes` in both generic channels. Human formatting remains the default; add `--json` for structured automation.
+`api` takes the 0.9 `ManagerMethod` names and payloads. Input defaults to `{}`. Unknown names and invalid payloads fail with `VALIDATION` and exit code 2 before the CLI connects or pairs, even with no host running. On the local host these work: `getSnapshot`, `getSessionStats`, `getTerminalProfiles`, `getHomeDirectory`, `resolveDirectory`, `completeDirectory`, `createDirectory`, `createSession`, `addTab`, `activateSession`, `focusSession`, `refreshSessionMembership`, `renameSession`, `renameTab`, `reorderTabs`, `setSessionPinned`, `settleSession`, `unsettleSession`, `clearSessionError`, `setSessionEnv`, `setTerminalEnv`, `deleteSession`, `closeTab`, `saveSettings`, `getKeepAwake`, `setKeepAwake`, `setVisibleSessions`, `listFiles`, `readFile`, `writeFile`, and the terminal methods `attachTerminal`, `takeTerminalControl`, `writeTerminal`, `resizeTerminal`, `acknowledgeTerminal` and `detachTerminal`. `saveSettings` takes this version's settings fields, as `settings update` does. Each command is its own terminal view, and its control ends when it exits, as in 0.9. `attachTerminal` takes `{tabId, generation?, afterSequence?}` and returns the output of a running terminal no other view controls, in the read shape below plus `control: "owned"` and `controlEpoch`. When the desktop or another client controls it, it returns `control: "blocked"` with no output; use `readTerminal` to read then. It never starts a shell. `readTerminal` takes the same input and is the read-only `terminals read`; it is local-only, and `--host` reports `UNSUPPORTED`. `writeTerminal` and `resizeTerminal` act only on a terminal no other view controls; their `controlEpoch` can come from an earlier `attachTerminal`. `takeTerminalControl` takes control from the other view, then releases it when the command exits. File transfer chunks, `writeImageFile`, `readFileAsset` and terminal uploads need a connection that outlives one command, so they fail with `UNSUPPORTED` locally. SSH-profile, update, clipboard, folder-picker, folder-opening and PuTTY methods also report `UNSUPPORTED`. `setCliIntegration` and `setExplorerIntegration` take `{"installed": true}` and install or repair the desktop's `shellfox` command or its Open in Shellfox file-manager entries. As in 0.9 they are always on: `{"installed": false}` fails with `VALIDATION`. On a headless install, `setCliIntegration` returns the bundled CLI's read-only state (`supported: false`, `installed: true`) and `setExplorerIntegration` reports `UNSUPPORTED`. With a remote `--host`, `api` sends any method on the v1 remote allowlist, and the peer applies its own permissions.
+
+As in 0.9, `createSession` with a `requestId` it already used returns that session. `activateSession` selects the session and starts its first shell when none of its shells runs, or a new tab when it has none, so a restored session can be written to afterwards. `createDirectory` with `sessionId` (and optionally `tabId`) resolves a relative path against that session's or tab's folder. Host refusals keep their code on the local host, as over `--host`: an unknown session is `NOT_FOUND` and a bad tab order is `VALIDATION`, both with exit code 1. Input that doesn't match the method fails with `VALIDATION` and exit code 2, and the message names the problem without the rejected value, for example ``Invalid focusSession input: missing field `sessionId` ``.
+
+`remote api` manages the local host's network: `getState`, `configure`, `login` (never with a key), `connect`, `disconnect`, `approve`, `reject`, `revoke`, `forget`, and `request` to send one allowlisted method to a peer. It returns this host's network state record. Destructive methods require confirmation or `--yes` in both generic channels.
 
 ## Commands and SSH
 
@@ -268,22 +292,35 @@ Windows installs `.cmd` and `.ps1` shims. Prefer PowerShell or the POSIX shim wh
 
 ### Completion and WSL routing
 
+Tab completion works in every Shellfox tab with no setup: PowerShell and Windows PowerShell, bash and zsh, on Windows, Linux, macOS and in WSL tabs. The tab loads the hook after your own profile or rc files, and a `shellfox` completer you defined yourself stays in place. zsh needs `compinit` in your `.zshrc`. Nothing is written to your startup files. Administrator PowerShell tabs don't get it.
+
+Outside Shellfox:
+
+- Linux `.deb`: bash-completion loads `/usr/share/bash-completion/completions/shellfox`, and zsh loads `/usr/share/zsh/vendor-completions/_shellfox` after `compinit`.
+- Linux portable and macOS: the app installs `${XDG_DATA_HOME:-~/.local/share}/bash-completion/completions/shellfox` at launch, which bash-completion 2 finds by itself. The bash 3.2 that ships with macOS has no bash-completion, so use the line below.
+- Everywhere else, add one line to your own startup file:
+
 ```powershell
+# $PROFILE
 shellfox completion powershell | Out-String | Invoke-Expression
 ```
 
 ```bash
+# ~/.bashrc
 source <(shellfox completion bash)
 ```
 
 ```zsh
-autoload -Uz compinit
-compinit
+# ~/.zshrc, after compinit
 source <(shellfox completion zsh)
 ```
 
-Completion shows canonical groups and their operations, plus custom-management flags and validated script names. It also recognizes aliases already typed. It does not query session IDs or execute registry text. Loading a hook is safe more than once and does not edit profiles. The Debian package installs Bash and zsh hooks system-wide.
+Completion shows canonical groups and their operations, plus custom-management flags and validated script names. It also recognizes aliases already typed. It does not query session IDs or execute registry text. Loading a hook is safe more than once and does not edit profiles.
 
-The Windows-installed WSL command runs bundled Windows Node against Windows loopback and the installation's Windows data directory. It forwards `SHELLFOX_TERMINAL_MARKER` unchanged through WSLENV and never falls back to Linux Node or Linux user data. A separately installed Linux command controls a Linux host. Use `type -a shellfox` and `hash -r` when diagnosing a shadowed command.
+The Windows-installed WSL command runs the Windows `shellfox-cli` against the installation's Windows data directory. It forwards `SHELLFOX_TERMINAL_MARKER` and `NO_COLOR` through WSLENV, plus the caller's distro and folder for `commands`. A separately installed Linux command controls a Linux host. Use `type -a shellfox` and `hash -r` when diagnosing a shadowed command.
 
-The opt-in WSL regression test is `SHELLFOX_CLI_TEST_WSL=1 pnpm exec vitest run src/main/platform/wsl-control-launcher.test.ts`. It defaults to Debian, selectable with `SHELLFOX_CLI_TEST_WSL_DISTRO`. It boots that distro but writes startup files only in project `tmp/` fixtures. No test changes the user's PATH, startup files, live host installation or preview data.
+## What differs from 0.9
+
+- Local session records are this host's fields (`id`, `title`, `cwd`, `createdAt`, `updatedAt`, `settledAt`, `pinnedAt`, `env`, `tabs`) plus 0.9's `status`, `activityStatus` and `counts`. Each tab adds `lifecycle`, `status`, `agents` and `generation`. The host reports whether a tab runs agents, not how many, so `agents` is 0 or 1. 0.9's `adapterId`, `shellId`, `window`, `canFocus`, `canAddTab`, `controlReason`, `terminalLifetime` and `shellSurvival` are not included. A remote `--host` peer returns its own v1 records.
+- `api getSnapshot` returns `revision`, `sessions` and `settings`, without `probe`, `explorer` or `cli`. Settings use this version's fields.
+- Over a remote `--host` to a Rust peer, `session stats` has no measurements yet.

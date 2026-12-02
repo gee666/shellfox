@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectionLabel, connectionSummary, isConnectionFailure } from './connection-status';
+import { connectionLabel, connectionSummary, hostSilentNote, isConnectionFailure } from './connection-status';
 
 describe('live connection labels', () => {
   it.each([
@@ -20,5 +20,19 @@ describe('live connection labels', () => {
   });
   it.each(['FOCUS_DENIED', 'STORAGE_FAILED', 'VALIDATION', 'NOT_FOUND'] as const)('does not hide actionable %s errors', code => {
     expect(isConnectionFailure({ code, message: 'Action failed', retryable: false })).toBe(false);
+  });
+});
+
+describe('a reachable machine without an answering host', () => {
+  const unavailable = { code: 'NATIVE_UNAVAILABLE' as const, message: 'Remote host is not connected.', retryable: true };
+  it('says what to do on the machine', () => {
+    expect(hostSilentNote('box', true, { status: 'reconnecting', lastError: unavailable }))
+      .toBe('Shellfox does not answer on box. Start it there; if it cannot start, it shows why and what to do.');
+  });
+  it('stays quiet when the machine is offline, connected, or the error says more', () => {
+    expect(hostSilentNote('box', false, { status: 'reconnecting', lastError: null })).toBeNull();
+    expect(hostSilentNote('box', true, { status: 'connected', lastError: null })).toBeNull();
+    expect(hostSilentNote('box', true, { status: 'reconnecting', lastError: { ...unavailable, code: 'AUTH_FAILED' } })).toBeNull();
+    expect(hostSilentNote('box', true, undefined)).toBeNull();
   });
 });

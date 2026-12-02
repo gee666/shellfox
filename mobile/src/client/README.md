@@ -1,6 +1,6 @@
 # Remote protocol client
 
-`RemoteClient` is a remote-only TypeScript client. It imports contracts and Zod schemas from `../../../src/shared`, with no React Native, Electron, Node or UI imports in production code.
+`RemoteClient` is the TypeScript v1 protocol client for the Files QA bundle and host compatibility tests. Android and iOS use `RustHostClient` in the app.
 
 ## Native boundary
 
@@ -25,7 +25,7 @@ The JS runtime must provide `TextEncoder`, `AbortController` and timers. The exi
 ```ts
 import { RemoteClient } from './client';
 
-const client = new RemoteClient(peer.id, nativeNetwork, {
+const client = new RemoteClient(peer.id, transport, {
   createClientId: uuid,
 });
 
@@ -81,20 +81,9 @@ No mutation is automatically retried, including input, resize, tab creation and 
 
 Session and tab dots use desktop activity semantics. A matched agent is green, and its dot pulses while host output is active. Input echo is ignored for 250 ms; 2500 ms without other output returns the dot to steady green. Ordinary shells do not pulse.
 
-Activity travels over the client's single event stream, independently of terminal attachments and ownership. On every successful pair, including a reconnect to a surviving host view, the host queues current activity for its live non-elevated tabs, at most 64. Queued activity coalesces per tab and survives terminal frame cleanup. Pairing also retires any older host event poll without letting it drain the replacement stream's activity. Mobile clears busy flags on disconnect, then rebuilds them from these events. No extra status requests or per-tab polling are needed. Hosts without this recovery fix only send transitions, so a reconnect during continuous output can miss the earlier busy event.
+Activity travels over the client's single event stream, independently of terminal attachments and ownership. The Rust client forwards it for every tab, attached or not. After every successful pair, including a reconnect or resume, the first poll carries the current activity of the live non-elevated tabs: 0.9 hosts send busy and idle for at most 64 tabs, Rust hosts send the busy ones. Later polls carry changes only. Mobile clears busy flags on disconnect, then rebuilds them from these events. No extra status requests or per-tab polling are needed.
 
-## Terminal WebView
-
-```tsx
-<TerminalView
-  api={client.terminalApi}
-  subscribeTerminal={client.subscribeTerminal}
-  tabId={tabId}
-  connectionEpoch={connection.connectionId ?? ''}
-  fontSize={fontSize}
-  onError={onError}
-/>
-```
+## Test terminal consumers
 
 `terminalApi` and `subscribeTerminal` are stable bound references. The API contains `attachTerminal`, `takeTerminalControl`, `writeTerminal`, `resizeTerminal`, `acknowledgeTerminal` and `detachTerminal`, with the existing `TerminalApi` signatures. `subscribeTerminal` emits the existing `TerminalEvent` directly, without a peer wrapper. `subscribe` emits the existing `RemoteHostEvent` envelope.
 
@@ -104,7 +93,7 @@ Terminal consumer responsibilities:
 - Use the attachment's generation and `controlEpoch` for input, resize and ACK. Detach uses identity only. Ignore stale-generation and stale-control-epoch data, exit and error events. Activity events have neither ownership epoch nor generation.
 - An owned attachment has `control: 'owned'`, a `controlEpoch`, and the screen snapshot. Its raw replay chunks inherit the attachment's epoch. Apply the snapshot at its `cols` and `rows`. Reset the display on every fresh snapshot or changed generation.
 - A blocked attachment has `control: 'blocked'`, identity and `controlEpoch` only. Clear previous contents and send no input, resize or ACK while blocked. A targeted owned control event requires a fresh full attachment before display and I/O resume.
-- Replay owned attachment chunks, then ACK `lastSequence` only after xterm consumes them. ACK live output cumulatively after consumption too. Fetching or posting a chunk into the WebView is not consumption. The client never auto-ACKs. Unacknowledged output eventually exhausts the host's 128 KiB live credit.
+- Replay owned attachment chunks, then ACK `lastSequence` only after the terminal consumes them. ACK live output cumulatively after consumption too. Receiving a chunk is not consumption. The client never auto-ACKs. Unacknowledged output eventually exhausts the host's 128 KiB live credit.
 - Respect `truncated` and replay-window errors. Detach and reattach to a current snapshot rather than repeatedly attaching with unacknowledged output.
 - Detach hidden/unmounted terminal views. The host allows at most 16 attachments per view.
 - Pass a changed epoch on reconnect so the component resets its attachment. The client does not auto-reattach or replay input.
@@ -113,7 +102,7 @@ Terminal consumer responsibilities:
 
 Pi clears its editor on the first Ctrl+C and exits on a second within 500 milliseconds. Repeating Ctrl+C more slowly keeps clearing even an empty editor. Serialized request latency can exceed that window on a slow link; connection reuse and queued-write coalescing reduce avoidable delays, but do not guarantee Pi's timing over a high-latency network. No interrupt is injected or automatically repeated.
 
-The creating view reserves each new terminal before the host announces it, including a new tab or a reopened shell. It still needs to attach before receiving contents or sending input. Duplicate creation requests and activation of an already-running session do not reclaim ownership. Without a creator reservation, the first attached viewer owns an uncontrolled terminal. Other viewers remain registered but receive no terminal contents. `takeTerminalControl({ tabId, generation })` explicitly transfers ownership. Owner detach or disconnect promotes the next waiting viewer in arrival order. Ownership has no timeout, heartbeat or automatic resize renewal. `TERMINAL_CONTROL_REQUIRED` is returned unchanged and never automatically retried. Captured `controlEpoch` values prevent queued operations from a previous ownership period running after a later grant. The mobile UI clears the old WebView contents on loss and offers Take it on the blank blocked view. Hosts must advertise `terminalControl: 'exclusive-v1'` when pairing; older hosts require an upgrade.
+The creating view reserves each new terminal before the host announces it, including a new tab or a reopened shell. It still needs to attach before receiving contents or sending input. Duplicate creation requests and activation of an already-running session do not reclaim ownership. Without a creator reservation, the first attached viewer owns an uncontrolled terminal. Other viewers remain registered but receive no terminal contents. `takeTerminalControl({ tabId, generation })` explicitly transfers ownership. Owner detach or disconnect promotes the next waiting viewer in arrival order. Ownership has no timeout, heartbeat or automatic resize renewal. `TERMINAL_CONTROL_REQUIRED` is returned unchanged and never automatically retried. Captured `controlEpoch` values prevent queued operations from a previous ownership period running after a later grant. The mobile UI clears the terminal on loss and offers Take it on the blank blocked view. Hosts must advertise `terminalControl: 'exclusive-v1'` when pairing; older hosts require an upgrade.
 
 ## Checks
 
@@ -124,4 +113,4 @@ pnpm typecheck
 pnpm test:unit mobile/src/client
 ```
 
-The root Vitest config includes mobile tests. Android/iOS native authentication, backgrounding and real WebView consumption still need device integration tests.
+The root Vitest config includes mobile tests.

@@ -13,8 +13,8 @@ import { useUpdates } from './src/updates/useUpdates';
 import { FilesScreen, type FilesScreenHandle } from './src/FilesScreen';
 import type { FileOpenRequest } from './src/file-browser-types';
 
-function Shellfox() {
-  const model = useShellfox();
+function Shellfox({ controlURL }: { controlURL?: string }) {
+  const model = useShellfox(controlURL);
   return (
     <ThemeProvider accentColor={model.preferences.accentColor} backgroundColor={model.preferences.backgroundColor}>
       <ShellfoxView model={model} />
@@ -177,10 +177,10 @@ function ShellfoxView({ model }: { model: ShellfoxModel }) {
     </SafeAreaView>
   );
 }
-export default function App() {
+export default function App({ shellfoxControlURL }: { shellfoxControlURL?: string }) {
   return (
     <SafeAreaProvider>
-      <Shellfox />
+      <Shellfox controlURL={shellfoxControlURL} />
     </SafeAreaProvider>
   );
 }

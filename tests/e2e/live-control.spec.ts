@@ -1,5 +1,5 @@
 import { test, expect, type ElectronApplication } from '@playwright/test';
-import { spawn } from 'node:child_process';
+import { spawn } from '../../scripts/child-process.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, access } from 'node:fs/promises';
 import path from 'node:path';
@@ -265,7 +265,7 @@ test('real Electron live CLI transport, inherited context, TTY confirmation and 
     await app.evaluate(async (_electron, expectedData) => {
       const fixture = (globalThis as any).__shellfoxTest;
       if (_electron.app.getPath('userData') !== expectedData) throw new Error('Refusing cleanup outside isolated test data.');
-      await fixture.service.closeForUpdate();
+      await fixture.service.dispose();
     }, data).catch(() => {});
     await app.close();
   }

@@ -7,7 +7,7 @@ Shellfox can connect to another running Shellfox through an embedded Tailscale n
 1. Open Shellfox on both machines. In Settings, enable remote access and choose a hostname.
 2. Sign in to Tailscale through the browser, or supply a Tailscale auth key. An auth key enrolls a device; a general Tailscale API token is not a substitute. Use an untagged, non-ephemeral key for durable device identity. Organization policies may require administrator approval.
 3. On the client, select the other machine and connect.
-4. On the host, approve the requesting device in Settings. Approval grants command execution as the user running the host. Approve only devices you trust.
+4. On the host, approve the requesting device in Settings. Approval grants command execution as the user running the host. Approve only devices you trust. If the host runs as root, approved devices get root shells.
 
 Each machine has its own top-level foldable sidebar section. There is no extra Remote section. Connected machines show their own sessions, terminal profiles, and directories. Clipboard operations and clicked web links use the client machine. Remote directory entry and completion use the host, not the client's file picker.
 
@@ -28,16 +28,6 @@ Shellfox's embedded Tailscale node is separate from the OS Tailscale service. `R
 A single native worker observes local status and coalesced network changes. It first refreshes bindings, then can restart only the SDK control client after sustained control loss, retaining keys, preferences, listeners and proxy configuration. It does not restart the host process or terminals and never replays enrollment keys. SDK stale-stream detection and the recovery grace take time; see the [native health notes](../native/tailscale/nethealth/README.md) for timing and limits.
 
 Mobile preserves pending approval UUIDs during recoverable health errors and resumes them online. Existing authenticated peer streams remain active until their actual HTTP connection fails. Authentication loss still stops those clients. No new discovery probes run while global health is offline.
-
-## Windows Firewall approval
-
-Windows Firewall remembers application permissions by executable path. Versioned installs and temporary package-test folders used to give the embedded helper a different path, causing repeated "allow access" prompts.
-
-Desktop and headless Windows hosts now launch their network helper from `%LOCALAPPDATA%\Shellfox\network\<architecture>\shellfox-tailscale.exe`. Development and test builds use a fixed `testing` subfolder so testing does not replace a running release's helper. These private, per-user paths stay the same across updates and test profiles. The launcher copies and verifies the bundled helper before starting it; it never falls back to a new network executable path or silently runs an older helper. Close other Shellfox hosts using an older helper in the same channel before switching builds.
-
-Windows may ask once for each stable path. Approve only the network profiles you intend to use. Shellfox does not disable the firewall, grant access to other programs, or bypass administrator policy. Removing the rule, changing network profiles, or an organization policy can still require approval again. Tailscale login and Shellfox device approval remain separate and unchanged. macOS, Linux, Android and iOS keep their existing launch behavior.
-
-For native tests on Windows, use `pnpm test:tailscale` and `pnpm test:mobile:native`. Both compile Go test packages, including `nethealth`, to fixed paths under `tmp/go-tests/win32-<architecture>/` before running them. Windows can reuse approval for those paths too. Raw `go test` runs temporary executables at new paths and can bring back the prompts. A new checkout location needs its own approval.
 
 ## Who owns a terminal?
 
@@ -67,7 +57,7 @@ Tailscale encrypts the network connection and authenticates device identities. S
 
 Pending approval requests remain on the host for one hour after their last request, including while a mobile client's screen is locked. No heartbeat is required during that hour. Approve or Reject resolves the request. Cancel request on the client withdraws its attempt; cancelling an older attempt does not remove a newer request from the same device. Expiration is not rejection, so an active client can retry the same attempt UUID after a lost reply. A full approval queue reports a retryable capacity error rather than claiming the host has queued the request.
 
-The embedded helper accepts network traffic through Tailscale only. Its local connection to Electron uses per-launch secrets and authenticated peer identity. The renderer cannot make arbitrary network requests or invoke an unrestricted host API. Remote operations exclude application settings, SSH credentials, clipboard access, file-manager integration, updates, and administrator terminal creation.
+The embedded helper accepts network traffic through Tailscale only. Its local connection to the Shellfox host uses per-launch secrets and authenticated peer identity. Peers reach only the v1 remote method allowlist, not the full host API. Remote operations exclude application settings other than the terminal environment and how long terminal uploads are kept, SSH credentials, clipboard access, file-manager integration, updates, and administrator terminal creation.
 
 This is terminal access, not a restricted command sandbox. An approved client can execute commands with the host user's normal permissions, read files that user can read, and access secrets available to that user. Tailnet membership alone does not authorize Shellfox access.
 
@@ -75,8 +65,8 @@ Auth keys travel only to the embedded helper for enrollment. Shellfox does not s
 
 ## Building and verification
 
-The Tailscale helper is a separate Go executable, bundled outside ASAR for Windows, macOS, and Linux. Users of packaged builds do not need Go or an installed VPN application. Development builds require Go 1.27.3 or newer and download the pinned Tailscale module dependencies. Set `SHELLFOX_GO` to an absolute Go executable path if it is not on PATH. `pnpm build` builds and probes the native helper; `pnpm test:tailscale` runs its offline tests and protocol smoke. See `native/tailscale/go.mod` and `scripts/tailscale.mjs` for the build configuration.
+The Tailscale helper is a separate Go executable shipped in the Windows, macOS and Linux packages; the build bakes in its SHA-256 and the host checks it before starting it. Users of packaged builds don't need Go or an installed VPN application. Development builds need Go 1.27.3 or newer and download the pinned Tailscale module dependencies. Set `SHELLFOX_GO` to an absolute Go executable path if it isn't on PATH. `pnpm build:tailscale` builds and probes the helper; `pnpm test:tailscale` runs its offline tests and protocol smoke. See `native/tailscale/go.mod` and `scripts/tailscale.mjs` for the build configuration.
 
-Tests with fake transport validate Shellfox authorization, routing, delivery, and disconnect behavior. `tests/e2e/remote-connections.spec.ts` starts two real Electron applications and PTYs, checks host approval, quits the client while a remote command continues, reconnects to the same terminal generation, and revokes access. Only the Tailscale transport is simulated in that test. They do not prove that a real tailnet login, NAT traversal, relay connection, or operating-system package works. Release acceptance must exercise two real devices, including approval, revocation, network loss, client restart, concurrent local access, and host quit. macOS and Linux need native acceptance on those operating systems.
+Rust tests in `shellfox-remote`, `shellfox-service` and `shellfox-cli` cover approval, routing, delivery and disconnects over an in-process transport instead of Tailscale. They don't prove that a real tailnet login, NAT traversal, relay connection, or operating-system package works. Release acceptance must exercise two real devices, including approval, revocation, network loss, client restart, concurrent local access, and host quit. macOS and Linux need native acceptance on those operating systems.
 
-The React Native client in `mobile/` uses the same host approval and terminal protocol. It embeds its own outbound-only Tailscale node, so it needs neither the Tailscale app nor a device-wide VPN. Mobile sessions always run on a remote host. See [Mobile](mobile.md) for builds, Android updates, and device verification.
+The mobile app in `mobile/` has a React Native interface over native Rust modules (`crates/shellfox-mobile`) that connect to hosts and render terminals with Ghostty. It uses the same host approval and terminal protocol. It embeds its own outbound-only Tailscale node, so it needs neither the Tailscale app nor a device-wide VPN. Mobile sessions always run on a remote host. See [Mobile](mobile.md) for builds, Android updates, and device verification.

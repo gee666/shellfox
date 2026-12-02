@@ -2,7 +2,7 @@
 // Real Android UI smoke test. Requires a booted device and an installed APK or --apk.
 // This does not enroll a Tailscale identity, use host keys, or simulate a tailnet.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync } from './child-process.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

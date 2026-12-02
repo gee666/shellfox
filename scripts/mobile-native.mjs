@@ -1,8 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
-import { runGoTests } from './go-tests.mjs';
+import { spawnSync } from './child-process.mjs';
+import { runGoTests } from './go-test.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scratch = path.join(root, 'tmp');
@@ -37,6 +37,16 @@ export function bindingArgs(target, destination) {
     ? ['-target=android/arm64,android/amd64', '-androidapi=24']
     : ['-target=ios,iossimulator', '-iosversion=15.1'];
   return ['bind', ...flags, '-trimpath', '-ldflags=-s -w', '-o', destination, '.'];
+}
+
+export function bindingEnvironment(target, inherited = env) {
+  if (!['android', 'ios'].includes(target)) throw new Error('Target must be android or ios.');
+  const build = { CGO_ENABLED: '1' };
+  if (target === 'android') {
+    // NDK 27 defaults to 4 KiB ELF alignment. Keep API 24 while supporting 16 KiB devices.
+    build.CGO_LDFLAGS = [inherited.CGO_LDFLAGS, '-Wl,-z,max-page-size=16384'].filter(Boolean).join(' ');
+  }
+  return build;
 }
 
 function capture(args, extra) {
@@ -74,6 +84,18 @@ function notices(directory, target) {
   copyFileSync(path.join(source, 'NOTICE-AUDIT.md'), path.join(noticePath, 'NOTICE-AUDIT.md'));
 }
 
+export function normalizeIOSHeaders(framework) {
+  // Only the generated Foundation preamble changes. Enabling C++ modules for
+  // Go's @import would also modularize the RN prebuilt C++ headers twice.
+  for (const entry of readdirSync(framework, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.objc.h')) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const original = readFileSync(file, 'utf8');
+    const updated = original.replace(/^@import Foundation;[ \t]*$/gm, '#import <Foundation/Foundation.h>');
+    if (updated !== original) writeFileSync(file, updated);
+  }
+}
+
 function iosPod(directory) {
   const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
   copyFileSync(path.join(root, 'LICENSE'), path.join(directory, 'LICENSE'));
@@ -99,7 +121,7 @@ export function main(args = process.argv.slice(2)) {
     for (const tool of ['gomobile', 'gobind']) run(go, ['install', `golang.org/x/mobile/cmd/${tool}@${mobileVersion}`]);
     run(gomobile, ['init']);
   } else if (command === 'test') {
-    runGoTests({ command: go, cwd: source, env: { ...env, CGO_ENABLED: '0' }, root,
+    runGoTests({ go, cwd: source, env: { ...env, CGO_ENABLED: '0' }, testTimeout: '60s',
       packages: ['./...', 'shellfox.local/tailscale-helper/nethealth'] });
   } else if (command === 'build') {
     if (!['android', 'ios'].includes(target)) throw new Error('Target must be android or ios.');
@@ -115,11 +137,12 @@ export function main(args = process.argv.slice(2)) {
     // Match RN's NDK by default; ANDROID_NDK_HOME is the explicit override.
     const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
     const ndk = sdk && path.join(sdk, 'ndk', '27.1.12297006');
-    const buildEnv = { CGO_ENABLED: '1' };
+    const buildEnv = bindingEnvironment(target, env);
     if (target === 'android' && !env.ANDROID_NDK_HOME && ndk && existsSync(ndk)) buildEnv.ANDROID_NDK_HOME = ndk;
     rmSync(partial, { recursive: true, force: true });
     try {
       run(gomobile, bindingArgs(target, partial), buildEnv, 900_000);
+      if (target === 'ios') normalizeIOSHeaders(partial);
       notices(directory, target);
       if (target === 'ios') iosPod(directory);
       rmSync(destination, { recursive: true, force: true });

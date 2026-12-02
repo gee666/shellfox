@@ -38,8 +38,8 @@ button { cursor: pointer; border: 1px solid var(--border); border-radius: 4px; b
 button:hover { background: var(--hover); }
 button:disabled { cursor: default; opacity: .4; }
 button:focus-visible, summary:focus-visible, .sidebar-resizer:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-input, select, textarea { min-width: 0; width: 100%; border: 1px solid var(--input-border); border-radius: 4px; background: var(--input-bg); padding: 6px 8px; outline: none; }
-input:focus, select:focus, textarea:focus { border-color: var(--accent); }
+input:not([type='checkbox']), select, textarea { min-width: 0; width: 100%; border: 1px solid var(--input-border); border-radius: 4px; background: var(--input-bg); padding: 6px 8px; outline: none; }
+input:not([type='checkbox']):focus, select:focus, textarea:focus { border-color: var(--accent); }
 input::placeholder, textarea::placeholder { color: var(--placeholder); }
 p { margin: 0; }
 small { font-size: 11px; color: var(--muted); }
@@ -55,7 +55,7 @@ small { font-size: 11px; color: var(--muted); }
 .sidebar [hidden] { display: none; }
 .sidebar-toolbar { height: 32px; flex: 0 0 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 2px; gap: 4px; border-bottom: 1px solid var(--border); }
 .sidebar-actions { display: flex; align-items: center; gap: 4px; }
-.sidebar-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.sidebar-content { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .sessions-toggle { flex: 0 0 24px; width: 24px; }
 .sessions-toggle.expanded svg { transform: rotate(180deg); }
 .sidebar-scroll { position: relative; overflow: auto; flex: 1; min-height: 0; padding: 4px 0; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
@@ -105,6 +105,7 @@ button.session-copy:hover { background: transparent; }
 .inline-confirm p { margin-bottom: 8px; }
 .inline-confirm > div { display: flex; gap: 4px; justify-content: flex-end; }
 .delete-confirm { bottom: 8px; left: 8px; right: 8px; }
+.delete-confirm p { overflow-wrap: anywhere; }
 .close-confirm { top: 36px; left: 8px; }
 .toasts { position: fixed; right: 12px; bottom: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 100; max-width: min(360px, calc(100vw - 24px)); }
 .toast { display: flex; gap: 8px; align-items: flex-start; padding: 8px 8px 8px 12px; background: var(--panel); border: 1px solid var(--border); border-left: 2px solid var(--dot-error); border-radius: 6px; box-shadow: 0 8px 24px var(--shadow); font-size: 12px; overflow-wrap: anywhere; }
@@ -147,7 +148,7 @@ button.session-copy:hover { background: transparent; }
 .settings-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .settings-body { padding: 24px; max-width: 640px; }
 .settings-body input, .settings-body select, .settings-body button:not(.toggle):not(.swatch):not(.icon-button) { font-size: 12px; }
-.settings-body input:not([type='color']), .settings-body select { height: 24px; padding: 2px 6px; }
+.settings-body input:not([type='color'], [type='checkbox']), .settings-body select { height: 24px; padding: 2px 6px; }
 .settings-body section + section { margin-top: 24px; }
 .settings-body h3 { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; font-weight: 600; margin: 0 0 8px; color: var(--muted); }
 .session-settings label { display: flex; align-items: center; justify-content: space-between; gap: 12px; max-width: 340px; margin-top: 8px; font-size: 12px; }
@@ -214,15 +215,3 @@ button.session-copy:hover { background: transparent; }
 .explorer-row { align-items: flex-start; font-size: 12px; line-height: 16px; }
 .explorer-row + small { display: block; margin: 8px 0 0 36px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
-.update-notice { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 4px 8px; background: var(--panel); border-top: 1px solid var(--border); color: var(--muted); font-size: 11px; line-height: 1.35; }
-.update-available, .update-notice .update-button { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 28px; }
-.update-notice .update-button { padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 11px; line-height: 16px; text-align: left; }
-.update-prompt { margin-right: 5px; color: var(--accent); }
-.update-symbol { display: block; flex: 0 0 20px; color: var(--accent); }
-.update-notice .update-download { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 28px; padding: 0; border: 0; border-radius: 0; background: transparent; }
-.update-notice .update-download:hover:not(:disabled), .update-notice .update-button:hover:not(:disabled) { background: transparent; color: var(--accent); }
-.update-notice .update-download:hover:not(:disabled) .update-symbol, .update-notice .update-button:hover:not(:disabled) .update-symbol { filter: brightness(1.25); }
-.update-progress { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 20px; }
-.update-progress progress { flex: 1; min-width: 0; height: 5px; accent-color: var(--accent); }
-.update-eta { flex: 0 0 auto; font-size: 9px; font-variant-numeric: tabular-nums; }
-.update-notice [role='alert'] { font-size: 10px; overflow-wrap: anywhere; }

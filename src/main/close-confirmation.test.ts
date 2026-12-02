@@ -40,23 +40,21 @@ it.each([
 
 it('auto-approves default test shutdown without a renderer or a popup', async () => {
   const f = fixture(true);
-  expect(await f.coordinator.request('quit', 2)).toBe(true);
-  expect(await f.coordinator.request('update', 2)).toBe(true);
+  expect(await f.coordinator.request(2)).toBe(true);
   expect(f.webContents.send).not.toHaveBeenCalled(); expect(f.present).not.toHaveBeenCalled();
 });
 it('fails closed until the trusted renderer has subscribed and read state', async () => {
   const f = fixture();
-  expect(await f.coordinator.request('quit', 1)).toBe(false);
+  expect(await f.coordinator.request(1)).toBe(false);
   expect(f.webContents.send).not.toHaveBeenCalled();
   expect(f.ready()).toEqual({ ok: true, value: null });
   f.window.isDestroyed.mockReturnValue(true);
-  expect(await f.coordinator.request('quit', 1)).toBe(false);
+  expect(await f.coordinator.request(1)).toBe(false);
 });
 it('waits for a matching approval, shares repeated requests, and rejects stale replies', async () => {
   const f = fixture(); f.ready();
-  const pending = f.coordinator.request('quit', 3);
-  expect(f.coordinator.request('quit', 3)).toBe(pending);
-  expect(await f.coordinator.request('update', 3)).toBe(false);
+  const pending = f.coordinator.request(3);
+  expect(f.coordinator.request(3)).toBe(pending);
   const confirmation = f.current();
   expect(confirmation).toEqual({ id: expect.any(String), kind: 'quit', terminalCount: 3 });
   expect(f.invoke('get', {})).toEqual({ ok: true, value: confirmation });
@@ -69,14 +67,14 @@ it('waits for a matching approval, shares repeated requests, and rejects stale r
 });
 it('cancels without closing shells and permits a later request with a fresh identity', async () => {
   const f = fixture(); f.ready();
-  const first = f.coordinator.request('quit', 1), id = f.current().id;
+  const first = f.coordinator.request(1), id = f.current().id;
   f.invoke('respond', { id, approved: false }); expect(await first).toBe(false);
-  const second = f.coordinator.request('quit', 1);
+  const second = f.coordinator.request(1);
   expect(f.current().id).not.toBe(id);
   f.invoke('respond', { id: f.current().id, approved: true }); expect(await second).toBe(true);
 });
 it('rejects other webContents, subframes and changed URLs on reads and answers', async () => {
-  const f = fixture(); f.ready(); const pending = f.coordinator.request('quit', 1);
+  const f = fixture(); f.ready(); const pending = f.coordinator.request(1);
   const reply = { id: f.current().id, approved: true };
   for (const event of [
     { ...f.event, sender: {} }, { ...f.event, senderFrame: { url } }, { ...f.event, senderFrame: null },
@@ -89,37 +87,34 @@ it('rejects other webContents, subframes and changed URLs on reads and answers',
   f.coordinator.dispose(); expect(await pending).toBe(false);
 });
 it.each(['render-process-gone', 'did-start-loading', 'closed'])('fails closed on %s without leaving a pending quit', async event => {
-  const f = fixture(); f.ready(); const pending = f.coordinator.request('quit', 2);
+  const f = fixture(); f.ready(); const pending = f.coordinator.request(2);
   (event === 'closed' ? f.window : f.webContents).emit(event);
-  expect(await pending).toBe(false); expect(await f.coordinator.request('quit', 2)).toBe(false);
+  expect(await pending).toBe(false); expect(await f.coordinator.request(2)).toBe(false);
 });
 it('cancels safely when Electron has already disposed the render frame', async () => {
-  const f = fixture(); f.ready(); const pending = f.coordinator.request('quit', 2);
+  const f = fixture(); f.ready(); const pending = f.coordinator.request(2);
   Object.defineProperty(f.webContents, 'mainFrame', { get: () => { throw new Error('Render frame was disposed before WebFrameMain could be accessed'); } });
   expect(() => f.webContents.emit('did-start-loading')).not.toThrow();
   expect(await pending).toBe(false);
 });
 it('cleans up pending approval and IPC handlers when disposed', async () => {
-  const f = fixture(); f.ready(); const pending = f.coordinator.request('update', 2);
+  const f = fixture(); f.ready(); const pending = f.coordinator.request(2);
   f.coordinator.dispose(); f.coordinator.dispose();
   expect(await pending).toBe(false); expect(ipc.handlers.size).toBe(0);
   expect(f.window.listenerCount('closed')).toBe(0);
-  expect(await f.coordinator.request('quit', 2)).toBe(false);
+  expect(await f.coordinator.request(2)).toBe(false);
 });
 it('validates reads and terminal counts and cancels if window presentation fails', async () => {
   const f = fixture();
   expect(f.invoke('get', { approve: true })).toMatchObject({ ok: false, error: { code: 'VALIDATION' } });
-  f.ready(); expect(await f.coordinator.request('quit', -1)).toBe(false);
-  expect(await f.coordinator.request('quit', Number.NaN)).toBe(false);
+  f.ready(); expect(await f.coordinator.request(-1)).toBe(false);
+  expect(await f.coordinator.request(Number.NaN)).toBe(false);
   f.present.mockImplementation(() => { throw new Error('Window closed'); });
-  expect(await f.coordinator.request('quit', 1)).toBe(false);
+  expect(await f.coordinator.request(1)).toBe(false);
 });
-it('settles an open prompt when the OS ends the app: quit is approved, update is declined', async () => {
+it('approves an open prompt when the OS ends the app', async () => {
   const f = fixture(); f.ready();
-  const quit = f.coordinator.request('quit', 2);
+  const quit = f.coordinator.request(2);
   f.coordinator.settleForSystemQuit();
   expect(await quit).toBe(true); expect(f.current()).toBeNull();
-  const update = f.coordinator.request('update', 2);
-  f.coordinator.settleForSystemQuit();
-  expect(await update).toBe(false);
 });

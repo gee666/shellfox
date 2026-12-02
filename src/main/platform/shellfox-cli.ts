@@ -15,10 +15,10 @@ import { setWslCli, type WslCliOptions } from './wsl-cli';
 
 export const SHELLFOX_COMMAND = 'shellfox';
 const OWNER = 'Shellfox/cli-v1';
+/** Written by older versions; still owned, so it is checked and removed with the shims. */
+const LEGACY_UPDATER = 'shellfox-update.ps1';
 export interface CliPort { binDir: string; readonly readOnly?: true; get(): Promise<Result<CliIntegrationDto>>; set(installed: boolean): Promise<Result<CliIntegrationDto>> }
 export interface ShellfoxCliOptions {
-  /** Text of shellfox-update.ps1, written next to the shims (supplied by the main process bundle). */
-  updateScript?: string;
   executable: string; appPath?: string; cliHelper?: string; userData?: string; binDir?: string; platform?: NodeJS.Platform;
   resourcesPath?: string; projectRoot?: string;
   registryKey?: string; run?: RegistryRunner; prefixArgs?: string[]; launchEnv?: Record<string, string>;
@@ -31,25 +31,18 @@ function cmdQuote(s: string): string {
   if (/["\r\n\0]/.test(s)) throw new Error('Unsafe application argument.');
   return '"' + s.replaceAll('%', '%%') + '"';
 }
-export function shellfoxShims(options: ShellfoxCliOptions): { cmd: string; powershell: string; posix: string; dispatcher: string; update: string } {
+export function shellfoxShims(options: ShellfoxCliOptions): { cmd: string; powershell: string; posix: string; dispatcher: string } {
   const args = [...(options.appPath ? [options.appPath] : []), ...(options.prefixArgs ?? [])];
   const environment = options.launchEnv ?? {}, hostEnvironment = helperHostEnvironment(options);
   const posix = `#!/bin/sh
 # ${OWNER}
 unset ELECTRON_RUN_AS_NODE
 export SHELLFOX_CLI_LAUNCH=${shQuote(launchConfig(options.executable, args, environment))}
-shellfox_update=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)/shellfox-update.ps1 || exit 1
-if [ -n "\${WSL_DISTRO_NAME:-}" ]; then
-  shellfox_update=$(wslpath -w "$shellfox_update") || exit 1
-elif command -v cygpath >/dev/null 2>&1; then
-  shellfox_update=$(cygpath -w "$shellfox_update") || exit 1
-fi
-export SHELLFOX_CLI_UPDATE="$shellfox_update"
 ${posixHelper(options, true)}`;
   const helper = helperPath(options), runtime = path.win32.join(path.win32.dirname(helper), '../cli-runtime/node.exe'), data = helperData(options);
   const helperCall = [runtime, helper, ...(data ? ['--shellfox-default-user-data', data] : [])].map(cmdQuote).join(' ');
-  const cmd = `@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "ELECTRON_RUN_AS_NODE="\r\nset "SHELLFOX_CLI_DISTRO="\r\nset "SHELLFOX_CLI_WSL_CWD="\r\nset "SHELLFOX_CLI_GIT_BASH="\r\nset "SHELLFOX_CLI_GIT_CWD="\r\nset "SHELLFOX_RESOURCES_PATH="\r\nset "SHELLFOX_PROJECT_ROOT="\r\nset "SHELLFOX_RUNTIME_PATH="\r\nset "SHELLFOX_CLI_LAUNCH=${launchConfig(options.executable, args, environment)}"\r\nset "SHELLFOX_CLI_UPDATE=%~dp0shellfox-update.ps1"\r\n${Object.entries(hostEnvironment).map(([name, value]) => 'set ' + cmdQuote(name + '=' + value) + '\r\n').join('')}${helperCall} %*\r\nexit /b %errorlevel%\r\n`;
-  return { cmd, powershell: powershellShim(runtime, helper, data, options.executable, args, environment, hostEnvironment), posix, dispatcher: shellfoxDispatcher(options), update: options.updateScript ?? '' };
+  const cmd = `@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "ELECTRON_RUN_AS_NODE="\r\nset "SHELLFOX_CLI_DISTRO="\r\nset "SHELLFOX_CLI_WSL_CWD="\r\nset "SHELLFOX_CLI_GIT_BASH="\r\nset "SHELLFOX_CLI_GIT_CWD="\r\nset "SHELLFOX_RESOURCES_PATH="\r\nset "SHELLFOX_PROJECT_ROOT="\r\nset "SHELLFOX_RUNTIME_PATH="\r\nset "SHELLFOX_CLI_LAUNCH=${launchConfig(options.executable, args, environment)}"\r\n${Object.entries(hostEnvironment).map(([name, value]) => 'set ' + cmdQuote(name + '=' + value) + '\r\n').join('')}${helperCall} %*\r\nexit /b %errorlevel%\r\n`;
+  return { cmd, powershell: powershellShim(runtime, helper, data, options.executable, args, environment, hostEnvironment), posix, dispatcher: shellfoxDispatcher(options) };
 }
 const registryState = z.object({ installed: z.boolean() }).strict();
 export class WindowsCliIntegration implements CliPort {
@@ -96,7 +89,7 @@ try {
       return result.success ? result.data : failure('NATIVE_UNAVAILABLE', 'Invalid Shellfox PATH response.', true);
     } catch { return failure('NATIVE_UNAVAILABLE', 'Shellfox user PATH access failed.', true); }
   }
-  private files(): { cmd: string; powershell: string; posix: string; dispatcher: string; update: string; marker: string } { return { ...shellfoxShims(this.options), marker: JSON.stringify({ owner: OWNER, executable: this.options.executable, appPath: this.options.appPath ?? null }) }; }
+  private files(): { cmd: string; powershell: string; posix: string; dispatcher: string; marker: string } { return { ...shellfoxShims(this.options), marker: JSON.stringify({ owner: OWNER, executable: this.options.executable, appPath: this.options.appPath ?? null }) }; }
   async get(): Promise<Result<CliIntegrationDto>> {
     if (this.platform() !== 'win32') return success(this.state(false, 'Shellfox CLI integration requires Windows.'));
     // Missing/stale shims cannot be installed, regardless of PATH. Avoid starting
@@ -109,7 +102,7 @@ try {
   private async inspectFiles(onPath: boolean): Promise<Result<CliIntegrationDto>> {
     const expected = this.files();
     let present = false;
-    try { await access(this.options.executable); if (this.options.appPath) await access(this.options.appPath); present = (await readFile(path.join(this.binDir,'shellfox.cmd'),'utf8')) === expected.cmd && (await readFile(path.join(this.binDir,'shellfox.ps1'),'utf8')) === expected.powershell && (await readFile(path.join(this.binDir,'shellfox'),'utf8')) === expected.posix && (await readFile(path.join(this.binDir,'shellfox-owner.json'),'utf8')) === expected.marker && (await readFile(path.join(this.binDir,'shellfox-dispatch.ps1'),'utf8')) === expected.dispatcher && (await readFile(path.join(this.binDir,'shellfox-update.ps1'),'utf8')) === expected.update; } catch { /* Missing files mean not installed. */ }
+    try { await access(this.options.executable); if (this.options.appPath) await access(this.options.appPath); present = (await readFile(path.join(this.binDir,'shellfox.cmd'),'utf8')) === expected.cmd && (await readFile(path.join(this.binDir,'shellfox.ps1'),'utf8')) === expected.powershell && (await readFile(path.join(this.binDir,'shellfox'),'utf8')) === expected.posix && (await readFile(path.join(this.binDir,'shellfox-owner.json'),'utf8')) === expected.marker && (await readFile(path.join(this.binDir,'shellfox-dispatch.ps1'),'utf8')) === expected.dispatcher; } catch { /* Missing files mean not installed. */ }
     return success(this.state(present && onPath));
   }
   async set(installed: boolean): Promise<Result<CliIntegrationDto>> {
@@ -117,7 +110,7 @@ try {
     try {
       let owned = false;
       try { owned = JSON.parse(await readFile(path.join(this.binDir,'shellfox-owner.json'),'utf8')).owner === OWNER; } catch { /* No marker. */ }
-      for (const file of ['shellfox.cmd','shellfox.ps1','shellfox','shellfox-owner.json','shellfox-dispatch.ps1','shellfox-update.ps1']) {
+      for (const file of ['shellfox.cmd','shellfox.ps1','shellfox','shellfox-owner.json','shellfox-dispatch.ps1',LEGACY_UPDATER]) {
         try { await readFile(path.join(this.binDir,file)); if (!owned) return failure('AUTH_FAILED', 'Existing shellfox shims belong to another installation.'); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
       }
       if (installed) {
@@ -127,11 +120,11 @@ try {
         await writeFile(path.join(this.binDir,'shellfox.ps1'), files.powershell);
         await writeFile(path.join(this.binDir,'shellfox'), files.posix, { mode: 0o755 });
         await writeFile(path.join(this.binDir,'shellfox-dispatch.ps1'), files.dispatcher);
-        await writeFile(path.join(this.binDir,'shellfox-update.ps1'), files.update);
+        await unlink(path.join(this.binDir,LEGACY_UPDATER)).catch(error => { if (error.code !== 'ENOENT') throw error; });
         await writeFile(path.join(this.binDir,'shellfox-owner.json'), files.marker);
       }
       const registry = await this.pathState(installed); if (!registry.ok) return registry;
-      if (!installed && owned) for (const file of ['shellfox.cmd','shellfox.ps1','shellfox','shellfox-owner.json','shellfox-dispatch.ps1','shellfox-update.ps1']) await unlink(path.join(this.binDir,file)).catch(error => { if (error.code !== 'ENOENT') throw error; });
+      if (!installed && owned) for (const file of ['shellfox.cmd','shellfox.ps1','shellfox','shellfox-owner.json','shellfox-dispatch.ps1',LEGACY_UPDATER]) await unlink(path.join(this.binDir,file)).catch(error => { if (error.code !== 'ENOENT') throw error; });
       const wslEnabled = this.options.wsl !== false && (this.options.wsl !== undefined ||
         !this.options.binDir && !this.options.registryKey && !this.options.run);
       const reason = wslEnabled ? await setWslCli(installed, this.binDir, this.options.wsl || {}) : null;
