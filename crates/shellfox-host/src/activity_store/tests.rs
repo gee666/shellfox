@@ -17,7 +17,10 @@ fn audit(host: &Host) -> Vec<(String, String)> {
 #[test]
 fn activity_writes_only_changed_session_metadata_and_replays_in_both_modes() {
     for journaled in [false, true] {
-        let directory = tempfile::tempdir().unwrap();
+        // Host::open fails in the macOS system temp folder; keep data under tmp/ like the other host tests.
+        let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
+        std::fs::create_dir_all(&root).unwrap();
+        let directory = tempfile::tempdir_in(root).unwrap();
         let host = Host::open(directory.path()).unwrap();
         let mut ids = Vec::new();
         for index in 0..14 {
