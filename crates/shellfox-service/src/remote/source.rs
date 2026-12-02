@@ -1,6 +1,8 @@
 //! Single-owner, initially pending sanitized watch binding for async projection.
 use super::*;
-use crate::activity::integration::{read_source, source_is_current, SourceFacts, SourceFactsWatch};
+use crate::activity::integration::{
+    read_source, request_is_current, SourceFacts, SourceFactsWatch,
+};
 use std::sync::Arc;
 #[cfg(test)]
 mod tests;
@@ -107,7 +109,7 @@ impl SourceFactsProviderSlot {
                     "Owned source facts were cancelled.",
                 ));
             }
-            if !source_is_current(&watch, &source) || !source.matches_request(&request) {
+            if !request_is_current(&watch, &request) {
                 return Err(stale());
             }
             result

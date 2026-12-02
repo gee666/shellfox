@@ -64,7 +64,9 @@ pub(super) fn recollects_when_stale(command: &OwnerCommand) -> bool {
     matches!(
         command,
         OwnerCommand::Execute {
-            command: GetTerminalProfiles(_)
+            command: GetSnapshot(_)
+                | GetSessionStats(_)
+                | GetTerminalProfiles(_)
                 | GetHomeDirectory(_)
                 | ListFiles(_)
                 | ReadFile(_)

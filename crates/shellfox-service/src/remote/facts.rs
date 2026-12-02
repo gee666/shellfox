@@ -225,8 +225,8 @@ impl FactsPipeline {
                 state.dispatch_request(service, job.request);
             }
             // Activity bookkeeping such as the once-a-minute session touch
-            // changes the snapshot too. File commands carry their own target
-            // and revision, so they collect again instead of failing.
+            // changes the snapshot too. Reads and file commands, which carry
+            // their own target and revision, collect again instead of failing.
             Err(error)
                 if error.code == ErrorCode::TargetLost
                     && job.attempt < STALE_RETRIES

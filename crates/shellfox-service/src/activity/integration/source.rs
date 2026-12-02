@@ -159,13 +159,17 @@ pub fn read_source(watch: &SourceFactsWatch) -> Option<Arc<SourceFacts>> {
         .clone()
         .filter(|source| !source.cancelled.is_cancelled())
 }
-pub fn source_is_current(watch: &SourceFactsWatch, captured: &SourceFacts) -> bool {
-    read_source(watch).is_some_and(|current| {
-        current.sequence == captured.sequence && std::ptr::eq(current.as_ref(), captured)
-    }) && !captured.cancelled.is_cancelled()
+/// Whether the latest publication still shows the request's snapshot, settings
+/// and runtime identities. Republished titles or activity alone don't count:
+/// an animated terminal title republishes several times a second.
+pub fn request_is_current(
+    watch: &SourceFactsWatch,
+    request: &crate::remote::ManagerFactsRequest,
+) -> bool {
+    read_source(watch).is_some_and(|current| current.matches_request(request))
 }
 impl SourceFacts {
-    /// The provider must also recheck source_is_current after asynchronous work.
+    /// The provider must also recheck request_is_current after asynchronous work.
     pub fn matches_request(&self, request: &crate::remote::ManagerFactsRequest) -> bool {
         if self.cancelled.is_cancelled()
             || request.cancelled.is_cancelled()

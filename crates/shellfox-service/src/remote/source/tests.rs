@@ -118,7 +118,26 @@ async fn metadata_settings_and_runtime_fences_are_checked_before_projection() {
     assert_eq!(projector.calls.load(Ordering::SeqCst), 0);
 }
 #[tokio::test]
-async fn watch_borrow_is_released_and_replacement_evidence_invalidates_async_result() {
+async fn watch_borrow_is_released_and_changed_evidence_invalidates_async_result() {
+    let projector = projector(true);
+    let slot = SourceFactsProviderSlot::new(projector.clone());
+    let original = request();
+    let (mut publisher, watch) = SourceFactsPublisher::new();
+    publish(&mut publisher, &original);
+    slot.install(watch).unwrap();
+    let mut changed = original.clone();
+    changed.snapshot.revision += 1;
+    let (result, ()) = tokio::join!(slot.collect(original.clone()), async {
+        projector.entered.notified().await;
+        publish(&mut publisher, &changed);
+        projector.release.notify_one();
+    });
+    assert_eq!(result.err().unwrap().code, ErrorCode::TargetLost);
+}
+/// Title and activity updates republish the same snapshot, often several times
+/// a second; they must not fail a collection that overlaps them.
+#[tokio::test]
+async fn a_republish_of_the_same_evidence_keeps_the_async_result() {
     let projector = projector(true);
     let slot = SourceFactsProviderSlot::new(projector.clone());
     let original = request();
@@ -130,7 +149,8 @@ async fn watch_borrow_is_released_and_replacement_evidence_invalidates_async_res
         publish(&mut publisher, &original);
         projector.release.notify_one();
     });
-    assert_eq!(result.err().unwrap().code, ErrorCode::TargetLost);
+    let error = result.err().unwrap();
+    assert!(error.message.contains("test discovery evidence pending"));
 }
 #[tokio::test]
 async fn cancellation_and_closed_or_invalidated_source_never_reuse_old_facts() {

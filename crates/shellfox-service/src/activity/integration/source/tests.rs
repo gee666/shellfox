@@ -31,7 +31,7 @@ fn source_watch_is_immutable_sanitized_and_requires_current_revision_settings_an
         .unwrap();
     let source = read_source(&watch).unwrap();
     assert!(source.matches_request(&request(input.clone())));
-    assert!(source_is_current(&watch, &source));
+    assert!(request_is_current(&watch, &request(input.clone())));
     let mut stale = request(input.clone());
     stale.snapshot.revision = 2;
     assert!(!source.matches_request(&stale));
@@ -41,12 +41,16 @@ fn source_watch_is_immutable_sanitized_and_requires_current_revision_settings_an
     let cancelled = request(input.clone());
     cancelled.cancelled.cancel();
     assert!(!source.matches_request(&cancelled));
-    let mut changed = input;
+    publisher
+        .publish(input.clone(), Settings::default(), vec![], cancel.clone())
+        .unwrap();
+    assert!(request_is_current(&watch, &request(input.clone())));
+    let mut changed = input.clone();
     changed.revision = 2;
     publisher
         .publish(changed, Settings::default(), vec![], cancel.clone())
         .unwrap();
-    assert!(!source_is_current(&watch, &source));
+    assert!(!request_is_current(&watch, &request(input)));
     assert_eq!(source.snapshot.revision, 1);
     cancel.cancel();
     assert!(read_source(&watch).is_none());
