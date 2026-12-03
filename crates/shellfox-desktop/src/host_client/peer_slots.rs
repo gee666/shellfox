@@ -16,7 +16,8 @@ impl PeerSlots {
         Self(Arc::new(Semaphore::new(IN_FLIGHT)))
     }
 
-    /// GPUI futures have no Tokio timer, so the bounded wait runs on the reactor.
+    /// GPUI futures have no Tokio timer, so the bounded wait is built and runs on
+    /// the reactor; creating the timeout on the caller's thread panics.
     /// Dropping the future gives up its place in line.
     pub(crate) async fn acquire(
         &self,
@@ -31,10 +32,9 @@ impl PeerSlots {
         wait: Duration,
     ) -> anyhow::Result<OwnedSemaphorePermit> {
         let slots = self.0.clone();
-        match RequestTask(reactor.spawn(tokio::time::timeout(wait, slots.acquire_owned())))
-            .wait()
-            .await
-        {
+        let waiting =
+            reactor.spawn(async move { tokio::time::timeout(wait, slots.acquire_owned()).await });
+        match RequestTask(waiting).wait().await {
             Ok(Ok(Ok(permit))) => Ok(permit),
             _ => Err(anyhow::anyhow!(BUSY)),
         }
@@ -44,6 +44,20 @@ impl PeerSlots {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// GPUI awaits peer requests on its own executor, outside any Tokio context.
+    #[test]
+    fn acquiring_outside_the_reactor_context_does_not_panic() {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let reactor = runtime.handle().clone();
+        let slots = PeerSlots::new();
+        assert!(tokio::runtime::Handle::try_current().is_err());
+        assert!(futures::executor::block_on(slots.acquire(&reactor)).is_ok());
+    }
 
     #[test]
     fn a_burst_past_the_cap_waits_in_order_and_a_full_wait_fails_busy() {

@@ -92,3 +92,4 @@ yeslogic-fontconfig-sys = { version = "6", features = ["dlopen"] }
 [dev-dependencies]
 shellfox-test-support = { path = "../shellfox-test-support" }
 flate2 = "1"
+futures = "0.3"
