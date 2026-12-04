@@ -40,6 +40,21 @@ func NetworkChanged() {
 	}
 }
 
+// Resume refreshes tailnet paths when the app returns to the foreground.
+// Desktop Tailscale rebinds after it detects a wake from sleep; mobile builds
+// do not detect that. Without this, peer sockets, DERP connections and direct
+// paths that died while the app was suspended recover only on their timeouts.
+func Resume() {
+	n, err := current()
+	if err != nil {
+		return
+	}
+	n.transports.closeIdle()
+	if n.health != nil {
+		n.health.Rebind()
+	}
+}
+
 type interfaceInfo struct {
 	Name         string   `json:"name"`
 	Index        int      `json:"index"`

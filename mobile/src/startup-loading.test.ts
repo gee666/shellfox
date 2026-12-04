@@ -16,7 +16,7 @@ vi.mock('react-native', () => ({
   AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
 }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: native.start }, networkStatus: native.status, discoverHosts: native.hosts,
+  nativeNetwork: { start: native.start, resume: async () => undefined }, networkStatus: native.status, discoverHosts: native.hosts,
 }));
 vi.mock('./rust-client/create-client', async () => {
   const { RemoteClient } = await import('./client/client');

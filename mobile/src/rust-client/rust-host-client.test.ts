@@ -259,6 +259,22 @@ describe('Rust host client in existing mobile presentation', () => {
     expect(native.reconnect).not.toHaveBeenCalled(); expect(native.createClient).toHaveBeenCalledOnce();
   });
 
+  it('retries from the shortest delay after a resume, not the backoff reached before it', async () => {
+    const { native, client } = setup({ reconnectDelayMs: 1000, maxReconnectDelayMs: 30000 });
+    native.connect.mockImplementation(async handle => {
+      native.connection = { status: 'reconnecting', permission: 'unknown', connectionId: '0', retryAfterMs: 1000 };
+      return native.complete({ ok: false, error: { code: 'NATIVE_UNAVAILABLE', message: 'Unavailable.', retryable: true } }, 0, handle);
+    });
+    client.connect(); await tick();
+    await tick(1000); await tick(2000); await tick(4000);
+    expect(native.connect).toHaveBeenCalledTimes(4);
+    await tick(4000); expect(native.connect).toHaveBeenCalledTimes(4);
+    client.suspend(); client.connect(); await tick();
+    expect(native.connect).toHaveBeenCalledTimes(5);
+    await tick(1000); expect(native.connect).toHaveBeenCalledTimes(6);
+    expect(native.createClient).toHaveBeenCalledOnce(); expect(native.reconnect).not.toHaveBeenCalled();
+  });
+
   it('records rejection while suspended and requires an explicit new request', async () => {
     const { native, client } = setup(); native.connect.mockResolvedValueOnce('900');
     client.connect(); await tick(); client.suspend();

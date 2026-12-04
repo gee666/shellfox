@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const bridge = vi.hoisted(() => ({
   start: vi.fn(), status: vi.fn(), hosts: vi.fn(), login: vi.fn(),
-  request: vi.fn(), stop: vi.fn(), logout: vi.fn(),
+  request: vi.fn(), stop: vi.fn(), logout: vi.fn(), resume: vi.fn(),
 }));
 vi.mock('react-native', () => ({ NativeModules: { ShellfoxNetwork: bridge } }));
 import { discoverHosts } from './network';

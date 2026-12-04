@@ -28,6 +28,8 @@ type Assessment struct {
 	NetworkUp   bool
 	Eligible    bool
 	ControlLost bool
+	// Running means an enrolled node on a live network, whose sockets can rebind.
+	Running bool
 }
 
 func SafeLoginURL(raw string) bool {
@@ -99,5 +101,6 @@ func Inspect(st *ipnstate.Status, state *health.State, link LinkState) Assessmen
 	// Unknown control-plane warnings can require user action. Do not repeatedly
 	// restart authentication for those or for stopped/unauthorized nodes.
 	a.Eligible = st.HaveNodeKey && a.NetworkUp && (a.ControlLost || transport)
+	a.Running = st.HaveNodeKey && a.NetworkUp && st.BackendState == "Running"
 	return a
 }

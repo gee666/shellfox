@@ -20,6 +20,9 @@ class AndroidNetworkProvider(context: Context) : NetworkProvider {
     override fun onAvailable(network: Network) { Mobile.networkChanged() }
     override fun onLost(network: Network) { Mobile.networkChanged() }
     override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) { Mobile.networkChanged() }
+    // Android can block a backgrounded app's network. Traffic dropped meanwhile
+    // leaves dead sockets and paths, so treat unblocking like a resume.
+    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) { if (!blocked) Mobile.resume() }
   }
 
   fun register() { connectivity.registerDefaultNetworkCallback(callback) }

@@ -151,6 +151,14 @@ RCT_REMAP_METHOD(stop,
        resolve:resolve reject:reject];
 }
 
+// On the control queue, so it runs before the status read that leads to reconnecting.
+RCT_REMAP_METHOD(resume,
+                 resumeResolver:(RCTPromiseResolveBlock)resolve
+                 rejecter:(RCTPromiseRejectBlock)reject) {
+  [self submit:_control work:^id(NSError **error) { MobileResume(); return nil; }
+       resolve:resolve reject:reject];
+}
+
 RCT_REMAP_METHOD(logout,
                  logoutResolver:(RCTPromiseResolveBlock)resolve
                  rejecter:(RCTPromiseRejectBlock)reject) {

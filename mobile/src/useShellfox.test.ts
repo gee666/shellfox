@@ -11,13 +11,13 @@ import { sessionDot, tabDot } from '../../src/shared/terminal-status';
 
 const mocks = vi.hoisted(() => ({
   appState: { currentState: 'active', addEventListener: vi.fn() }, discovering: false,
-  start: vi.fn(), stop: vi.fn(), login: vi.fn(), logout: vi.fn(), request: vi.fn(),
+  start: vi.fn(), stop: vi.fn(), login: vi.fn(), logout: vi.fn(), resume: vi.fn(), request: vi.fn(),
   status: vi.fn<() => Promise<NetworkStatus>>(), peers: vi.fn<() => Promise<NetworkPeer[]>>(),
   load: vi.fn<() => Promise<Preferences>>(), save: vi.fn<(_value: Preferences) => Promise<void>>(),
 }));
 vi.mock('react-native', () => ({ AppState: mocks.appState }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: mocks.start, stop: mocks.stop, login: mocks.login, logout: mocks.logout },
+  nativeNetwork: { start: mocks.start, stop: mocks.stop, login: mocks.login, logout: mocks.logout, resume: mocks.resume },
   networkStatus: mocks.status, discoverHosts: async () => ({ peers: await mocks.peers(), discovering: mocks.discovering }),
 }));
 vi.mock('./rust-client/create-client', async () => {
@@ -54,7 +54,7 @@ beforeEach(() => {
   removeListener = vi.fn();
   mocks.appState.addEventListener.mockImplementation((_event: string, listener: (state: string) => void) => { changeState = listener; return { remove: removeListener }; });
   mocks.load.mockResolvedValue({ ...defaults, remembered: [] }); mocks.save.mockResolvedValue();
-  mocks.start.mockResolvedValue(''); mocks.stop.mockResolvedValue(undefined); mocks.login.mockResolvedValue(''); mocks.logout.mockResolvedValue(undefined);
+  mocks.start.mockResolvedValue(''); mocks.stop.mockResolvedValue(undefined); mocks.login.mockResolvedValue(''); mocks.logout.mockResolvedValue(undefined); mocks.resume.mockResolvedValue(undefined);
   mocks.status.mockResolvedValue(signedOut); mocks.peers.mockResolvedValue([host]);
   transport = new TestTransport(); transport.operation = async () => JSON.stringify({ ok: true, value: snapshot });
   mocks.request.mockImplementation(transport.request);
@@ -159,7 +159,10 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     transport.operation = async () => JSON.stringify({ ok: true, value: { ...snapshot, revision: 0 } });
     const polls = mocks.status.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); }); expect(mocks.status).toHaveBeenCalledTimes(polls);
+    expect(mocks.resume).not.toHaveBeenCalled();
     transport.events([]); await settle(); await foreground('active'); expect(transport.calls('/v1/pair')).toHaveLength(2);
+    expect(mocks.resume).toHaveBeenCalledOnce();
+    expect(mocks.resume.mock.invocationCallOrder[0]).toBeLessThan(mocks.status.mock.invocationCallOrder.at(-1) ?? 0);
     expect(result.current.machines[0].snapshot?.revision).toBe(0);
     mocks.peers.mockResolvedValue([{ ...host, online: false }]);
     await act(async () => { await vi.advanceTimersByTimeAsync(3250); });
@@ -452,6 +455,41 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     request.mockResolvedValueOnce({ ok: false, error: { code: 'INTERNAL', message: 'Catalog unreadable.', retryable: true } });
     await act(async () => { await result.current.refresh(client); });
     expect(result.current.error).toBe('Catalog unreadable.');
+  });
+  it('reads a snapshot the host never answered again while its connection stays current', async () => {
+    mocks.status.mockResolvedValue(online);
+    const { result } = renderHook(useShellfox); await settle();
+    await act(async () => { await result.current.connect(host); await flush(); });
+    const client = result.current.machines[0].client, request = vi.spyOn(client, 'request');
+    const lost = { ok: false as const, error: { code: 'NATIVE_UNAVAILABLE' as const, message: 'Remote connection failed.', retryable: true } };
+    request.mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValueOnce({ ok: true, value: { ...snapshot, revision: 7 } });
+    let pending = Promise.resolve(); act(() => { pending = result.current.refresh(client); });
+    await act(async () => { await flush(); });
+    expect(request).toHaveBeenCalledTimes(1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(request).toHaveBeenCalledTimes(2);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); await pending; });
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(result.current.machines[0].snapshot?.revision).toBe(7);
+    expect(result.current.error).toBeNull();
+    // A persistent failure gives up after a bounded number of reads. Answer the
+    // long poll first so the connection outlives the 31 s of retries.
+    transport.events([]); await settle();
+    request.mockResolvedValue(lost);
+    act(() => { pending = result.current.refresh(client); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); await pending; });
+    expect(request).toHaveBeenCalledTimes(9);
+    transport.events([]); await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(request).toHaveBeenCalledTimes(9);
+    expect(result.current.machines[0].state.status).toBe('connected');
+    // So does a backgrounded app.
+    request.mockClear();
+    act(() => { pending = result.current.refresh(client); });
+    await act(async () => { await flush(); });
+    await foreground('background');
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); await pending; });
+    expect(request).toHaveBeenCalledTimes(1);
   });
   it('ignores a refresh completed by an older connection epoch', async () => {
     mocks.status.mockResolvedValue(online);

@@ -8,6 +8,7 @@ import { createNativeClient } from './rust-client/create-client';
 import { isHostBusy, RemoteClientError } from './client/protocol';
 import { isConnectionFailure } from './connection-status';
 import { NetworkRecovery } from './network-recovery';
+import { fetchSnapshot } from './snapshot-read';
 import { nativeNetwork, discoverHosts, networkStatus, type NetworkPeer, type NetworkStatus } from './network';
 import { defaultPreferences, loadPreferences, savePreferences, type Preferences } from './preferences';
 
@@ -69,18 +70,8 @@ export function useShellfox(controlURL?: string) {
       const state = client.getState();
       return alive.current && foreground.current && state.status === 'connected' && state.connectionId === connectionId;
     };
-    const fetchSnapshot = async () => {
-      // Never sent twice: a read the host rejected waits for the next host change
-      // or a pull to refresh. Only one that never left this phone tries again.
-      let result = await client.request('getSnapshot', {}, { background: true });
-      if (!result.ok && isHostBusy(result.error) && isCurrent()) {
-        await new Promise<void>(resolve => setTimeout(resolve, 2000));
-        if (isCurrent()) result = await client.request('getSnapshot', {}, { background: true });
-      }
-      return result;
-    };
     setSnapshotRequests(requests => new Map(requests).set(client, connectionId));
-    const result = await fetchSnapshot().finally(() => {
+    const result = await fetchSnapshot(client, isCurrent).finally(() => {
       if (alive.current) setSnapshotRequests(requests => {
         if (requests.get(client) !== connectionId) return requests;
         const next = new Map(requests);
@@ -263,7 +254,13 @@ export function useShellfox(controlURL?: string) {
       if (foreground.current) {
         recovery.current.reset();
         if (loaded.current) setNetwork(value => value.status === 'error' ? { status: 'starting', loginUrl: null, error: null } : value);
-        if (started.current) void poll();
+        if (started.current) {
+          // Both native modules queue this ahead of the status read below, so
+          // stale sockets are gone before reconnecting. If it fails, old paths
+          // only recover on their own timeouts.
+          void nativeNetwork.resume().catch(() => undefined);
+          void poll();
+        }
         else if (loaded.current) void retryStart(false);
       }
       else for (const { client } of clients.current.values()) client.suspend();

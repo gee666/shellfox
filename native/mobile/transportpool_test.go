@@ -276,3 +276,26 @@ func TestPoolAvoidsRepeatedDialLatency(t *testing.T) {
 		t.Logf("reuse=%v: 3 ordered requests, %d dials, %s", reuse, dials.Load(), time.Since(start))
 	}
 }
+
+func TestResumeDropsIdleConnectionsButKeepsTheRoute(t *testing.T) {
+	pool, network, dial, dials := poolServer(t, jsonReply)
+	send := func() {
+		t.Helper()
+		if _, err := pool.request(context.Background(), network, dial, "n-peer", "/v1/request", "{}"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send()
+	pool.closeIdle()
+	if len(pool.peers) != 1 {
+		t.Fatal("resume forgot the authorized route")
+	}
+	send()
+	if dials.Load() != 2 {
+		t.Fatalf("resume reused an idle connection: %d dials", dials.Load())
+	}
+	send()
+	if dials.Load() != 2 {
+		t.Fatalf("connection after resume was not reused: %d dials", dials.Load())
+	}
+}

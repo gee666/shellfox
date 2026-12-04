@@ -136,7 +136,11 @@ For updater acceptance, install an older signed build and publish a newer stable
 
 Connection state stays visible in the headers instead of leaving obsolete reconnect warnings. Closed tabs no longer try to attach to a nonexistent terminal. Temporary reconnects retain read-only session metadata with loading dots until a fresh snapshot arrives; explicit disconnect and logout clear it.
 
-Native requests reuse identity-bound HTTP connections after checking current peer ownership. Idle sockets expire before the host's timeout. Input and rendered-output acknowledgments coalesce without changing byte order, replaying commands, or crossing resize boundaries. Pi requires two Ctrl+C interrupts within 500 ms to exit. The encoder handles multi-character IME input under Ctrl, and pooled requests remove repeated connection setup; an unusually high-latency link can still exceed Pi's own interval. The client never invents a second interrupt.
+Native requests reuse identity-bound HTTP connections after checking current peer ownership. Idle sockets expire before the host's timeout. A snapshot read that the host never answered is retried with backoff while its connection lasts, so a reconnect is not left without sessions until the host next changes.
+
+On return to the foreground, and when Android unblocks the app's network, `ShellfoxNetwork.resume()` drops idle peer sockets and rebinds embedded Tailscale: it re-reads interfaces, pings DERP connections and stops trusting old direct paths. Desktop Tailscale does this when it detects a wake from sleep; mobile builds do not detect that, so paths that died while the app was suspended would otherwise recover only on their own timeouts, which can take minutes. A resumed client also retries from its shortest reconnect delay.
+
+Input and rendered-output acknowledgments coalesce without changing byte order, replaying commands, or crossing resize boundaries. Pi requires two Ctrl+C interrupts within 500 ms to exit. The encoder handles multi-character IME input under Ctrl, and pooled requests remove repeated connection setup; an unusually high-latency link can still exceed Pi's own interval. The client never invents a second interrupt.
 
 ## Host discovery
 

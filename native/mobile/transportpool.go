@@ -38,6 +38,17 @@ func (p *transportPool) clearLocked() {
 	}
 	p.peers = nil
 }
+
+// closeIdle drops idle peer sockets but keeps the routes. While the app was
+// suspended the peer may have closed them unseen, and Go's idle timer does not
+// run while the phone sleeps, so a later request would wait on a dead socket.
+func (p *transportPool) closeIdle() {
+	p.Lock()
+	defer p.Unlock()
+	for _, entry := range p.peers {
+		entry.http.CloseIdleConnections()
+	}
+}
 func (p *transportPool) close() {
 	p.Lock()
 	defer p.Unlock()

@@ -66,6 +66,7 @@ type Monitor struct {
 	wake       chan struct{}
 	operations sync.Mutex
 	reset      atomic.Bool
+	rebind     atomic.Bool
 	running    atomic.Bool
 }
 
@@ -84,6 +85,14 @@ func (m *Monitor) Wake() {
 	case m.wake <- struct{}{}:
 	default:
 	}
+}
+
+// Rebind asks the worker to rebind sockets at once, as after a wake from sleep:
+// it rechecks DERP connections and stops trusting direct paths. Mobile
+// Tailscale builds do not detect waking, so the app reports its resume.
+func (m *Monitor) Rebind() {
+	m.rebind.Store(true)
+	m.Wake()
 }
 
 // Exclusive serializes explicit enrollment with automatic recovery and gives
@@ -128,7 +137,16 @@ func (m *Monitor) Run(ctx context.Context) {
 		if m.reset.Swap(false) {
 			p.reset()
 		}
-		if next := p.decide(time.Now(), a); next != none {
+		if m.rebind.Swap(false) && a.Running {
+			m.operations.Lock()
+			if ctx.Err() == nil {
+				m.source.RefreshNetwork()
+				callCtx, cancel = context.WithTimeout(ctx, m.config.CallTimeout)
+				_ = m.source.Client.DebugAction(callCtx, "rebind")
+				cancel()
+			}
+			m.operations.Unlock()
+		} else if next := p.decide(time.Now(), a); next != none {
 			m.operations.Lock()
 			if m.reset.Swap(false) {
 				p.reset()

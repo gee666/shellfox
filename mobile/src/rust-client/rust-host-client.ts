@@ -16,6 +16,8 @@ import { LatestOnly, SharedReads } from './request-sharing';
 interface Run {
   abort: AbortController; pump?: OperationPump; suspended: boolean;
   restart: boolean; pairing: boolean; resume?: () => void; retry?: AbortController;
+  /** Failed attempts since the last pairing or resume; sets the retry delay. */
+  failures: number;
   /**
    * Native polls as soon as it is connected, so a poll can finish before JS has
    * read the pair result. Hosts seed busy tabs in that first poll; keep them.
@@ -80,11 +82,14 @@ export class RustHostClient extends RemoteOperations implements HostClient {
   connect(): void {
     if (this.run) {
       if (!this.run.suspended) return;
-      this.run.suspended = false; this.run.resume?.(); this.run.retry?.abort();
+      // A resume is a fresh start: failures before the suspension say nothing
+      // about the network now, so retry from the shortest delay again.
+      this.run.suspended = false; this.run.failures = 0; this.run.resume?.(); this.run.retry?.abort();
       if (this.run.restart) this.run.interrupt?.();
       return;
     }
-    const run: Run = { abort: new AbortController(), suspended: false, restart: false, pairing: false, early: [] }; this.run = run;
+    const run: Run = { abort: new AbortController(), suspended: false, restart: false, pairing: false, failures: 0, early: [] };
+    this.run = run;
     this.change('connecting'); void this.loop(run);
   }
   reconnect(): void { this.stop(); this.connect(); }
@@ -225,7 +230,7 @@ export class RustHostClient extends RemoteOperations implements HostClient {
         if (this.active(run)) { this.stopRun('reconnecting'); this.change('reconnecting', connectionError(error)); }
       });
       run.pump = pump; pump.start();
-      let paired = false, needsReconnect = false, failures = 0;
+      let paired = false, needsReconnect = false;
       while (this.active(run)) {
         try {
           await this.resumed(run);
@@ -242,7 +247,7 @@ export class RustHostClient extends RemoteOperations implements HostClient {
               message: 'This host does not support the required terminal client protocol.', retryable: false });
             const reply = parsed.data;
             if (!reply.ok) throw new RemoteClientError(reply.error);
-            paired = true; failures = 0; run.pairing = false;
+            paired = true; run.failures = 0; run.pairing = false;
             await this.resumed(run);
             if (!this.active(run)) break;
             const early = run.early; run.early = [];
@@ -277,7 +282,7 @@ export class RustHostClient extends RemoteOperations implements HostClient {
           this.change(denied ? 'rejected' : error.code === 'APPROVAL_REQUIRED' ? 'awaiting-approval' : 'reconnecting', error);
           if (denied) { this.stopRun('rejected', error); break; }
           const delay = error.code === 'APPROVAL_REQUIRED' ? this.options.approvalRetryMs ?? 1000
-            : Math.min(this.options.maxReconnectDelayMs ?? 30000, (this.options.reconnectDelayMs ?? 1000) * 2 ** Math.min(failures++, 5));
+            : Math.min(this.options.maxReconnectDelayMs ?? 30000, (this.options.reconnectDelayMs ?? 1000) * 2 ** Math.min(run.failures++, 5));
           if (!run.suspended) await this.retry(run, delay);
         }
       }

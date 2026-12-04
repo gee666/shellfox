@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => ({ AppState: mocks.appState }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: async () => '', stop: async () => undefined, login: async () => '', logout: async () => undefined },
+  nativeNetwork: { start: async () => '', stop: async () => undefined, login: async () => '', logout: async () => undefined, resume: async () => undefined },
   networkStatus: async (): Promise<NetworkStatus> => ({ status: 'online', loginUrl: null, error: null }),
   discoverHosts: async () => ({ peers: [host], discovering: false }),
 }));

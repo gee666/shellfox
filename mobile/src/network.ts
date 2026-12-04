@@ -10,6 +10,8 @@ const nativeSchema = z.object({
   login: z.custom<(authKey: string) => Promise<string>>((value) => typeof value === 'function'),
   stop: z.custom<() => Promise<void>>((value) => typeof value === 'function'),
   logout: z.custom<() => Promise<void>>((value) => typeof value === 'function'),
+  /** The app is in the foreground again: drop sockets and paths that may have died meanwhile. */
+  resume: z.custom<() => Promise<void>>((value) => typeof value === 'function'),
 });
 export const nativeNetwork = nativeSchema.parse(NativeModules.ShellfoxNetwork);
 export type NetworkPeer = z.infer<typeof remoteNetworkPeerSchema>;

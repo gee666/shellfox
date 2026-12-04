@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('react-native', () => ({ AppState: mocks.appState }));
 vi.mock('./network', () => ({
-  nativeNetwork: { start: mocks.start },
+  nativeNetwork: { start: mocks.start, resume: async () => undefined },
   networkStatus: mocks.status,
   discoverHosts: async () => ({ peers: await mocks.peers(), discovering: false }),
 }));

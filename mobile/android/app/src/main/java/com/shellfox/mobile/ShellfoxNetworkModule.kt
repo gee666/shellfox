@@ -108,6 +108,13 @@ class ShellfoxNetworkModule(context: ReactApplicationContext) : ReactContextBase
     null
   }
 
+  // On the control queue, so it runs before the status read that leads to reconnecting.
+  @ReactMethod
+  fun resume(promise: Promise) = submit(control, promise) {
+    Mobile.resume()
+    null
+  }
+
   @ReactMethod
   fun logout(promise: Promise) = submit(control, promise) {
     Mobile.logout()

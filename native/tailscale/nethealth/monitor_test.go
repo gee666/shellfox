@@ -187,3 +187,36 @@ func TestExplicitEnrollmentExcludesRecoveryAndRechecksFreshHealth(t *testing.T) 
 	cancel()
 	<-done
 }
+func TestResumeRebindsAHealthyNodeOnceAndNeverAStoppedOne(t *testing.T) {
+	f := &fakeClient{online: true}
+	var subscriptions, refreshes atomic.Int32
+	src := source(f, &subscriptions)
+	src.RefreshNetwork = func() { refreshes.Add(1) }
+	config := fastConfig()
+	config.CheckInterval = time.Minute // Only Rebind and Wake run the worker here.
+	m, err := New(src, config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { defer close(done); m.Run(ctx) }()
+	m.Rebind()
+	wait(t, func() bool { _, rebinds, _ := f.counts(); return rebinds == 1 })
+	m.Wake()
+	time.Sleep(20 * time.Millisecond)
+	if starts, rebinds, _ := f.counts(); starts != 0 || rebinds != 1 || refreshes.Load() != 1 {
+		t.Fatalf("resume rebind: starts=%d rebinds=%d refreshes=%d", starts, rebinds, refreshes.Load())
+	}
+	f.mu.Lock()
+	f.stopped = true
+	f.mu.Unlock()
+	m.Rebind()
+	time.Sleep(20 * time.Millisecond)
+	if _, rebinds, _ := f.counts(); rebinds != 1 {
+		t.Fatal("rebound a stopped node")
+	}
+	cancel()
+	<-done
+}
