@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -63,9 +65,32 @@ func (c *observedSDK) Start(ctx context.Context, options ipn.Options) error {
 	return c.Client.Start(ctx, options)
 }
 
+// requireStableTestExecutable skips on Windows unless the test runs from the
+// one binary path scripts/go-test.mjs builds. tsnet binds UDP on all
+// interfaces, and Windows Firewall asks again for every new executable path,
+// while a plain `go test` builds into a new temporary folder each run.
+func requireStableTestExecutable(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stable, err := filepath.Abs(filepath.Join("..", "..", "..", "tmp", "dev-helper", "gotest"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.EqualFold(filepath.Dir(executable), stable) {
+		t.Skip("On Windows, run through pnpm test:tailscale or pnpm test:mobile:native, so Windows Firewall sees one test executable path.")
+	}
+}
+
 // This uses real tsnet and its local control API, but only a loopback control
 // server and loopback DERP/STUN. It never enrolls into a real tailnet or flaps OS Wi-Fi.
 func TestRealSDKRetainedControlRestartKeepsNodeAndListeners(t *testing.T) {
+	requireStableTestExecutable(t)
 	for _, key := range []string{"TS_AUTH_KEY", "TS_AUTHKEY", "TS_CLIENT_SECRET", "TS_CLIENT_ID", "TS_ID_TOKEN", "TS_AUDIENCE"} {
 		t.Setenv(key, "")
 	}
