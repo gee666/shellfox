@@ -109,12 +109,36 @@ impl<'a> Local<'a> {
     }
     /// The open terminal's current generation, or None when it isn't running.
     pub async fn live(&self, tab: TabId) -> Result<Option<shellfox_core::Generation>> {
-        Ok(self
+        let attached = self
             .activity()
             .await?
             .into_iter()
             .find(|a| a.tab == tab && !a.closed)
-            .map(|a| a.generation))
+            .map(|a| a.generation);
+        if attached.is_some() {
+            return Ok(attached);
+        }
+        // A host from before detached terminals has none.
+        Ok(self
+            .detached()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .find(|t| t.tab_id == tab && t.state == shellfox_protocol::ScreenState::Open)
+            .map(|t| t.generation))
+    }
+    /// Terminals running without a session.
+    pub(crate) async fn detached(
+        &self,
+    ) -> Result<Vec<shellfox_service::local_api::TerminalRecord>> {
+        match self
+            .0
+            .execute(LocalApiRequest::DetachedTerminals {})
+            .await?
+        {
+            LocalApiResponse::Terminals(records) => Ok(records),
+            _ => Err(unexpected()),
+        }
     }
     /// The profile for a terminal in `cwd`; see shellfox_service::folder_profile.
     pub(crate) async fn folder_profile(
@@ -163,8 +187,15 @@ impl<'a> Local<'a> {
             .sessions
             .iter()
             .find(|s| s.tabs.iter().any(|t| t.id == tab))
-            .map(|s| s.id)
-            .ok_or_else(|| not_found("Tab not found."))?;
+            .map(|s| s.id);
+        let Some(session) = session else {
+            if !self.detached().await?.iter().any(|t| t.tab_id == tab) {
+                return Err(not_found("Tab not found."));
+            }
+            self.local_api(LocalApiRequest::CloseTab { id: tab })
+                .await?;
+            return Ok(json!({ "closed": true }));
+        };
         let after = self.local_api(LocalApiRequest::CloseTab { id: tab }).await;
         self.after(session, after).await
     }

@@ -9,6 +9,13 @@ use shellfox_runtime::Phase;
 
 /// Sends one local API reply, on whichever route the request came.
 pub(crate) type LaunchReply = Box<dyn FnOnce(Result<LocalApiResponse>) + Send>;
+/// What a reply that waited for its start answers with.
+#[derive(Clone, Copy)]
+pub(crate) enum LaunchAnswer {
+    Snapshot,
+    /// The started terminal's record, for `terminals start|run`.
+    Terminal,
+}
 
 /// A tab created through the local API whose shell failed to start: 0.9's
 /// LAUNCH_FAILED. The saved tab stays, as in 0.9.
@@ -36,7 +43,7 @@ impl Service {
         reply: LaunchReply,
     ) {
         match self.launch_begun.take() {
-            Some(tab) if result.is_ok() => self.launch_replies.push((tab, reply)),
+            Some((tab, answer)) if result.is_ok() => self.launch_replies.push((tab, answer, reply)),
             _ => reply(result),
         }
     }
@@ -49,14 +56,17 @@ impl Service {
                 index += 1;
                 continue;
             }
-            let (tab, reply) = self.launch_replies.swap_remove(index);
-            let result = match self.start_terminal(tab) {
-                Ok(()) => self
-                    .host()
-                    .snapshot()
-                    .map(LocalApiResponse::Snapshot)
-                    .map_err(Into::into),
-                Err(error) => Err(failure(&error)),
+            let (tab, answer, reply) = self.launch_replies.swap_remove(index);
+            let result = match answer {
+                LaunchAnswer::Terminal => self.spawned_reply(tab),
+                LaunchAnswer::Snapshot => match self.start_terminal(tab) {
+                    Ok(()) => self
+                        .host()
+                        .snapshot()
+                        .map(LocalApiResponse::Snapshot)
+                        .map_err(Into::into),
+                    Err(error) => Err(failure(&error)),
+                },
             };
             reply(result);
         }
@@ -135,7 +145,7 @@ impl Service {
     /// stays, as in 0.9.
     fn start_replying(&mut self, tab: TabId) -> Result<Snapshot> {
         if self.begin_start(tab).map_err(|e| failure(&e))? {
-            self.launch_begun = Some(tab);
+            self.launch_begun = Some((tab, LaunchAnswer::Snapshot));
         } else {
             // Already settled: a start that failed this fast (macOS rejects a
             // missing cwd at once) is reported here, never as a started tab.

@@ -76,13 +76,20 @@ impl Service {
                 .into_iter()
                 .find(|profile| profile.id() == id)
         });
+        // A command terminal's root process is the program itself.
+        let program = config
+            .command
+            .as_ref()
+            .filter(|_| config.profile.is_none())
+            .and_then(|command| command.program.to_str());
         let expected = profile
             .as_ref()
             .and_then(|profile| profile.executable())
             .and_then(|path| path.to_str())
+            .or(program)
             .unwrap_or("unsupported-owned-shell")
             .to_owned();
-        let scope = if profile.is_none() {
+        let scope = if profile.is_none() && program.is_none() {
             InspectionScope::Unsupported
         } else if cfg!(windows) {
             InspectionScope::LocalWindows
@@ -123,12 +130,15 @@ impl Service {
                 let Ok(now) = self.activity.now_ms() else {
                     return;
                 };
+                let Some(homed) = self.activity.owner.homed(identity) else {
+                    return;
+                };
                 if self.ownership_lost.is_cancelled() {
-                    let _ = self.activity.persistence.touch(identity.session_id, now);
+                    let _ = self.activity.persistence.touch(homed.session_id, now);
                 } else {
                     let metadata = self.activity.persistence.accepted_input(
                         &self.host,
-                        identity,
+                        homed,
                         accepted.activity,
                         accepted.admission.captured_settlement,
                         now,
@@ -159,7 +169,17 @@ impl Service {
             })
             .collect();
         // ALL live data touches TTL. The shared filter controls BUSY only.
-        let _ = self.activity.persistence.live_updates(&updates);
+        let homed: Vec<_> = updates
+            .iter()
+            .filter_map(|update| {
+                let identity = self.activity.owner.homed(update.identity)?;
+                Some(crate::activity::integration::LiveActivityUpdate {
+                    identity,
+                    ..*update
+                })
+            })
+            .collect();
+        let _ = self.activity.persistence.live_updates(&homed);
         self.activity.dirty |= updates
             .iter()
             .any(|update| update.busy_changed.is_some() || !update.available);
@@ -178,8 +198,10 @@ impl Service {
     }
     pub(crate) fn activity_confirmed_exit(&mut self, identity: Identity) {
         if self.activity.owner.confirmed_exit(identity).touch_session {
-            if let Ok(now) = self.activity.now_ms() {
-                let _ = self.activity.persistence.touch(identity.session_id, now);
+            if let (Ok(now), Some(home)) =
+                (self.activity.now_ms(), self.activity.owner.home(identity))
+            {
+                let _ = self.activity.persistence.touch(home, now);
             }
             self.activity.dirty = true;
         }
@@ -258,8 +280,7 @@ impl Service {
         let settings = self.host.global_settings()?;
         for terminal in self.terminals.values_mut() {
             let identity = terminal.runtime.identity();
-            if identity.session_id == id
-                && crate::facts::membership::contains(&snapshot, identity)
+            if crate::facts::membership::session_of(&snapshot, identity) == Some(id)
                 && terminal.startup.as_ref().is_some_and(Result::is_err)
             {
                 terminal.startup_error_acknowledged = true;

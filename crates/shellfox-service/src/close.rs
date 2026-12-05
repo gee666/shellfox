@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 mod exited;
 
 /// How long owned runtimes get to confirm their stop.
-const STOP_DEADLINE: Duration = Duration::from_secs(12);
+pub(crate) const STOP_DEADLINE: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CloseTarget {
@@ -271,6 +271,7 @@ impl Service {
         self.activity_confirmed_exit(runtime_identity);
         self.forget_activity(runtime_identity);
         self.terminals.remove(&identity.tab_id);
+        self.spawned.forget(identity.tab_id);
         self.ownership_source_destroyed(runtime_identity);
         Ok(true)
     }
@@ -344,6 +345,12 @@ impl Service {
     ) {
         if let Err(error) = admitted.and_then(|()| self.assert_accepting()) {
             return done(Err(error));
+        }
+        // A detached terminal has no saved tab to prepare a close for.
+        if let CloseTarget::Tab(tab) = target {
+            if self.spawned.is_detached(tab) {
+                return self.close_detached(tab, done);
+            }
         }
         self.begin_close(target, done);
     }

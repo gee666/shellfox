@@ -306,11 +306,18 @@ impl PtySession {
         Ok(())
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        self.shutdown_with_status().map(drop)
+    }
+    /// `shutdown`, returning the root's exit status when it was seen. EOF
+    /// can come before the root is reaped, so `try_wait` may not have seen it.
+    pub fn shutdown_with_status(&mut self) -> Result<Option<ExitStatus>> {
+        let mut status = None;
         if let Some(state) = &mut self.inner {
             state.shutdown()?;
+            status = state.final_status();
         }
         self.inner = None;
-        Ok(())
+        Ok(status)
     }
 }
 impl Drop for PtySession {

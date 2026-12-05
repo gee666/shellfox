@@ -15,7 +15,7 @@ pub(super) fn project(
     })?;
     let (lifecycle, observation, generation, terminal_kind, error) = match runtime {
         Some(runtime) => {
-            if runtime.identity.tab_id != tab.id || runtime.identity.session_id != tab.session_id {
+            if runtime.identity.tab_id != tab.id {
                 return Err(unavailable(
                     "Owned runtime identity does not match tab membership.",
                 ));

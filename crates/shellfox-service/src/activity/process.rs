@@ -21,6 +21,8 @@ pub struct ProcessUpdate {
 }
 struct Watch {
     identity: Identity,
+    /// The session showing this terminal now; None while it is detached.
+    home: Option<shellfox_core::SessionId>,
     expected_shell: String,
     root: Option<ProcessIdentity>,
     next_poll: u64,
@@ -65,6 +67,11 @@ impl ActivityMonitor {
             self.watches.push(Watch::new(identity, expected_shell));
         }
         Ok(())
+    }
+    /// The terminal moved: `home` decides whether a visible session shows it.
+    pub fn set_home(&mut self, identity: Identity, home: Option<shellfox_core::SessionId>) {
+        let watch = self.watches.iter_mut().find(|w| w.identity == identity);
+        watch.into_iter().for_each(|watch| watch.home = home);
     }
     pub fn forget(&mut self, identity: Identity) {
         self.watches.retain(|watch| watch.identity != identity);
@@ -141,10 +148,9 @@ impl ActivityMonitor {
             let watch = &mut self.watches[index];
             if !force
                 && (now_ms < watch.next_poll
-                    || self
-                        .visible
-                        .as_ref()
-                        .is_some_and(|sessions| !sessions.contains(&watch.identity.session_id)))
+                    || self.visible.as_ref().is_some_and(|sessions| {
+                        watch.home.is_none_or(|home| !sessions.contains(&home))
+                    }))
             {
                 continue;
             }
@@ -239,6 +245,7 @@ impl Watch {
     fn new(identity: Identity, expected_shell: String) -> Self {
         Self {
             identity,
+            home: Some(identity.session_id),
             expected_shell,
             root: None,
             next_poll: 0,

@@ -23,6 +23,12 @@ pub fn optional_wire_id<'de, D: Deserializer<'de>, T: FromStr>(
 ) -> Result<Option<T>, D::Error> {
     wire_id(d).map(Some)
 }
+/// A present field that is null or a UUID.
+pub fn nullable_wire_id<'de, D: Deserializer<'de>, T: FromStr>(
+    d: D,
+) -> Result<Option<T>, D::Error> {
+    Option::<String>::deserialize(d)?.map(parse).transpose()
+}
 pub fn wire_ids<'de, D: Deserializer<'de>, T: FromStr>(d: D) -> Result<Vec<T>, D::Error> {
     Vec::<String>::deserialize(d)?
         .into_iter()

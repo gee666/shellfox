@@ -18,8 +18,8 @@ _shellfox_complete() {
       session) output='list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error' ;;
       ss) output='list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error' ;;
       sessions) output='list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error' ;;
-      terminals) output='list create rename reorder close attach write' ;;
-      tm) output='list create rename reorder close attach write' ;;
+      terminals) output='list create rename reorder close attach write read start run wait open detach' ;;
+      tm) output='list create rename reorder close attach write read start run wait open detach' ;;
       run) output='--cwd --title --request-id --detach --' ;;
       runs) output='list show stop' ;;
       update) output='--check' ;;

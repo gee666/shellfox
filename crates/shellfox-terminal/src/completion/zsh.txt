@@ -17,8 +17,8 @@ _shellfox_complete() {
       session) subcommands=(list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error) ;;
       ss) subcommands=(list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error) ;;
       sessions) subcommands=(list create inspect rename pin env settle unsettle delete stats processes focus refresh clear-error) ;;
-      terminals) subcommands=(list create rename reorder close attach write) ;;
-      tm) subcommands=(list create rename reorder close attach write) ;;
+      terminals) subcommands=(list create rename reorder close attach write read start run wait open detach) ;;
+      tm) subcommands=(list create rename reorder close attach write read start run wait open detach) ;;
       run) subcommands=(--cwd --title --request-id --detach --) ;;
       runs) subcommands=(list show stop) ;;
       update) subcommands=(--check) ;;

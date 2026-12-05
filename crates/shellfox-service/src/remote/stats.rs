@@ -135,10 +135,9 @@ impl RemoteService<'_> {
             .is_some_and(|candidate| {
                 super::privacy::elevated_profile(candidate.profile_id.as_str())
                     || self.service.terminals.get(&tab).is_some_and(|terminal| {
-                        terminal.runtime.identity().session_id == candidate.session_id
-                            && super::v1_privilege::explicitly_elevated(
-                                &terminal.runtime.launch_privilege_facts(),
-                            )
+                        super::v1_privilege::explicitly_elevated(
+                            &terminal.runtime.launch_privilege_facts(),
+                        )
                     })
             })
     }

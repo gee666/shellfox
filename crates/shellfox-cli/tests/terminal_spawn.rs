@@ -1,0 +1,280 @@
+//! `terminals start|run|wait|open|detach`, each call its own CLI process
+//! against a real host: a program gets its arguments and variables, its exit
+//! code comes back, and a detached terminal joins a session and leaves it
+//! again while its program keeps running.
+#![cfg(any(windows, target_os = "macos", target_os = "linux"))]
+#[path = "../../test_dev_helper.rs"]
+mod dev_helper;
+#[path = "support/fixture.rs"]
+mod fixture;
+mod support;
+
+use anyhow::{ensure, Context, Result};
+use fixture::Fixture;
+use serde_json::Value;
+use shellfox_service::{
+    local::LocalClient,
+    local_api::{LocalApiRequest, LocalApiResponse},
+};
+
+/// A program printing `SF_VALUE` and its first argument, then exiting with 7.
+fn printer() -> Vec<&'static str> {
+    if cfg!(windows) {
+        // -Command joins its words into one script: the quoted word stays one argument.
+        let script = "& { Write-Output ('value=' + $env:SF_VALUE + '|arg=' + $args[0]); exit 7 }";
+        vec![
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+            "'a b'",
+        ]
+    } else {
+        let script = "printf 'value=%s|arg=%s\\n' \"$SF_VALUE\" \"$1\"; exit 7";
+        vec!["sh", "-c", script, "sh", "a b"]
+    }
+}
+/// A program that echoes one input line, then exits with 3.
+fn echo_line() -> Vec<&'static str> {
+    if cfg!(windows) {
+        let script = "$line = [Console]::In.ReadLine(); Write-Output ('got=' + $line); exit 3";
+        vec![
+            "powershell.exe",
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            script,
+        ]
+    } else {
+        vec!["sh", "-c", "read line; echo \"got=$line\"; exit 3"]
+    }
+}
+fn words<'a>(head: &[&'a str], program: &[&'a str]) -> Vec<&'a str> {
+    let mut words = head.to_vec();
+    words.push("--");
+    words.extend_from_slice(program);
+    words
+}
+fn detached(host: &Fixture) -> Result<Vec<Value>> {
+    Ok(host
+        .json(&["terminals", "list", "--detached", "--json"])?
+        .as_array()
+        .context("records")?
+        .clone())
+}
+
+#[test]
+fn programs_run_detached_join_sessions_and_report_their_exit_code() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = scenario(&host);
+    let stopped = host.stop();
+    result?;
+    stopped
+}
+
+fn scenario(host: &Fixture) -> Result<()> {
+    // run: the response comes back as data, and the terminal is gone after.
+    let run = host.json(&words(
+        &["terminals", "run", "--env", "SF_VALUE=from env", "--json"],
+        &printer(),
+    ))?;
+    ensure!(run["exitCode"] == 7, "{run}");
+    let output = run["output"].as_str().context("output")?;
+    ensure!(output.contains("value=from env|arg=a b"), "{run}");
+    ensure!(run["sessionId"].is_null(), "{run}");
+    ensure!(detached(host)?.is_empty(), "run left its terminal behind");
+
+    // In plain mode the CLI streams the output and exits with the program's code.
+    let plain = host.output(&words(
+        &["terminals", "run", "--env", "SF_VALUE=plain"],
+        &printer(),
+    ))?;
+    ensure!(plain.status.code() == Some(7), "{plain:?}");
+    ensure!(
+        String::from_utf8_lossy(&plain.stdout).contains("value=plain|arg=a b"),
+        "{plain:?}"
+    );
+
+    // start: a detached program that waits for input.
+    let started = host.json(&words(
+        &["terminals", "start", "--title", "worker", "--json"],
+        &echo_line(),
+    ))?;
+    let tab = started["tabId"].as_str().context("tabId")?.to_owned();
+    ensure!(
+        started["sessionId"].is_null() && started["state"] == "open",
+        "{started}"
+    );
+    ensure!(
+        detached(host)?.iter().any(|t| t["tabId"] == tab),
+        "not listed"
+    );
+
+    // open: it becomes the last tab of a session while the program runs.
+    let session = host.json(&["session", "create", ".", "--title", "spawn", "--json"])?;
+    let session = session["id"].as_str().context("session id")?.to_owned();
+    let opened = host.json(&["terminals", "open", &tab, &session, "--json"])?;
+    ensure!(
+        opened["sessionId"] == session && opened["title"] == "worker",
+        "{opened}"
+    );
+    let tabs = host.json(&["terminals", "list", &session, "--json"])?;
+    ensure!(
+        tabs.as_array()
+            .is_some_and(|tabs| tabs.iter().any(|t| t["id"] == tab)),
+        "{tabs}"
+    );
+    ensure!(
+        detached(host)?.is_empty(),
+        "an opened terminal is still detached"
+    );
+    // The session's live records describe the adopted terminal as running.
+    let inspected = host.json(&["session", "inspect", &session, "--json"])?;
+    ensure!(
+        inspected["tabs"].as_array().is_some_and(|tabs| tabs
+            .iter()
+            .any(|t| t["id"] == tab && t["lifecycle"] == "open")),
+        "{inspected}"
+    );
+
+    // detach: it leaves the session and keeps running.
+    let left = host.json(&["terminals", "detach", &tab, "--json"])?;
+    ensure!(
+        left["sessionId"].is_null() && left["state"] == "open",
+        "{left}"
+    );
+    let tabs = host.json(&["terminals", "list", &session, "--json"])?;
+    ensure!(
+        tabs.as_array()
+            .is_some_and(|tabs| tabs.iter().all(|t| t["id"] != tab)),
+        "{tabs}"
+    );
+
+    // A run in a session leaves its tab there with the final screen.
+    let shown = host.json(&words(
+        &[
+            "terminals",
+            "run",
+            &session,
+            "--env",
+            "SF_VALUE=shown",
+            "--json",
+        ],
+        &printer(),
+    ))?;
+    ensure!(
+        shown["exitCode"] == 7 && shown["sessionId"] == session,
+        "{shown}"
+    );
+    let shown_tab = shown["tabId"].as_str().context("tabId")?;
+    let kept = host.json(&["terminals", "read", shown_tab, "--json"])?;
+    ensure!(kept["state"] == "closed" && kept["exitCode"] == 7, "{kept}");
+    ensure!(kept["sessionId"] == session, "{kept}");
+
+    // A session's shell tab closes with its shell, so wait says it is gone.
+    let shell = host.json(&["terminals", "start", &session, "--json"])?;
+    let shell_tab = shell["tabId"].as_str().context("tabId")?;
+    ensure!(
+        shell["program"].is_null() && shell["sessionId"] == session,
+        "{shell}"
+    );
+    host.json(&["terminals", "write", shell_tab, "exit\r", "--json"])?;
+    let (code, gone) =
+        host.reply(&["terminals", "wait", shell_tab, "--timeout", "60", "--json"])?;
+    // TARGET_LOST if wait saw it running, NOT_FOUND if the tab had already gone.
+    let error = gone["error"]["code"].as_str().unwrap_or_default();
+    let lost = ["TARGET_LOST", "NOT_FOUND"].contains(&error);
+    ensure!(code == 1 && lost, "{gone}");
+
+    // write and wait: the program answers and its exit code comes back.
+    host.json(&["terminals", "write", &tab, "hello\r", "--json"])?;
+    let waited = host.json(&["terminals", "wait", &tab, "--timeout", "60", "--json"])?;
+    ensure!(waited["exitCode"] == 3, "{waited}");
+    let plain_wait = host.output(&["terminals", "wait", &tab])?;
+    ensure!(plain_wait.status.code() == Some(3), "{plain_wait:?}");
+    let read = host.json(&["terminals", "read", &tab, "--json"])?;
+    let text: String = read["chunks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| c["data"].as_str())
+        .collect();
+    ensure!(text.contains("got=hello"), "{read}");
+    ensure!(
+        read["state"] == "closed" && read["sessionId"].is_null(),
+        "{read}"
+    );
+
+    // A finished detached terminal stays until it is closed.
+    ensure!(detached(host)?
+        .iter()
+        .any(|t| t["tabId"] == tab && t["exitCode"] == 3));
+    host.json(&["terminals", "close", &tab, "--yes", "--json"])?;
+    ensure!(detached(host)?.is_empty(), "close left the terminal behind");
+    Ok(())
+}
+
+#[test]
+fn detaching_takes_control_from_the_view_that_showed_the_tab() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper.clone(), digest)?;
+    let result = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let session = host.json(&["session", "create", ".", "--json"])?;
+            let session = session["id"].as_str().context("session id")?.to_owned();
+            let started = host.json(&["terminals", "start", &session, "--json"])?;
+            let tab = started["tabId"].as_str().context("tabId")?.to_owned();
+            // The "desktop" shows the tab and holds its control.
+            let desktop = LocalClient::connect(&host.data, &helper, digest).await?;
+            let attach = LocalApiRequest::Attach {
+                tab: tab.parse()?,
+                takeover: false,
+            };
+            ensure!(matches!(
+                desktop.execute(attach).await?,
+                LocalApiResponse::Attachment(_)
+            ));
+            let (code, _) = host.reply(&["terminals", "write", &tab, "x", "--json"])?;
+            ensure!(
+                code != 0,
+                "a write without --take reached a controlled terminal"
+            );
+            // Once detached no client shows it, so no client keeps its control.
+            host.json(&["terminals", "detach", &tab, "--json"])?;
+            host.json(&["terminals", "write", &tab, "x", "--json"])?;
+            host.json(&["terminals", "close", &tab, "--yes", "--json"])?;
+            let _ = desktop.disconnect().await;
+            Ok(())
+        });
+    let stopped = host.stop();
+    result?;
+    stopped
+}
+
+#[test]
+fn a_missing_program_fails_to_start_and_leaves_nothing_behind() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = (|| {
+        let (code, reply) = host.reply(&[
+            "terminals",
+            "start",
+            "--json",
+            "--",
+            "shellfox-no-such-program",
+        ])?;
+        ensure!(code == 1 && reply["ok"] == false, "{reply}");
+        ensure!(
+            detached(&host)?.is_empty(),
+            "a failed start left a terminal"
+        );
+        Ok(())
+    })();
+    let stopped = host.stop();
+    result?;
+    stopped
+}

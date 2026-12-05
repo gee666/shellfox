@@ -45,6 +45,8 @@ pub enum Event {
         phase: Phase,
         error: Option<String>,
     },
+    /// New output after `Runtime::want_output`, once per request.
+    OutputReady,
     /// Delivered only after the final output sequence has entered the event queue.
     Exited {
         lease: Lease,

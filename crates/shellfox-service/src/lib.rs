@@ -39,6 +39,7 @@ mod retention;
 mod security;
 mod service_open;
 pub mod settings_runtime;
+mod spawned;
 pub mod ssh;
 pub mod startup_error;
 
@@ -139,9 +140,14 @@ pub struct Service {
     durability: std::sync::Arc<owner::Durability>,
     /// When this host opened its data, as RFC 3339 UTC.
     started_at: String,
-    /// The start a create or addTab began; its reply waits in launch_replies.
-    launch_begun: Option<TabId>,
-    launch_replies: Vec<(TabId, owner::launching::LaunchReply)>,
+    /// The start a create, addTab or spawn began; its reply waits in launch_replies.
+    launch_begun: Option<(TabId, owner::launching::LaunchAnswer)>,
+    launch_replies: Vec<(
+        TabId,
+        owner::launching::LaunchAnswer,
+        owner::launching::LaunchReply,
+    )>,
+    spawned: spawned::Spawned,
     /// Exited tabs whose removal failed and was reported; it is retried.
     exit_failures: std::collections::HashSet<TabId>,
     // Last: Host/SQLite and every deferred resource owner drop before this guard.

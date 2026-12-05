@@ -281,11 +281,17 @@ impl PtySession {
     /// On failure every remaining owner stays in this session for retry.
     /// Explicit shutdown cancels queued output; drain to EOF first to preserve it.
     pub fn shutdown(&mut self) -> Result<()> {
+        self.shutdown_with_status().map(drop)
+    }
+    /// `shutdown`, returning the root's exit status when it was seen.
+    pub fn shutdown_with_status(&mut self) -> Result<Option<ExitStatus>> {
+        let mut status = None;
         if let Some(inner) = self.inner.as_mut() {
             inner.shutdown()?;
+            status = inner.status.clone();
         }
         self.inner = None;
-        Ok(())
+        Ok(status)
     }
 }
 

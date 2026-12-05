@@ -67,6 +67,8 @@ impl GridLimits {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Identity {
+    /// The session the terminal started for. The host's saved tab says which
+    /// session shows it now: a detached terminal may join another one later.
     pub session_id: SessionId,
     pub tab_id: TabId,
     pub generation: Generation,

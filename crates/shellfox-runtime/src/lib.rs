@@ -108,6 +108,10 @@ pub(crate) struct Shared {
     event_wake: Mutex<Option<EventWake>>,
     /// The owner found the event channel full and waits for the consumer.
     needs_space: AtomicBool,
+    /// The owned program's exit code, once its root process exited.
+    exit_code: Mutex<Option<i64>>,
+    /// A reader asked to hear about the next output; see `Event::OutputReady`.
+    output_wanted: AtomicBool,
 }
 impl Shared {
     fn new(live_output_status: LiveOutputStatus, phase: Phase) -> Self {
@@ -121,6 +125,8 @@ impl Shared {
             signal: Arc::default(),
             event_wake: Mutex::new(None),
             needs_space: AtomicBool::new(false),
+            exit_code: Mutex::new(None),
+            output_wanted: AtomicBool::new(false),
         }
     }
 }
@@ -307,6 +313,19 @@ impl Runtime {
     }
     pub fn phase(&self) -> Phase {
         *self.shared.phase.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// The owned program's exit code, once its root process exited.
+    pub fn exit_code(&self) -> Option<i64> {
+        *self
+            .shared
+            .exit_code
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+    /// Emits one `Event::OutputReady` with the next output, for a reader
+    /// without a lease. Output that arrived earlier is not reported.
+    pub fn want_output(&self) {
+        self.shared.output_wanted.store(true, Ordering::Release);
     }
 }
 impl Drop for Runtime {

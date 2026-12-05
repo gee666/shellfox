@@ -4,6 +4,7 @@ mod approval_store;
 mod boundary;
 #[path = "window_state.rs"]
 mod desktop_window_state;
+mod detached;
 mod electron_merge;
 mod journal;
 mod legacy;
@@ -30,6 +31,7 @@ pub use activity_store::{
     activity_unix_ms, activity_utc_timestamp, CapturedSettlement, ResumeSessionResult,
 };
 pub use boundary::HostRequest;
+pub use detached::AdoptedTab;
 pub use electron_merge::{ElectronMerge, ElectronSettingsDigest};
 use journal::{Journal, Write};
 pub use journal::{JournalHook, JournalHooks};

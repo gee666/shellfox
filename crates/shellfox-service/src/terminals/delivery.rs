@@ -13,6 +13,7 @@ impl Service {
         step(self, Step::Closing);
         self.pump_closing();
         self.remove_exited_tabs();
+        self.pump_spawned();
         step(self, Step::Grants);
         let _ = self.pump_grant_retirements();
         step(self, Step::Catalog);

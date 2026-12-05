@@ -45,6 +45,9 @@ impl PtySession {
     pub fn shutdown(&mut self) -> Result<()> {
         Ok(())
     }
+    pub fn shutdown_with_status(&mut self) -> Result<Option<ExitStatus>> {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

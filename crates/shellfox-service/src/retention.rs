@@ -184,7 +184,10 @@ impl Service {
             .terminals
             .values()
             .map(|terminal| terminal.runtime.identity())
-            .filter(|identity| due.iter().any(|(id, _)| *id == identity.session_id))
+            .filter(|identity| {
+                let home = self.activity.owner.home(*identity);
+                due.iter().any(|(id, _)| Some(*id) == home)
+            })
             .collect();
         if !identities.is_empty() && !self.expiry_evidence(&identities, now_ms) {
             return;
@@ -252,10 +255,9 @@ impl Service {
         );
         self.activity.dirty |= !updates.is_empty();
         for update in updates.iter().filter(|update| update.touch_session) {
-            let _ = self
-                .activity
-                .persistence
-                .touch(update.identity.session_id, now_ms);
+            if let Some(home) = self.activity.owner.home(update.identity) {
+                let _ = self.activity.persistence.touch(home, now_ms);
+            }
         }
         if self
             .activity

@@ -73,6 +73,12 @@ pub(super) async fn terminals(host: &Host<'_>, op: TerminalOp, options: &Options
             .await?
         }
         TerminalOp::Read(input) => host.call(Call::ReadTerminal(input)).await?,
+        TerminalOp::Start(spawn) => json!(crate::terminal_run::start(host, *spawn).await?),
+        TerminalOp::Open { tab, session } => {
+            json!(crate::terminal_run::place(host, tab, Some(session)).await?)
+        }
+        TerminalOp::Detach(tab) => json!(crate::terminal_run::place(host, tab, None).await?),
+        TerminalOp::ListDetached => json!(crate::terminal_run::detached(host).await?),
         TerminalOp::Write { tab, data, take } => {
             let data = match data {
                 Some(data) => data,

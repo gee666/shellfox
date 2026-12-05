@@ -142,82 +142,21 @@ fn environment<'de, D: serde::Deserializer<'de>>(
     }
     de.deserialize_map(Entries)
 }
-#[cfg(windows)]
 fn resolve(command: &RawCommand) -> Result<PathBuf> {
     let value = |key: &str| {
         command
             .env
             .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(key))
-            .map(|(_, v)| v.as_str())
-    };
-    let extensions: Vec<_> = value("PATHEXT")
-        .unwrap_or(".COM;.EXE")
-        .split(';')
-        .filter(|s| s.eq_ignore_ascii_case(".exe") || s.eq_ignore_ascii_case(".com"))
-        .collect();
-    let mut suffixes = vec![""];
-    if Path::new(&command.executable).extension().is_none() {
-        suffixes.extend(extensions);
-    }
-    let explicit =
-        Path::new(&command.executable).is_absolute() || command.executable.contains(['/', '\\']);
-    let mut dirs = vec![PathBuf::from(&command.cwd)];
-    if !explicit {
-        dirs.extend(value("PATH").unwrap_or("").split(';').filter_map(|s| {
-            let directory = s
-                .strip_prefix('"')
-                .and_then(|s| s.strip_suffix('"'))
-                .unwrap_or(s);
-            (!directory.is_empty()).then(|| Path::new(&command.cwd).join(directory))
-        }));
-    }
-    for dir in dirs {
-        for suffix in &suffixes {
-            let path = dir.join(format!("{}{suffix}", command.executable));
-            let native = path
-                .extension()
-                .and_then(|s| s.to_str())
-                .is_some_and(|s| s.eq_ignore_ascii_case("exe") || s.eq_ignore_ascii_case("com"));
-            if native && path.is_file() {
-                return Ok(path);
-            }
-        }
-    }
-    anyhow::bail!(
-        "Automation executable not found. Invoke batch scripts explicitly through cmd.exe."
-    )
-}
-#[cfg(unix)]
-fn resolve(command: &RawCommand) -> Result<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let program = Path::new(&command.executable);
-    let candidates = if program.is_absolute() || command.executable.contains('/') {
-        vec![Path::new(&command.cwd).join(program)]
-    } else {
-        command
-            .env
-            .get("PATH")
-            .map(|path| {
-                std::env::split_paths(path)
-                    .map(|path| Path::new(&command.cwd).join(path).join(program))
-                    .collect()
+            .find(|(k, _)| {
+                if cfg!(windows) {
+                    k.eq_ignore_ascii_case(key)
+                } else {
+                    k.as_str() == key
+                }
             })
-            .unwrap_or_else(|| {
-                vec![
-                    Path::new("/usr/bin").join(program),
-                    Path::new("/bin").join(program),
-                ]
-            })
+            .map(|(_, v)| v.clone())
     };
-    for candidate in candidates {
-        if let Ok(metadata) = std::fs::metadata(&candidate) {
-            if metadata.is_file() && metadata.permissions().mode() & 0o111 != 0 {
-                return std::fs::canonicalize(candidate).context("Resolve raw executable.");
-            }
-        }
-    }
-    anyhow::bail!("Automation executable not found in the explicit cwd/PATH.")
+    crate::executable::resolve(&command.executable, Path::new(&command.cwd), &value)
 }
 #[cfg(windows)]
 fn windows_command_units(command: &RawCommand) -> usize {

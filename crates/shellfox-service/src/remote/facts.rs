@@ -121,10 +121,9 @@ impl FactsPipeline {
                     .filter(|tab| {
                         super::privacy::elevated_profile(tab.profile_id.as_str())
                             || service.terminals.get(&tab.id).is_some_and(|terminal| {
-                                terminal.runtime.identity().session_id == tab.session_id
-                                    && super::v1_privilege::explicitly_elevated(
-                                        &terminal.runtime.launch_privilege_facts(),
-                                    )
+                                super::v1_privilege::explicitly_elevated(
+                                    &terminal.runtime.launch_privilege_facts(),
+                                )
                             })
                     })
                     .map(|tab| tab.id)

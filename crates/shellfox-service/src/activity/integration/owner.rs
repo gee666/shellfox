@@ -30,6 +30,8 @@ pub struct OwnerActivity {
     monitor: ActivityMonitor,
     inspections: RuntimeInspectionState,
     terminals: HashMap<TabId, TerminalPolicy>,
+    /// Terminals not in the session they started for: None while detached.
+    homes: HashMap<TabId, Option<shellfox_core::SessionId>>,
 }
 impl Default for OwnerActivity {
     fn default() -> Self {
@@ -46,7 +48,32 @@ impl OwnerActivity {
             monitor: ActivityMonitor::new(),
             inspections: RuntimeInspectionState::new(),
             terminals: HashMap::new(),
+            homes: HashMap::new(),
         }
+    }
+    /// The session that shows this terminal now: activity touches it and
+    /// its visibility decides polling. None while the terminal is detached.
+    pub fn home(&self, identity: Identity) -> Option<shellfox_core::SessionId> {
+        self.homes
+            .get(&identity.tab_id)
+            .copied()
+            .unwrap_or(Some(identity.session_id))
+    }
+    /// `identity` naming its current session, for the persistence that
+    /// touches sessions. None while the terminal is detached.
+    pub fn homed(&self, identity: Identity) -> Option<Identity> {
+        self.home(identity).map(|session_id| Identity {
+            session_id,
+            ..identity
+        })
+    }
+    pub fn set_home(&mut self, identity: Identity, home: Option<shellfox_core::SessionId>) {
+        if home == Some(identity.session_id) {
+            self.homes.remove(&identity.tab_id);
+        } else {
+            self.homes.insert(identity.tab_id, home);
+        }
+        self.monitor.set_home(identity, home);
     }
     pub fn clock(&self) -> &Arc<ActivityClock> {
         &self.clock
@@ -193,6 +220,7 @@ impl OwnerActivity {
     }
     /// Visibility does not forget identities or in-flight inspection tickets.
     pub fn forget(&mut self, identity: Identity) -> Option<bool> {
+        self.homes.remove(&identity.tab_id);
         self.monitor.forget(identity);
         self.inspections.forget(identity);
         if self
@@ -211,7 +239,7 @@ impl OwnerActivity {
     pub(crate) fn watched_sessions(&self) -> impl Iterator<Item = shellfox_core::SessionId> + '_ {
         self.terminals
             .values()
-            .map(|watch| watch.identity.session_id)
+            .filter_map(|watch| self.home(watch.identity))
     }
 
     pub fn set_visible_sessions(

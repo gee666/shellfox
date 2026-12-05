@@ -102,6 +102,17 @@ pub enum TerminalOp {
     },
     /// Output after `--after`, read without taking control.
     Read(shellfox_protocol::ReadTerminal),
+    /// A new terminal, in a session or detached.
+    Start(Box<crate::terminal_spawn_args::Spawn>),
+    /// Adds a detached terminal to a session as its last tab.
+    Open {
+        tab: TabId,
+        session: Target,
+    },
+    /// Takes a terminal out of its session; it keeps running.
+    Detach(TabId),
+    /// Terminals running without a session.
+    ListDetached,
 }
 
 #[derive(Debug, PartialEq)]
@@ -251,7 +262,8 @@ pub fn parse(words: &[&str]) -> Result<Option<ManagerCommand>> {
             "create" => return Ok(None),
             operation => session(operation, rest)?,
         },
-        "terminals" | "tm" if operation == "attach" => return Ok(None),
+        // These end with their own exit code instead of printing a value.
+        "terminals" | "tm" if matches!(operation, "attach" | "run" | "wait") => return Ok(None),
         "terminals" | "tm" => ManagerCommand::Terminals(terminals(operation, rest)?),
         "profiles" => {
             if !matches!(operation, "" | "list") || !rest.is_empty() {

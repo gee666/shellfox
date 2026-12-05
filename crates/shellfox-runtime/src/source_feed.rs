@@ -36,6 +36,9 @@ impl Owner {
         // hooks are installed by default, and replay/render never use this path.
         self.live_output
             .emit(self.identity, last, bytes, &self.shared.live_output_status);
+        if self.shared.output_wanted.swap(false, Ordering::AcqRel) {
+            self.outgoing.push_back(Event::OutputReady);
+        }
         self.dirty = true;
         Ok((DeliverySequence(first), DeliverySequence(last)))
     }

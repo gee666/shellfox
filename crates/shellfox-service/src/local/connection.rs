@@ -125,6 +125,7 @@ pub(super) async fn serve_connection(
                         | PrivateRequest::Power(crate::power::PowerRequest::Status {})
                         // Held reads end when their caller goes away.
                         | PrivateRequest::LocalApi(crate::local_api::LocalApiRequest::Poll { .. })
+                        | PrivateRequest::LocalApi(crate::local_api::LocalApiRequest::ReadNext { .. })
                         | PrivateRequest::DesktopLaunch(
                             crate::desktop_launch::DesktopLaunchRequest::PollAttached { .. }
                                 | crate::desktop_launch::DesktopLaunchRequest::Receipt { .. }

@@ -24,8 +24,10 @@ impl Service {
                 terminal.runtime.source_kind() == SourceKind::OwnedPty
                     && terminal.runtime.phase() == Phase::Closed
                     && matches!(terminal.startup, Some(Ok(())))
+                    // A program's or a detached terminal's result stays readable.
+                    && !self.spawned.keeps_result(**tab)
                     // Its create or activate reply reports the start first.
-                    && !self.launch_replies.iter().any(|(waiting, _)| waiting == *tab)
+                    && !self.launch_replies.iter().any(|(waiting, ..)| waiting == *tab)
             })
             .map(|(tab, terminal)| TerminalIdentity {
                 tab_id: *tab,

@@ -90,6 +90,7 @@ impl Service {
             self.close_deadline(),
             self.automation.next_deadline(),
             self.start_deadline(),
+            self.spawned.deadline(),
             self.retention_deadline(),
             self.upload_deadline(),
         ]

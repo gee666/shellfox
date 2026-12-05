@@ -379,7 +379,12 @@ impl Owner {
             source.close(false, false);
         }
         if let Some(pty) = self.pty.as_mut() {
-            pty.shutdown().map_err(RuntimeError::unavailable)?;
+            let status = pty
+                .shutdown_with_status()
+                .map_err(RuntimeError::unavailable)?;
+            if let Some(status) = status {
+                self.record_exit(&status);
+            }
         }
         self.pty = None;
         #[cfg(windows)]

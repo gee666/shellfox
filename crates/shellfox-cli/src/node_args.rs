@@ -66,6 +66,8 @@ pub enum Action {
     Completion(Option<String>),
     /// `terminals attach` on a remote host.
     RemoteAttach(shellfox_core::TabId),
+    /// `terminals run|wait`, which end with the program's exit code.
+    Follow(crate::terminal_spawn_args::Follow),
     /// `commands`/`cmd` and everything after it.
     Commands(Vec<String>),
     Machines,
@@ -329,8 +331,13 @@ fn with_rest(prefix: &[&str], rest: &[&str]) -> Vec<String> {
 fn action(args: &[String], json: bool, remote: bool) -> Result<Action> {
     let parts: Vec<&str> = args.iter().map(String::as_str).collect();
     let commands = matches!(parts.first(), Some(&("cmd" | "commands")));
-    let trailing_help =
-        !commands && parts.len() > 1 && parts.iter().any(|p| *p == "--help" || *p == "-h");
+    // Words after `--` belong to a program, never to this CLI.
+    let trailing_help = !commands
+        && parts.len() > 1
+        && parts
+            .iter()
+            .take_while(|p| **p != "--")
+            .any(|p| *p == "--help" || *p == "-h");
     if let Some(command) = (!trailing_help)
         .then(|| crate::manager_args::parse(&parts))
         .transpose()?
@@ -389,6 +396,16 @@ fn action(args: &[String], json: bool, remote: bool) -> Result<Action> {
                 .map_err(|_| CliError::usage("Expected a full session or terminal UUID."))?,
         ),
         [namespace, "attach", tab] if terminal(namespace) => host(&["attach", tab]),
+        [namespace, operation @ ("run" | "wait"), rest @ ..] if terminal(namespace) => {
+            if remote {
+                return Err(CliError::coded(
+                    "UNSUPPORTED",
+                    format!("terminals {operation} is not available with --host."),
+                    false,
+                ));
+            }
+            Action::Follow(crate::terminal_spawn_args::parse_follow(operation, rest)?)
+        }
         ["settings", "read"] if remote => {
             Action::Manager(crate::manager_args::ManagerCommand::Settings)
         }

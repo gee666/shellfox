@@ -37,8 +37,9 @@ pub struct SnapshotChunk {
 pub struct TerminalRead {
     #[serde(deserialize_with = "crate::ids::wire_id")]
     pub tab_id: TabId,
-    #[serde(deserialize_with = "crate::ids::wire_id")]
-    pub session_id: SessionId,
+    /// Null while the terminal runs without a session.
+    #[serde(deserialize_with = "crate::ids::nullable_wire_id")]
+    pub session_id: Option<SessionId>,
     #[serde(deserialize_with = "crate::ids::wire_id")]
     pub generation: Generation,
     pub first_sequence: u64,

@@ -8,6 +8,7 @@ mod environment_paths;
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 mod environment_user;
 mod error;
+mod executable;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod input;
 pub mod inspection;

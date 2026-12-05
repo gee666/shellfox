@@ -171,6 +171,34 @@ impl PtyConfig {
         Ok(command)
     }
 
+    /// Finds `command.program` on the child's own PATH, relative to its cwd,
+    /// as a shell would. The PTY then starts the absolute path.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    pub fn resolve_command(&mut self) -> Result<()> {
+        let Some(program) = self.command.as_ref().map(|c| c.program.clone()) else {
+            return Ok(());
+        };
+        let program = program.to_str().context("Program name is not Unicode.")?;
+        let entries = self.environment_entries()?;
+        let value = |key: &str| {
+            entries
+                .iter()
+                .find(|(name, _)| {
+                    if cfg!(windows) {
+                        name.eq_ignore_ascii_case(key)
+                    } else {
+                        name.as_os_str() == key
+                    }
+                })
+                .and_then(|(_, value)| value.to_str().map(str::to_owned))
+        };
+        let resolved = crate::executable::resolve(program, &self.cwd, &value)?;
+        if let Some(command) = &mut self.command {
+            command.program = resolved.into_os_string();
+        }
+        Ok(())
+    }
+
     /// The complete child environment.
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     pub(crate) fn environment_entries(&self) -> Result<Vec<(OsString, OsString)>> {

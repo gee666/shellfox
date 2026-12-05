@@ -166,6 +166,10 @@ impl State {
         }
         Ok(None)
     }
+    /// The program's own exit status, else the controller's, once reaped.
+    pub fn final_status(&self) -> Option<ExitStatus> {
+        self.logical.clone().or_else(|| self.root.clone())
+    }
     /// Shutdown, not only a close: the control watch holds a duplicate, and
     /// the controller must still see its owner leave.
     pub fn close_control(&mut self) {

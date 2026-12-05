@@ -146,11 +146,16 @@ pub(super) fn filters(listing: Listing, rest: &[&str]) -> Result<Filters> {
 pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
     let (valued, booleans): (&[&str], &[&str]) = match operation {
         "create" => (&["--title", "--profile", "--cwd", "--id"], &["--current"]),
-        "rename" | "list" | "reorder" => (&["--id"], &["--current"]),
+        "rename" | "reorder" | "open" => (&["--id"], &["--current"]),
+        "list" => (&["--id"], &["--current", "--detached"]),
         "write" => (&[], &["--stdin", "--take"]),
         "read" => (&["--after", "--generation"], &[]),
         _ => (&[], &[]),
     };
+    if operation == "start" {
+        let spawn = crate::terminal_spawn_args::parse_spawn(rest, false)?;
+        return Ok(TerminalOp::Start(Box::new(spawn)));
+    }
     let args = Arguments::parse(rest, valued, booleans)?;
     let tab = |value: &str| uuid::<TabId>(value, "Expected a full session or terminal UUID.");
     let first = args.positionals.first().map(String::as_str);
@@ -158,6 +163,15 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
         tab(first)?;
     }
     Ok(match operation {
+        "list" if args.has("--detached") => {
+            if args.has("--current") || args.has("--id") {
+                return Err(CliError::usage(
+                    "--detached lists terminals without a session.",
+                ));
+            }
+            args.arity(0, 0)?;
+            TerminalOp::ListDetached
+        }
         "list" => {
             args.arity(0, 1)?;
             let explicit = first.is_some() || args.has("--id");
@@ -213,6 +227,14 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
             }
         }
         "close" => TerminalOp::Close(tab(&args.arity(1, 1)?[0])?),
+        "detach" => TerminalOp::Detach(tab(&args.arity(1, 1)?[0])?),
+        "open" => {
+            let positional = args.arity(1, 2)?;
+            TerminalOp::Open {
+                tab: tab(&positional[0])?,
+                session: session_target(positional.get(1).map(String::as_str), args.text("--id"))?,
+            }
+        }
         "write" => {
             let stdin = args.has("--stdin");
             let positional = args.arity(if stdin { 1 } else { 2 }, if stdin { 1 } else { 2 })?;

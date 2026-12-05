@@ -108,9 +108,7 @@ fn project_session(
         .filter(|tab| !private.contains(&tab.id))
         .any(|tab| {
             source.terminals.iter().any(|terminal| {
-                terminal.identity.session_id == session.id
-                    && terminal.identity.tab_id == tab.id
-                    && terminal.automation_exit_code.is_some()
+                terminal.identity.tab_id == tab.id && terminal.automation_exit_code.is_some()
             })
         });
     let (adapter_id, shell_id) = if replay {
@@ -138,10 +136,12 @@ fn project_session(
             tabs::project(tab, runtime).map(|facts| (tab.id, facts))
         })
         .collect::<Result<_, _>>()?;
-    let owned = source
-        .terminals
-        .iter()
-        .any(|terminal| terminal.identity.session_id == session.id);
+    let owned = source.terminals.iter().any(|terminal| {
+        session
+            .tabs
+            .iter()
+            .any(|tab| tab.id == terminal.identity.tab_id)
+    });
     let embedded = matches!(adapter_id, wire::AdapterId::EmbeddedPty);
     let startup_error = session
         .tabs

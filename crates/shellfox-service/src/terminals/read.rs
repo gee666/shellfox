@@ -22,7 +22,7 @@ pub enum ManagerAttachment {
         read: Box<TerminalRead>,
     },
     Blocked {
-        session_id: shellfox_core::SessionId,
+        session_id: Option<shellfox_core::SessionId>,
         generation: Generation,
         control_epoch: u64,
     },
@@ -107,8 +107,10 @@ impl Service {
         let session = snapshot
             .sessions
             .iter()
-            .find(|s| s.tabs.iter().any(|t| t.id == tab))
-            .ok_or_else(|| app(ErrorCode::NotFound, "Terminal not found."))?;
+            .find(|s| s.tabs.iter().any(|t| t.id == tab));
+        if session.is_none() && !self.spawned.is_detached(tab) {
+            return Err(app(ErrorCode::NotFound, "Terminal not found."));
+        }
         let terminal = self.terminals.get(&tab).ok_or_else(|| {
             app(
                 ErrorCode::NotFound,
@@ -148,10 +150,16 @@ impl Service {
         } else {
             ScreenState::Open
         };
-        let exit_code = self.completed_automation_exit_code(terminal);
+        let exit_code = match terminal.runtime.source_kind() {
+            shellfox_runtime::SourceKind::ExternalBytes => {
+                self.completed_automation_exit_code(terminal)
+            }
+            _ if state == ScreenState::Closed => terminal.runtime.exit_code(),
+            _ => None,
+        };
         let mut read = TerminalRead {
             tab_id: tab,
-            session_id: session.id,
+            session_id: session.map(|session| session.id),
             generation,
             first_sequence: last_sequence + 1,
             last_sequence,
@@ -166,7 +174,7 @@ impl Service {
             cols,
             rows,
             lifetime: TerminalLifetime::AppOwned,
-            settled_at: Some(session.settled_at.clone()),
+            settled_at: session.map(|session| session.settled_at.clone()),
         };
         match output {
             ReadOutput::Replay(chunks) => {
@@ -207,7 +215,7 @@ impl Service {
                 Some(crate::grant::requests::GrantFailure::Rejected(error)) if error.code == shellfox_runtime::ErrorCode::ControlRequired) =>
             {
                 return Ok(ManagerAttachment::Blocked {
-                    session_id: identity.session_id,
+                    session_id: self.activity.owner.home(identity),
                     generation: identity.generation,
                     control_epoch,
                 });

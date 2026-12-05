@@ -1,4 +1,5 @@
 //! The private local API used by the desktop and CLI. Not the mobile ManagerSnapshot protocol.
+pub use crate::spawned::{SpawnTerminal, TerminalCommand, TerminalRecord};
 pub use crate::terminals::ManagerAttachment;
 use crate::{Attachment, Service, TerminalOutput};
 use serde::{Deserialize, Serialize};
@@ -97,6 +98,20 @@ pub enum LocalApiRequest {
     Read {
         input: ReadTerminal,
     },
+    /// `Read`, held until the terminal has new output or exits.
+    ReadNext {
+        input: ReadTerminal,
+    },
+    /// A terminal running a shell or a program, in a session or detached.
+    Spawn {
+        input: SpawnTerminal,
+    },
+    /// Adds a detached terminal to `session`, or detaches it (None).
+    MoveTerminal {
+        tab: TabId,
+        session: Option<SessionId>,
+    },
+    DetachedTerminals {},
     Detach {},
     Stop {},
 }
@@ -123,6 +138,8 @@ pub enum LocalApiResponse {
     },
     ManagerAttachment(ManagerAttachment),
     TerminalRead(Box<shellfox_protocol::TerminalRead>),
+    Terminal(TerminalRecord),
+    Terminals(Vec<TerminalRecord>),
     Done {},
 }
 impl Validate for LocalApiRequest {
@@ -185,7 +202,8 @@ impl Validate for LocalApiRequest {
                     .map_err(|_| ValidationError)?;
                 validate_attachment(attachment)?;
             }
-            ManagerAttach { input } | Read { input } => input.validate()?,
+            ManagerAttach { input } | Read { input } | ReadNext { input } => input.validate()?,
+            Spawn { input } => input.validate()?,
             Recover { attachment, .. }
             | Poll { attachment, .. }
             | Acknowledge { attachment, .. } => validate_attachment(attachment)?,
@@ -226,6 +244,13 @@ impl Validate for LocalApiResponse {
                 shellfox_protocol::validation::epoch(*control_epoch)?;
             }
             Self::TerminalRead(read) => read.validate()?,
+            Self::Terminal(record) => record.validate()?,
+            Self::Terminals(records) => {
+                ensure(records.len() <= crate::launch::MAX_TERMINALS)?;
+                for record in records {
+                    record.validate()?;
+                }
+            }
             Self::Done {} | Self::RecoveryRequired {} | Self::TerminalExited { .. } => {}
         }
         Ok(())
@@ -377,6 +402,18 @@ impl Service {
                 LocalApiResponse::ManagerAttachment(self.manager_attachment(&input, controller)?)
             }
             Read { input } => LocalApiResponse::TerminalRead(Box::new(self.read_terminal(&input)?)),
+            ReadNext { input } => {
+                // Wakes the held read's next turn when output arrives.
+                if let Some(terminal) = self.terminals.get(&input.tab_id) {
+                    terminal.runtime.want_output();
+                }
+                LocalApiResponse::TerminalRead(Box::new(self.read_terminal(&input)?))
+            }
+            Spawn { input } => self.spawn_terminal(input)?,
+            MoveTerminal { tab, session } => {
+                LocalApiResponse::Terminal(self.move_terminal(tab, session)?)
+            }
+            DetachedTerminals {} => LocalApiResponse::Terminals(self.detached_terminals()?),
             Detach {} => {
                 self.detach_controller(controller);
                 LocalApiResponse::Done {}

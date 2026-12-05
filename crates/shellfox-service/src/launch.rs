@@ -2,7 +2,18 @@ use crate::terminals::OwnedTerminal;
 use crate::*;
 use shellfox_core::{Generation, TerminalIdentity};
 use shellfox_runtime::{Identity, Runtime};
-use shellfox_terminal::{PtyConfig, ShellProfileId};
+use shellfox_terminal::{PtyCommand, PtyConfig, ShellProfileId};
+
+/// How one terminal starts, beyond its saved launch intent.
+#[derive(Default)]
+pub(crate) struct LaunchPlan {
+    /// An Administrator tab asks for elevation only when explicitly opened.
+    pub explicit_admin: bool,
+    /// Runs this program instead of the profile's shell.
+    pub command: Option<PtyCommand>,
+    /// No saved tab row: the host registers it as a detached terminal.
+    pub detached: bool,
+}
 
 /// The Shellfox CLI launcher's directory, which 0.9 put first on PATH in
 /// every tab: a headless host's own package launcher, otherwise the
@@ -35,8 +46,13 @@ fn cli_bin(supervisor: &Path) -> Option<PathBuf> {
 }
 
 impl Service {
-    /// A user terminal: the user's own environment plus Settings and session variables.
-    fn launch_config(&self, launch: shellfox_core::TerminalLaunch) -> Result<PtyConfig> {
+    /// A user terminal: the user's own environment plus Settings and session
+    /// variables. A command runs natively in place of the profile's shell.
+    fn launch_config(
+        &self,
+        launch: shellfox_core::TerminalLaunch,
+        command: Option<PtyCommand>,
+    ) -> Result<PtyConfig> {
         let mut config = PtyConfig::user(launch.cwd);
         config.supervisor = Some(self.supervisor.clone());
         config.terminal_marker = Some(launch.tab_id.to_string());
@@ -51,6 +67,11 @@ impl Service {
             config
                 .host_paths
                 .insert("SHELLFOX_USER_DATA".into(), root.into());
+        }
+        if let Some(command) = command {
+            config.command = Some(command);
+            config.resolve_command()?;
+            return Ok(config);
         }
         let profile = launch.profile_id.as_str();
         #[cfg(windows)]
@@ -144,8 +165,11 @@ impl Service {
                 "Terminal launch failed; original owner retained until confirmed cleanup.",
             );
         }
+        // A program may finish before anyone looks; its start still succeeded.
+        let ran = matches!(terminal.startup, Some(Ok(()))) && self.spawned.keeps_result(tab);
         match terminal.runtime.phase() {
             Phase::Active => Ok(Some(())),
+            Phase::Draining | Phase::Closed if ran => Ok(Some(())),
             Phase::Closed => {
                 bail!("Terminal launch failed; closed owner retained until confirmed cleanup.")
             }
@@ -199,14 +223,29 @@ impl Service {
         self.start_terminal_policy(tab, true)
     }
     fn start_terminal_policy(&mut self, tab: TabId, explicit_admin: bool) -> Result<()> {
+        let launch = self.host.terminal_launch(tab)?;
+        let plan = LaunchPlan {
+            explicit_admin,
+            ..LaunchPlan::default()
+        };
+        self.start_launch(launch, plan)
+    }
+    /// Starts one terminal without waiting for it; see `start_terminal`.
+    pub(crate) fn start_launch(
+        &mut self,
+        launch: shellfox_core::TerminalLaunch,
+        plan: LaunchPlan,
+    ) -> Result<()> {
         self.assert_accepting()?;
-        if self.terminals.len() >= 64 {
+        if self.terminals.len() >= MAX_TERMINALS {
             bail!("At most 64 live terminals are supported by one host.");
         }
-        let launch = self.host.terminal_launch(tab)?;
-        let administrator = launch.profile_id.as_str() == ADMIN_POWERSHELL_PROFILE;
+        let tab = launch.tab_id;
+        let explicit_admin = plan.explicit_admin;
+        let native = plan.command.is_some();
+        let administrator = launch.profile_id.as_str() == ADMIN_POWERSHELL_PROFILE && !native;
         #[cfg(windows)]
-        let wsl_launch = launch.profile_id.as_str().starts_with("wsl:").then(|| {
+        let wsl_launch = (!native && launch.profile_id.as_str().starts_with("wsl:")).then(|| {
             (
                 launch.profile_id.clone(),
                 launch.wsl_launch.clone(),
@@ -227,7 +266,7 @@ impl Service {
             generation,
         };
         #[cfg_attr(not(windows), allow(unused_mut))]
-        let mut config = self.launch_config(launch)?;
+        let mut config = self.launch_config(launch, plan.command)?;
         // Rejected here, before any spawn, on every OS, as 0.9's node-pty spawn
         // threw at once. The PTY checks it again, but on its own thread: macOS
         // and Linux would report it later than Windows does.
@@ -249,7 +288,9 @@ impl Service {
                     distro: shellfox_terminal::wsl::WslProfileId::parse(profile.as_str())?,
                     account: account.name().to_owned(),
                 };
-                let pending = matches!(binding, Some(shellfox_core::WslLaunchBinding::Pending));
+                // A detached terminal has no saved tab to record the account in.
+                let pending = !plan.detached
+                    && matches!(binding, Some(shellfox_core::WslLaunchBinding::Pending));
                 (pending.then_some(account), Some(guest))
             }
             None => (None, None),
@@ -260,7 +301,11 @@ impl Service {
             tab_id: tab,
             generation,
         };
-        self.host.register_terminal(registration)?;
+        if plan.detached {
+            self.host.register_detached_terminal(registration)?;
+        } else {
+            self.host.register_terminal(registration)?;
+        }
         let hooks = match self.register_activity(identity, &config, guest) {
             Ok(hooks) => hooks,
             Err(error) => {
@@ -299,6 +344,9 @@ impl Service {
         Ok(())
     }
 }
+
+/// Running and retained terminals one host keeps at once.
+pub(crate) const MAX_TERMINALS: usize = 64;
 
 /// The earliest deadline still in the future.
 fn next_live(deadlines: impl Iterator<Item = Instant>, now: Instant) -> Option<Instant> {
@@ -349,7 +397,7 @@ mod tests {
         ];
         service.host().set_terminal_env(env).unwrap();
         let config = service
-            .launch_config(service.host().terminal_launch(tab).unwrap())
+            .launch_config(service.host().terminal_launch(tab).unwrap(), None)
             .unwrap();
         assert_eq!(config.environment, TerminalEnvironment::User);
         assert_eq!(config.cwd, data.path());
@@ -395,7 +443,7 @@ mod tests {
         let service = Service::open_owned(&data, &std::env::current_exe().unwrap()).unwrap();
         let tab = tab_in(&service, "cmd");
         let config = service
-            .launch_config(service.host().terminal_launch(tab).unwrap())
+            .launch_config(service.host().terminal_launch(tab).unwrap(), None)
             .unwrap();
         assert_eq!(
             config
@@ -455,7 +503,7 @@ mod tests {
         let service = Service::open_owned(&data, &updated).unwrap();
         let tab = tab_in(&service, "cmd");
         let config = service
-            .launch_config(service.host().terminal_launch(tab).unwrap())
+            .launch_config(service.host().terminal_launch(tab).unwrap(), None)
             .unwrap();
         assert_eq!(config.cli_bin, Some(anchor));
     }
@@ -474,7 +522,7 @@ mod tests {
             .unwrap();
         let tab = tab_in(&service, ADMIN_POWERSHELL_PROFILE);
         let config = service
-            .launch_config(service.host().terminal_launch(tab).unwrap())
+            .launch_config(service.host().terminal_launch(tab).unwrap(), None)
             .unwrap();
         assert!(config.env.is_empty());
     }

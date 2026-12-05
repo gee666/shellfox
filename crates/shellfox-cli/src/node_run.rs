@@ -112,6 +112,13 @@ pub fn run(
                 print_value(&status?)?;
             }
         }
+        Action::Follow(command) => {
+            let (runtime, target) = (runtime()?, target()?);
+            let client = runtime.block_on(target.connect())?;
+            let code = runtime.block_on(crate::terminal_run::follow(&client, command, json));
+            let _ = runtime.block_on(client.disconnect());
+            return code;
+        }
         Action::KeepAwake(active) => {
             let (runtime, target) = (runtime()?, target()?);
             let client = runtime.block_on(target.connect()).map_err(|_| unavailable())?;

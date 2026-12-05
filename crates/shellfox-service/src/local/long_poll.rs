@@ -43,6 +43,10 @@ enum Kind {
     /// Output of an automation run for `shellfox run`. Held only after an
     /// empty answer, like Output.
     Automation(uuid::Uuid),
+    /// A read-only terminal read for `terminals run|wait`, held until the
+    /// terminal has new output or exits. Held only after an answer with
+    /// nothing new, like Output.
+    Read(TabId),
     /// An attached desktop's next launch delivery; dispatch and completion both
     /// move the launch generation, so queued deliveries are released in turn.
     Delivery,
@@ -268,6 +272,9 @@ impl LongPolls {
                 Some((Kind::Delivery, false))
             }
             PrivateRequest::AutomationRead(read) => Some((Kind::Automation(read.id), false)),
+            PrivateRequest::LocalApi(crate::local_api::LocalApiRequest::ReadNext { input }) => {
+                Some((Kind::Read(input.tab_id), false))
+            }
             _ => None,
         }
     }
@@ -279,7 +286,7 @@ impl LongPolls {
                 changes: self.watches.frames.subscribe(tab),
                 focused,
             },
-            Kind::Output(tab) => Seen::Frame {
+            Kind::Output(tab) | Kind::Read(tab) => Seen::Frame {
                 changes: self.watches.frames.subscribe(tab),
                 focused,
             },
@@ -302,19 +309,35 @@ impl LongPolls {
                 Some(OutputRead(Kind::Output(*tab)))
             }
             PrivateRequest::AutomationRead(read) => Some(OutputRead(Kind::Automation(read.id))),
+            PrivateRequest::LocalApi(crate::local_api::LocalApiRequest::ReadNext { input }) => {
+                Some(OutputRead(Kind::Read(input.tab_id)))
+            }
             _ => None,
         }
     }
     /// After output was returned, the next read is answered at once: the
     /// batch may have left more queued.
     pub fn answered_output(&self, client: uuid::Uuid, read: OutputRead, reply: &serde_json::Value) {
-        let frames = match read.0 {
-            Kind::Automation(_) => reply.get("frames"),
-            _ => reply.get("value"),
+        let empty = match read.0 {
+            Kind::Read(_) => {
+                let read = &reply["value"];
+                let none = |key: &str| {
+                    read.get(key)
+                        .and_then(|v| v.as_array())
+                        .is_none_or(Vec::is_empty)
+                };
+                none("chunks") && none("snapshotChunks") && read["state"] == "open"
+            }
+            kind => {
+                let frames = match kind {
+                    Kind::Automation(_) => reply.get("frames"),
+                    _ => reply.get("value"),
+                };
+                frames
+                    .and_then(serde_json::Value::as_array)
+                    .is_some_and(Vec::is_empty)
+            }
         };
-        let empty = frames
-            .and_then(serde_json::Value::as_array)
-            .is_some_and(Vec::is_empty);
         if !empty {
             self.lock().remove(&(client, read.0));
         }

@@ -15,6 +15,9 @@ impl Owner {
             return false;
         }
         let status = self.pty.as_mut().map(PtySession::try_wait);
+        if let Some(Ok(Some(status))) = &status {
+            self.record_exit(status);
+        }
         match status {
             Some(Ok(Some(_))) if self.phase == Phase::Active => {
                 self.set_phase(Phase::Draining, None)
@@ -35,6 +38,7 @@ impl Owner {
                     }
                 }
                 Some(Ok(Some(PtyOutput::Eof))) => {
+                    // Cleanup records the exit status if try_wait hasn't seen it yet.
                     if let Err(error) = self.cleanup() {
                         self.fail(error);
                     }
@@ -54,5 +58,14 @@ impl Owner {
             }
         }
         true
+    }
+    /// Keeps the first exit status the PTY reported.
+    pub(crate) fn record_exit(&self, status: &shellfox_terminal::ExitStatus) {
+        let mut code = self
+            .shared
+            .exit_code
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        code.get_or_insert(i64::from(status.exit_code()));
     }
 }

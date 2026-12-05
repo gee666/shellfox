@@ -56,6 +56,12 @@ pub(super) const GROUPS: &[Group] = &[
             ("terminals attach <tab-id>", "Attach an existing terminal; Ctrl+] detaches"),
             ("terminals write <tab-id> <text> | --stdin [--take]", "Write literal input once, without retries"),
             ("terminals read <tab-id> [--after seq] [--generation id]", "Read output without taking control"),
+            ("terminals start [session-id] [--env NAME=VALUE]... [-- program [arg...]]", "Start a shell or program; detached without a session"),
+            ("terminals run [session-id] [--env NAME=VALUE]... -- program [arg...]", "Run a program, print its output, exit with its code"),
+            ("terminals wait <tab-id> [--timeout seconds]", "Wait for the program to exit; exit with its code"),
+            ("terminals open <tab-id> [session-id]", "Add a detached terminal to a session as a new tab"),
+            ("terminals detach <tab-id>", "Take a terminal out of its session; it keeps running"),
+            ("terminals list --detached", "List terminals without a session"),
         ],
         notes: &[
             "Alias: tm. There is no tab command.",
@@ -68,6 +74,8 @@ pub(super) const GROUPS: &[Group] = &[
             "replayLost: the cursor or generation was lost; snapshotChunks hold the screen at",
             "snapshotSequence (= lastSequence). Resume from there.",
             "Detaching never stops the shell or host.",
+            "start, run: --cwd PATH --title TEXT --env NAME[=VALUE] (repeatable); start also --profile id.",
+            "A program or detached terminal keeps its screen and exit code after it exits, until closed.",
         ],
     },
     Group {

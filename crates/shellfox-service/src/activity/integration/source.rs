@@ -109,13 +109,7 @@ impl SourceFactsPublisher {
         let mut seen = HashSet::new();
         let members = terminals.iter().all(|terminal| {
             seen.insert(terminal.identity.tab_id)
-                && snapshot.sessions.iter().any(|session| {
-                    session.id == terminal.identity.session_id
-                        && session
-                            .tabs
-                            .iter()
-                            .any(|tab| tab.id == terminal.identity.tab_id)
-                })
+                && crate::facts::membership::contains(&snapshot, terminal.identity)
         });
         let creation_valid = creation_facts.len() <= snapshot.sessions.len()
             && creation_facts.iter().all(|(id, fact)| {

@@ -46,6 +46,8 @@ mod ssh;
 #[cfg(test)]
 mod startup_dispatch_tests;
 mod startup_repair;
+mod terminal_run;
+mod terminal_spawn_args;
 mod terminal_text;
 mod time_text;
 mod vt_bytes;

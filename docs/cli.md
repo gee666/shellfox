@@ -180,7 +180,38 @@ A read, and an owned `api attachTerminal`, return:
 - `replayLost: true` is set when the caller's cursor could not be continued: a stale `afterSequence`, or a `generation` that is no longer running. With a changed generation, the reply describes the current generation from its start (or a snapshot). Resume with `afterSequence: lastSequence` and the reply's `generation`.
 - An `afterSequence` ahead of the terminal's output fails with `VALIDATION`. A tab without a running or retained terminal fails with `NOT_FOUND`.
 
+A terminal running without a session reads the same way, with `sessionId: null` and no `settledAt`. Once a terminal closed, `exitCode` is its program's or shell's exit code when the host saw it.
+
 The smoke creates its sessions and tabs through the window API before launching the built CLI through `node-pty`, not mocked streams. A separate bundled-Node driver loads the staged terminal addon; the Playwright worker never loads it. The harness exchanges JSON lines over ordinary stdio pipes, with only input-write and test-owned kill commands after startup. Evidence records native PTY data/exit events, command acknowledgements, driver errors, stderr and driver exit status. A driver failure never substitutes a terminal exit code. It attaches existing UUIDs through `terminals` and `tm`, checks that a missing UUID fails without mutation, and verifies that no CLI attach changes the session/tab identities. Each client explicitly takes control with Ctrl+T if another viewer owns the terminal, sends a shell command, checks the returned live working directory, and detaches with Ctrl+]. The test checks that the shell remains open after the client exits. A second case starts a resize-driven Node TUI on a pre-sized 90x40 terminal and takes it from an external 90x40 CLI. It checks that the TUI repaints at 90x40 without manually resizing the external TTY. Playwright attaches `external-tty-evidence.json` and `same-grid-repaint.json` with the isolated data directory, CLI/runtime paths, session/tab IDs, shell output, exit codes and repaint counters. It does not access the installed host or register startup tasks. Windows, macOS and Linux require their normal desktop/native build prerequisites. Mobile and headless clients use the same existing manager contracts; the external desktop smoke does not verify those platforms.
+
+### Programs and detached terminals
+
+```sh
+shellfox terminals run --env API_KEY -- node worker.mjs --task review
+shellfox terminals run --json --env MODE=check -- npm test
+shellfox terminals start --title worker --env MODE=watch --json -- node worker.mjs
+shellfox terminals start SESSION_UUID --cwd ../api -- cargo watch
+shellfox terminals start --profile pwsh
+shellfox terminals write TAB_UUID "yes\r"
+shellfox terminals read TAB_UUID --after 41 --json
+shellfox terminals wait TAB_UUID --timeout 600
+shellfox terminals open TAB_UUID SESSION_UUID
+shellfox terminals detach TAB_UUID
+shellfox terminals list --detached
+shellfox terminals close TAB_UUID --yes
+```
+
+These start a terminal for a program or an integration. Without a session they start it detached: it runs in the host with no tab, and no client shows it until `open` adds it to a session as that session's last tab. `detach` takes a terminal out of its session again; the program keeps running and keeps its UUID. A client showing the terminal loses control of it, and a session whose last tab leaves stays empty until it opens a new shell. A session ID is a positional UUID, `--id UUID`, or `--current`. `open` without one uses the current session, like `terminals create`.
+
+`start` returns the terminal's record once it runs: `tabId`, `sessionId` (null while detached), `generation`, `title`, `cwd`, `program` (null for a shell), `state` and `exitCode`. Everything after `--` is the program and its literal arguments. A bare name is looked up on the terminal's PATH from its working directory, as a shell would. Windows runs only `.exe` and `.com` files this way; run a batch file through `cmd /c`. Without a program, `start` opens the profile's shell, or the folder's profile when `--profile` is not given.
+
+The terminal gets the same environment as a new tab: your user environment, then Settings variables, then the session's variables when it starts in one. `--env NAME=VALUE` adds a variable over those, and `--env NAME` passes this shell's value. Repeat it for more variables. `--cwd` defaults to the folder the command runs in.
+
+`run` starts the program, prints its output as it arrives and exits with its exit code. With `--json` it prints one record instead, with `exitCode`, `output` and `truncated`, and exits 0. A detached run closes its terminal when it finishes. When `run` names a session, the tab stays there with the final screen. Ctrl+C closes the terminal and exits 130. The output is the terminal's stream, colors and CRLF line endings included. When more than 256 KiB arrives between two reads, the host answers with the screen and scrollback instead of the stream; `run` prints that and sets `truncated`. `--json` keeps the last 16 MiB of output and also sets `truncated` when it drops the start. Use `shellfox run` when you need exact stdout and stderr bytes.
+
+`wait` blocks until the terminal's program exits and exits with its code, or prints `{tabId, exitCode}` with `--json`. `--timeout SECONDS` gives up with `TIMEOUT` and exit status 1; the program keeps running. A shell tab in a session closes with its shell and keeps no exit code, so `wait` on one ends with `TARGET_LOST`, or `NOT_FOUND` once the tab is gone. `write`, `read` and `attach` work on detached terminals as on any other.
+
+A terminal running a program, and any detached terminal, keeps its screen and exit code after it exits until you close it. Its tab shows the final screen. A shell tab started in a session goes away when its shell exits, as before. One host keeps at most 64 terminals, finished ones included. When it is full, starting another one closes the oldest finished detached terminal first; finished program tabs stay until you close them. Detached terminals end with their host and are not saved. A program's tab keeps only its folder and profile, so after a host restart it opens that profile's shell. These commands are local; with `--host` they fail with `UNSUPPORTED`.
 
 ## Automation processes
 

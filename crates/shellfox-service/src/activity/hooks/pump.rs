@@ -44,11 +44,9 @@ impl Service {
             );
             self.activity.dirty |= !updates.is_empty();
             for update in updates {
-                if update.touch_session {
-                    let _ = self
-                        .activity
-                        .persistence
-                        .touch(update.identity.session_id, now);
+                let home = self.activity.owner.home(update.identity);
+                if let Some(home) = home.filter(|_| update.touch_session) {
+                    let _ = self.activity.persistence.touch(home, now);
                 }
             }
             self.owner_health.step(Step::ActivitySnapshot);
