@@ -28,9 +28,11 @@ export function parseTerminalFileTarget(value: string): TerminalFileTarget | nul
   if ((line !== undefined && (!Number.isSafeInteger(line) || line < 1)) || (column !== undefined && (!Number.isSafeInteger(column) || column < 1))) return null;
   if (!path || /[\x00-\x1f\x7f]/.test(path)) return null;
   // Explicit paths and relative folders with a trailing separator may be extensionless.
+  // No nested quantifiers: link hover runs these on every row, and a repeated
+  // `(segment/)*` group backtracks exponentially on long extensionless paths.
   if (!/^(?:[a-z]:[\\/]|\/|~[\\/]|\.{1,2}[\\/])/i.test(path)
-    && !/^(?:[^\s<>:"'`|?*]+[\\/])+$/.test(path)
-    && !/^(?:[^\s<>:"'`|?*]+[\\/])*[^\s<>:"'`|?*]+\.[a-z\d][a-z\d._+-]*$/i.test(path)) return null;
+    && !/^[^\s<>:"'`|?*]+[\\/]$/.test(path)
+    && !/^[^\s<>:"'`|?*]+\.[a-z\d][a-z\d._+-]*$/i.test(path)) return null;
   return { path, ...(line ? { line } : {}), ...(column ? { column } : {}) };
 }
 

@@ -41,4 +41,10 @@ describe('terminal file targets', () => {
     ]);
     for (const link of links) expect(text.slice(link.start, link.end)).toBe(link.text);
   });
+
+  it('rejects long extensionless relative paths without exponential backtracking', () => {
+    expect(parseTerminalFileTarget(`${'ab/'.repeat(60)}x`)).toBeNull();
+    expect(parseTerminalFileTarget(`${'ab/'.repeat(60)}x.ts`)).toEqual({ path: `${'ab/'.repeat(60)}x.ts` });
+    expect(parseTerminalFileTarget(`${'ab\\'.repeat(60)}`)).toEqual({ path: `${'ab\\'.repeat(60)}` });
+  });
 });

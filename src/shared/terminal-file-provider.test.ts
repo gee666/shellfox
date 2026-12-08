@@ -7,8 +7,8 @@ import { parseTerminalFileTarget } from './terminal-file-links';
 
 const terminals: Terminal[] = [];
 afterEach(() => { for (const terminal of terminals.splice(0)) terminal.dispose(); });
-async function screen(rows: string[], cols = Math.max(...rows.map(row => row.length))) {
-  const terminal = new Terminal({ cols, rows: 12, allowProposedApi: true });
+async function screen(rows: string[], cols = Math.max(...rows.map(row => row.length)), scrollback?: number) {
+  const terminal = new Terminal({ cols, rows: 12, allowProposedApi: true, ...(scrollback ? { scrollback } : {}) });
   terminals.push(terminal);
   await new Promise<void>(resolve => terminal.write(rows.join('\r\n'), resolve));
   return terminal;
@@ -161,5 +161,17 @@ describe('terminal file provider', () => {
       expect(link?.text).toBe('./src/日本語/😀e\u0301.ts:12:3');
       expect(link?.range).toEqual({ start: { x: 4, y: 1 }, end: { x: 10, y: 2 } });
     }
+  });
+
+  it('reads only the reach of a link around the hovered row of a long soft-wrapped line', async () => {
+    const cols = 80, words = 'word '.repeat(8000);
+    const terminal = await screen([`${words}./src/main.ts ${words}`], cols, 2000);
+    const row = Math.floor(words.length / cols) + 1;
+    expect(linksAt(terminal, row).links.map(link => link.text)).toEqual(['./src/main.ts']);
+  });
+
+  it('ignores fragments of a token longer than the longest link at the cut edges', async () => {
+    const terminal = await screen([`${'ab/'.repeat(10000)}x.ts`], 80, 2000);
+    expect(linksAt(terminal, 200).links).toEqual([]);
   });
 });

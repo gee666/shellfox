@@ -108,10 +108,14 @@ function columnLinks<T extends TextRange>(terminal: Pick<Terminal, 'buffer'>, ro
 /** Links in the soft-wrapped logical line containing the 1-based buffer row. */
 function plainLinks<T extends TextRange>(terminal: Pick<Terminal, 'buffer'>, row: number, matcher: LinkMatcher<T>): RangedLink<T>[] {
   const buffer = terminal.buffer.active;
+  // Hovering scans per row, so a long soft-wrapped line (minified JSON, logs)
+  // is read only as far as a link of maxLength can reach from this row.
+  const reach = Math.ceil(matcher.maxLength / Math.max(1, buffer.getLine(row - 1)?.length ?? 1)) + 1;
   let first = row - 1;
-  while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+  while (first > 0 && first > row - 1 - reach && buffer.getLine(first)?.isWrapped) first--;
   let last = row - 1;
-  while (buffer.getLine(last + 1)?.isWrapped) last++;
+  while (last < row - 1 + reach && buffer.getLine(last + 1)?.isWrapped) last++;
+  const cutStart = !!buffer.getLine(first)?.isWrapped, cutEnd = !!buffer.getLine(last + 1)?.isWrapped;
   let text = '';
   const cells: { x: number; y: number; width: number }[] = [];
   for (let y = first; y <= last; y++) {
@@ -127,7 +131,11 @@ function plainLinks<T extends TextRange>(terminal: Pick<Terminal, 'buffer'>, row
       for (let i = 0; i < (chars.length || 1); i++) cells.push({ x: x + 1, y: y + 1, width: cell.getWidth() });
     }
   }
+  // Text before the first or after the last blank of a cut edge is a fragment of a longer token.
+  const head = cutStart ? text.indexOf(' ') : 0;
+  const tail = cutEnd ? text.lastIndexOf(' ') : text.length;
   return matcher.find(text).flatMap(link => {
+    if (head < 0 || tail < 0 || link.start < head || link.end > tail) return [];
     const start = cells[link.start], end = cells[link.end - 1];
     return start && end && start.y <= row && end.y >= row ? [{ link, range: {
       start: { x: start.x, y: start.y }, end: { x: end.x + end.width - 1, y: end.y },
