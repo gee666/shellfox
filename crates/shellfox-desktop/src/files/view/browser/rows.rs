@@ -1,7 +1,7 @@
+mod actions;
 use crate::{
-    accessibility::{
-        Action, Role, SemanticAction, SemanticActionKind, SemanticFrame, SemanticNode,
-    },
+    accessibility::SemanticFrame,
+    assets::icon_sized,
     files::{
         Files,
         tree::{Branch, compare_entries},
@@ -9,6 +9,7 @@ use crate::{
     root::Root,
     theme::Palette,
 };
+use actions::{activate, enter_key, retry_key, row_key, row_semantics};
 use gpui::{AnyElement, Context, FocusHandle, KeyDownEvent, Window, div, prelude::*, px};
 use shellfox_files::{EntryKind, FileList};
 
@@ -35,7 +36,15 @@ impl<'a> Rows<'a> {
         if listing.entries.is_empty() {
             self.push(message("Empty folder", self.palette));
         }
-        let mut entries: Vec<_> = listing.entries.iter().collect();
+        let query = self.files.filter.read(cx).text.trim().to_lowercase();
+        let mut entries: Vec<_> = listing
+            .entries
+            .iter()
+            .filter(|entry| matches_filter(depth, &entry.name, &query))
+            .collect();
+        if entries.is_empty() && !listing.entries.is_empty() {
+            self.push(message("No matches in this listing", self.palette));
+        }
         entries.sort_by(|a, b| compare_entries(a, b));
         for entry in entries {
             let kind = entry.kind;
@@ -65,39 +74,91 @@ impl<'a> Rows<'a> {
             let open = branch.is_some();
             let palette = self.palette;
             let row_focus = focus.clone();
+            let directory = kind == EntryKind::Directory;
+            let index = self.elements.len();
+            let scroll = self.files.tree.scroll.clone();
             let row = div()
                 .id(gpui::SharedString::from(path.clone()))
+                .group("file-entry")
                 .h(px(24.))
                 .w_full()
                 .flex()
                 .items_center()
-                .gap(px(3.))
-                .pl(px(8. + depth as f32 * 12.))
-                .pr(px(6.))
-                .text_size(px(11.))
+                .gap(px(5.))
+                .pl(px(7.))
+                .pr(px(10.))
+                .text_size(px(12.))
+                .children((0..depth.min(10)).map(|_| {
+                    div()
+                        .w(px(10.))
+                        .h_full()
+                        .flex_shrink_0()
+                        .pl(px(5.))
+                        .child(div().w(px(1.)).h_full().bg(palette.border))
+                }))
                 .when(selected, |style| {
-                    style.bg(palette.hover).text_color(palette.accent)
+                    style
+                        .bg(palette.accent.opacity(0.14))
+                        .text_color(palette.accent)
                 })
                 .when(!supported, |style| style.opacity(0.4))
                 .child(
                     div()
-                        .w(px(12.))
+                        .w(px(11.))
                         .flex_shrink_0()
-                        .text_center()
                         .text_color(palette.muted)
-                        .child(match (kind, open) {
-                            (EntryKind::Directory, true) => "▾",
-                            (EntryKind::Directory, false) => "▸",
-                            (EntryKind::Symlink, _) => "↗",
-                            _ => "·",
+                        .when(directory, |slot| {
+                            slot.child(icon_sized(if open { "down" } else { "chevron" }, 11.))
                         }),
                 )
-                .child(div().min_w_0().truncate().child(entry.name.clone()))
+                .child(
+                    icon_sized(entry_icon(kind, &entry.name), 15.)
+                        .flex_shrink_0()
+                        .text_color(if directory {
+                            palette.status_color(0xe2b568)
+                        } else if selected {
+                            palette.accent
+                        } else {
+                            palette.muted
+                        }),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .child(entry.name.clone()),
+                )
+                .when(directory, |row| {
+                    let path = entry.path.clone();
+                    let button = super::super::icon_button(
+                        format!("enter:{path}"),
+                        "enter-folder",
+                        palette,
+                        !self.files.busy(),
+                    )
+                    .tab_stop(false)
+                    .opacity(0.42)
+                    .group_hover("file-entry", |style| style.opacity(1.))
+                    .tooltip(crate::assets::tooltip("Enter folder (Alt+Right)", palette))
+                    .on_click(cx.listener(move |root, _, _, cx| {
+                        cx.stop_propagation();
+                        root.list_files(path.clone(), cx);
+                    }));
+                    row.child(row_semantics(
+                        &self.frame,
+                        &enter_key(&entry.path),
+                        format!("Enter folder {}", entry.name),
+                        !self.files.busy(),
+                        false,
+                        None,
+                        button,
+                    ))
+                })
                 .when_some(focus, |row, focus| {
                     row.track_focus(&focus.clone().tab_stop(true))
                         .border_1()
                         .border_color(gpui::transparent_black())
-                        .pl(px(7. + depth as f32 * 12.))
                         .when(self.files.tree.keyboard_focus, |row| {
                             row.focus(|style| style.border_color(palette.accent))
                         })
@@ -108,9 +169,31 @@ impl<'a> Rows<'a> {
                         })
                         .on_click(cx.listener(move |root, _, window, cx| {
                             window.focus(&focus);
+                            if !directory
+                                && root
+                                    .files
+                                    .panel
+                                    .as_ref()
+                                    .is_some_and(|files| !files.has_document())
+                            {
+                                // GPUI still measures against the full tree until the split is painted.
+                                let first = scroll.top_item();
+                                if index > first + 2 {
+                                    scroll.scroll_to_top_of_item(index - 2);
+                                }
+                            }
                             activate(root, kind, path.clone(), cx);
                         }))
                         .on_key_down(cx.listener(move |root, event: &KeyDownEvent, window, cx| {
+                            if directory
+                                && event.keystroke.modifiers.alt
+                                && event.keystroke.key == "right"
+                            {
+                                window.prevent_default();
+                                cx.stop_propagation();
+                                root.list_files(key_path.clone(), cx);
+                                return;
+                            }
                             if match event.keystroke.key.as_str() {
                                 "left" => kind == EntryKind::Directory && open,
                                 "right" => kind == EntryKind::Directory && !open,
@@ -170,6 +253,10 @@ impl<'a> Rows<'a> {
     }
 
     pub fn render(self) -> AnyElement {
+        self.files
+            .tree
+            .first_row
+            .replace(self.keyboard.first().cloned());
         let scroll = self.files.tree.scroll.clone();
         let scrollbar = self.files.tree.scrollbar.render(&scroll, self.palette);
         let tree = div()
@@ -212,6 +299,32 @@ impl<'a> Rows<'a> {
     }
 }
 
+#[cfg(test)]
+mod tests;
+fn matches_filter(depth: usize, name: &str, query: &str) -> bool {
+    depth > 0 || query.is_empty() || name.to_lowercase().contains(query)
+}
+fn entry_icon(kind: EntryKind, name: &str) -> &'static str {
+    match kind {
+        EntryKind::Directory => "folder",
+        EntryKind::Symlink => "shortcut",
+        _ => match name
+            .rsplit_once('.')
+            .map(|(_, ext)| ext.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("png" | "jpg" | "jpeg" | "svg" | "webp" | "gif" | "bmp" | "avif" | "ico") => {
+                "picture"
+            }
+            Some(
+                "rs" | "go" | "py" | "cs" | "cpp" | "c" | "js" | "jsx" | "ts" | "tsx" | "json"
+                | "html" | "css" | "sh" | "ps1",
+            ) => "code",
+            _ => "document",
+        },
+    }
+}
+
 pub(super) fn message(text: impl Into<gpui::SharedString>, palette: Palette) -> gpui::Div {
     message_style(palette).child(text.into())
 }
@@ -233,101 +346,4 @@ pub(super) fn retry_message(
 
 fn message_style(palette: Palette) -> gpui::Div {
     div().px(px(8.)).py(px(5.)).text_color(palette.muted)
-}
-
-fn row_key(path: &str) -> String {
-    format!("files/tree-entry/{path}")
-}
-fn retry_key(path: &str) -> String {
-    format!("files/tree-retry/{path}")
-}
-
-fn row_semantics<E: IntoElement>(
-    frame: &SemanticFrame,
-    key: &str,
-    label: String,
-    enabled: bool,
-    selected: bool,
-    focus: Option<FocusHandle>,
-    element: E,
-) -> AnyElement {
-    match (frame.id_for(key), frame.id_for("root/files")) {
-        (Ok(id), Ok(parent)) => {
-            let mut node = SemanticNode::new(id, Some(parent), Role::Button, label);
-            node.data.set_selected(selected);
-            node.focus = focus;
-            if enabled {
-                node.data.add_action(Action::Click);
-            } else {
-                node.data.set_disabled();
-            }
-            frame.wrap(node, element).into_any_element()
-        }
-        (Err(error), _) | (_, Err(error)) => {
-            frame.reject(error);
-            element.into_any_element()
-        }
-    }
-}
-
-impl Root {
-    pub(crate) fn handle_files_row(
-        &mut self,
-        action: &SemanticAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !matches!(action.kind, SemanticActionKind::Click)
-            || self.settings.open
-            || self.dialogs.current.is_some()
-            || !self.files_source_current()
-        {
-            return false;
-        }
-        let Some(files) = self.files.panel.as_ref().filter(|files| {
-            files.visible && files.browser && !files.busy() && files.pending_file_action.is_none()
-        }) else {
-            return false;
-        };
-        let frame = self.semantics.context.frame();
-        let targets = files
-            .listing
-            .iter()
-            .chain(
-                files
-                    .tree
-                    .branches
-                    .values()
-                    .filter_map(|(_, branch)| match branch {
-                        Branch::Ready(list) => Some(list),
-                        _ => None,
-                    }),
-            );
-        if let Some(entry) = targets.flat_map(|list| &list.entries).find(|entry| {
-            entry.kind != EntryKind::Other
-                && frame.id_for(&row_key(&entry.path)).ok() == Some(action.target)
-        }) {
-            if let Some(focus) = frame.focus_handle(action.target) {
-                window.focus(&focus);
-            }
-            activate(self, entry.kind, entry.path.clone(), cx);
-            return true;
-        }
-        if let Some((path, _)) = files.tree.branches.iter().find(|(path, (_, branch))| {
-            matches!(branch, Branch::Failed(_))
-                && frame.id_for(&retry_key(path)).ok() == Some(action.target)
-        }) {
-            self.load_file_branch(path.clone(), cx);
-            return true;
-        }
-        false
-    }
-}
-
-fn activate(root: &mut Root, kind: EntryKind, path: String, cx: &mut Context<Root>) {
-    match kind {
-        EntryKind::Directory => root.toggle_file_branch(path, cx),
-        EntryKind::File | EntryKind::Symlink => root.request_open_file(path, cx),
-        EntryKind::Other => {}
-    }
 }

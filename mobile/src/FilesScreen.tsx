@@ -1,10 +1,10 @@
-import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { FlatList, Keyboard, Modal, Pressable, Text, View } from 'react-native';
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { FlatList, Keyboard, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { ManagerApi } from '../../src/shared/contracts';
 import type { BrowserDirectory, FileApi, FileOpenRequest } from './file-browser-types';
 import { FileContent } from './FileContent';
-import { FileIconButton, FileIconGlyph } from './FileIconButton';
+import { FileIconButton, FileIconGlyph, type FileIcon } from './FileIconButton';
 import { FileMoreMenu, type FileMenuItem } from './FileMoreMenu';
 import { FilePathSheet } from './FilePathSheet';
 import { Prompt } from './Prompt';
@@ -17,6 +17,14 @@ import { Note, useUi } from './ui';
 import { SwipeView } from './SwipeView';
 
 type Entry = BrowserDirectory['entries'][number];
+function entryIcon(entry: Entry): FileIcon {
+  if (entry.kind === 'directory') return 'folder';
+  if (entry.kind === 'symlink') return 'symlink';
+  if (/\.(png|jpe?g|gif|webp|bmp|ico|svg|avif|heic)$/i.test(entry.name)) return 'image';
+  const kind = textPreviewKind(entry.name, '');
+  return kind === 'code' || kind === 'html' ? 'code' : 'document';
+}
+
 export interface FilesScreenHandle { confirmReplace: (action: () => void) => void }
 export interface FilesScreenProps {
   api: FileApi;
@@ -44,12 +52,21 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
   const [menuOpen, setMenuOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [offlineDismissed, setOfflineDismissed] = useState(false);
-  const list = useRef<FlatList<Entry>>(null);
   useEffect(() => {
     if (props.visible === false) browser.restoreOffset.current = browser.scrollOffset.current;
   }, [props.visible, browser.restoreOffset, browser.scrollOffset]);
   useEffect(() => { if (props.available) setOfflineDismissed(false); }, [props.available]);
   const { file, fileOpen, directory, blocked, mode } = browser;
+  const { list, filter, changeFilter } = browser;
+  const sorted = useMemo(() => {
+    const names = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    return [...(directory?.entries ?? [])].sort((a, b) =>
+      Number(b.kind === 'directory') - Number(a.kind === 'directory') || names.compare(a.name, b.name));
+  }, [directory]);
+  const entries = useMemo(() => {
+    const query = filter.toLowerCase();
+    return query ? sorted.filter(entry => entry.name.toLowerCase().includes(query)) : sorted;
+  }, [sorted, filter]);
   const text = file?.kind === 'text';
   const editable = text || file?.kind === 'image' && /^(?:image\/png|image\/jpeg|image\/webp)$/.test(file.mimeType);
   const editing = !!editable && mode === 'edit';
@@ -69,10 +86,12 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
     browser.back();
   };
   const hide = () => { Keyboard.dismiss(); (props.onHide ?? props.onClose)(); };
+  const newFile = () => { Keyboard.dismiss(); setNewFileOpen(true); };
+  const cannotCreate = blocked || !props.available || !directory || !props.api.beginWrite;
   const items: FileMenuItem[] = [
     { label: 'Hide files', action: hide },
     { label: fileOpen ? 'Show file path' : 'Change directory', action: showPath, disabled: blocked },
-    ...(!fileOpen ? [{ label: 'New file', action: () => setNewFileOpen(true), disabled: blocked || !props.available || !directory || !props.api.beginWrite }] : []),
+    ...(!fileOpen ? [{ label: 'New file', action: newFile, disabled: cannotCreate }] : []),
     ...(fileOpen ? [{ label: 'Copy file path', action: copyPath, disabled: !canCopy }] : []),
     ...(fileOpen && editable ? [{ label: mode === 'edit' ? file?.kind === 'image' ? 'Preview image' : 'Read file' : text ? 'Edit source' : 'Edit image',
       action: () => browser.changeMode(mode === 'edit' ? 'read' : 'edit'), disabled: blocked }] : []),
@@ -109,8 +128,19 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
         </> : <Note>{browser.busy ? 'Loading…' : 'No preview available.'}</Note>}
       </View>
       : <View testID="files-content" collapsable={false} style={styles.grow}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4, gap: 4, height: 38, borderBottomWidth: 1, borderColor: colors.line }}>
+          <FileIconButton testID="files-up" icon="up" label="Up one folder" disabled={!directory?.parentPath || blocked || !props.available} onPress={browser.parentFolder} />
+          <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', backgroundColor: colors.surface, borderRadius: 3 }}>
+            <TextInput testID="files-filter" accessibilityLabel="Filter by name" placeholder="Filter by name" placeholderTextColor={colors.muted}
+              autoCapitalize="none" autoCorrect={false} returnKeyType="done" value={filter} onChangeText={changeFilter} editable={!!directory && !browser.busy}
+              style={{ flex: 1, height: 32, paddingVertical: 0, paddingHorizontal: 8, fontSize: 14, color: colors.text }} />
+            {!!filter && <FileIconButton icon="close" label="Clear filter" onPress={() => changeFilter('')} />}
+          </View>
+          <FileIconButton testID="files-new" icon="plus" label="Create file" disabled={cannotCreate} onPress={newFile} />
+        </View>
+        {directory?.truncated && <Note>Folder listing incomplete. Only loaded names are shown.</Note>}
         {directory ? <FlatList ref={list} testID="files-list" key={`${browser.context.sessionId ?? ''}/${browser.context.tabId ?? ''}/${directory.path}`}
-          data={directory.entries} keyExtractor={entry => entry.path} style={styles.grow} keyboardShouldPersistTaps="handled"
+          data={entries} keyExtractor={entry => entry.path} style={styles.grow} keyboardShouldPersistTaps="handled"
           getItemLayout={(_data, index) => ({ length: 40, offset: index * 40, index })}
           onScroll={event => browser.trackScroll(event.nativeEvent.contentOffset.y)} scrollEventThrottle={16}
           onContentSizeChange={() => {
@@ -118,15 +148,15 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
             const offset = browser.restoreOffset.current; browser.restoreOffset.current = null; browser.scrollOffset.current = offset;
             list.current?.scrollToOffset({ offset, animated: false });
           }}
-          contentContainerStyle={!directory.entries.length ? { flexGrow: 1 } : undefined}
-          ListEmptyComponent={<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>{browser.busy ? 'Loading…' : 'Empty folder'}</Note></View>}
+          contentContainerStyle={!entries.length ? { flexGrow: 1 } : undefined}
+          ListEmptyComponent={<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>{browser.busy ? 'Loading…' : directory.truncated ? 'No matches in loaded entries' : directory.entries.length ? 'No matches' : 'Empty folder'}</Note></View>}
           renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`${item.kind === 'directory' ? 'Open folder' : 'Open file'} ${item.name}`}
-            disabled={blocked || !props.available} onPress={() => browser.openEntry(item)}
+            disabled={blocked || !props.available || item.kind === 'other'} onPress={() => browser.openEntry(item)}
             style={({ pressed }) => ({ width: '100%', height: 40, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8,
               borderBottomWidth: 0.5, borderColor: colors.line, backgroundColor: pressed ? colors.surface : colors.bg })}>
-            <FileIconGlyph icon={item.kind === 'directory' ? 'folder' : 'document'} color={colors.muted} />
-            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 14 }}>{item.name}</Text>
-            {item.kind === 'directory' && <View style={{ width: 12, alignItems: 'center', transform: [{ rotate: '180deg' }, { scale: 0.6 }] }}><FileIconGlyph icon="back" color={colors.muted} /></View>}
+            <FileIconGlyph icon={entryIcon(item)} color={item.kind === 'directory' ? colors.accent : colors.muted} />
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: item.kind === 'other' ? colors.muted : colors.text, fontWeight: item.kind === 'directory' ? '600' : '400', fontSize: 14 }}>{item.name}</Text>
+            {item.kind === 'directory' && <View style={{ width: 12, alignItems: 'center', transform: [{ scale: 0.6 }] }}><FileIconGlyph icon="go" color={colors.muted} /></View>}
           </Pressable>} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>{browser.busy ? 'Loading…' : 'Folder unavailable.'}</Note></View>}
       </View>}
     <FileTransferBar progress={browser.transfer.progress} message={notification}

@@ -2,8 +2,7 @@ use super::super::{Control, icon_button, text_button, text_button_enabled};
 use crate::{files::Files, root::Root, theme::Palette};
 use gpui::{AnyElement, Context, div, prelude::*, px};
 
-/// The "+" at the end of the path line; it opens and closes the name form.
-pub(super) fn button(
+pub(in crate::files::view) fn button(
     root: &Root,
     files: &Files,
     palette: Palette,

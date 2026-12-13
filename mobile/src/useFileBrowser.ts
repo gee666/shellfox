@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Keyboard } from 'react-native';
+import { Alert, Keyboard, type FlatList } from 'react-native';
 import { failure } from '../../src/shared/contracts';
 import type { FileLocation, FileWriteResult } from '../../src/shared/file-contracts';
 import { createTextFile, openFileTarget } from '../../src/shared/file-actions';
@@ -11,7 +11,7 @@ import { useFileHtmlPreview } from './useFileHtmlPreview';
 import { useFilePathCopy } from './useFilePathCopy';
 
 type Context = Omit<FileLocation, 'path'>;
-export interface DirectorySnapshot { directory: BrowserDirectory; context: Context; offset: number }
+export interface DirectorySnapshot { directory: BrowserDirectory; context: Context; offset: number; filter: string }
 interface Origin { page: DirectorySnapshot; history: DirectorySnapshot[] }
 interface Options { api: FileApi; sessionId?: string; tabId?: string; openRequest?: FileOpenRequest; available: boolean; connectionEpoch?: string | null; onClose: () => void }
 const sameScope = (a: Context, b: Context) => a.sessionId === b.sessionId && a.tabId === b.tabId;
@@ -37,6 +37,8 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const [openError, setOpenError] = useState<{ message: string; path: string } | null>(null);
   const origin = useRef<Origin | null>(null);
   const operation = useRef(0), mounted = useRef(true), writePending = useRef(false);
+  const list = useRef<FlatList<BrowserDirectory['entries'][number]>>(null);
+  const [filter, setFilter] = useState('');
   const scrollOffset = useRef(0), restoreOffset = useRef<number | null>(null);
   const initialFile = useRef<{ path: string; context: Context } | null>(null);
   // A file created from a folder makes that folder's snapshot stale.
@@ -53,6 +55,13 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const blocked = busy || saving || transfer.running;
   const uploadFolder = directory && !fileOpen ? directory.path : file ? fileParentPath(file.path) : target ? fileParentPath(target) : null;
   const canonicalPath = file?.path ?? (fileOpen ? target ?? path : directory?.path ?? path);
+  const changeFilter = (value: string) => {
+    if (value === filter) return;
+    setFilter(value);
+    restoreOffset.current = null;
+    scrollOffset.current = 0;
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  };
   const confirmDiscard = (action: () => void) => {
     if (writePending.current) return;
     if (!dirty) { action(); return; }
@@ -63,7 +72,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
       } },
     ]);
   };
-  const snapshot = (): DirectorySnapshot | null => directory ? { directory, context, offset: scrollOffset.current } : null;
+  const snapshot = (): DirectorySnapshot | null => directory ? { directory, context, filter, offset: scrollOffset.current } : null;
   const navigationHistory = () => {
     const page = fileOpen ? origin.current?.page : snapshot();
     const previous = fileOpen ? origin.current?.history ?? history : history;
@@ -96,12 +105,13 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
       setContext(nextContext); setPath(result.value.path); setImageDirty(false);
       if (result.kind === 'directory') {
         let offset = keepView ? scrollOffset.current : 0;
+        let query = keepView ? filter : '';
         const duplicate = previous.at(-1);
         if (duplicate?.directory.path === result.value.path && sameScope(duplicate.context, nextContext)) {
-          offset = duplicate.offset; previous = previous.slice(0, -1);
+          query = duplicate.filter; offset = duplicate.offset; previous = previous.slice(0, -1);
         }
         origin.current = null; scrollOffset.current = offset; restoreOffset.current = offset;
-        setDirectory(result.value); setHistory(previous); setFileOpen(false); setFile(null); setTarget(null); setDraft('');
+        setFilter(query); setDirectory(result.value); setHistory(previous); setFileOpen(false); setFile(null); setTarget(null); setDraft('');
       } else {
         if (id === 1) initialFile.current = { path: result.value.path, context: nextContext };
         setFile(result.value); setFileOpen(true); setTarget(result.value.path);
@@ -120,7 +130,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const restore = (page: DirectorySnapshot, previous: DirectorySnapshot[]) => {
     operation.current++; origin.current = null;
     scrollOffset.current = page.offset; restoreOffset.current = page.offset;
-    setContext(page.context); setDirectory(page.directory); setHistory(previous); setPath(page.directory.path);
+    setFilter(page.filter); setContext(page.context); setDirectory(page.directory); setHistory(previous); setPath(page.directory.path);
     setFileOpen(false); setFile(null); setTarget(null); setDraft(''); setImageDirty(false); setBusy(false); setError(null); setOpenError(null); clipboard.clear();
   };
   const closeFile = () => {
@@ -138,6 +148,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const back = () => {
     Keyboard.dismiss();
     if (fileOpen) { closeFile(); return; }
+    if (filter) { changeFilter(''); return; }
     transfer.cancel();
     const page = history.at(-1);
     if (page) restore(page, history.slice(0, -1)); else { operation.current++; onClose(); }
@@ -201,7 +212,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const trackScroll = (offset: number) => { if (operation.current === renderVersion && !fileOpen) scrollOffset.current = offset; };
   return { file, directory, fileOpen, path, setPath, target, draft, setDraft: updateDraft, mode, wrapLines, setWrapLines, dirty, busy, saving, blocked,
     error, openError, report, clearError: () => setError(null), context, canonicalPath, imageScope, imageDirty: setImageDirty, imageSaved, initialPosition,
-    preview, clipboard, transfer, uploadFolder, scrollOffset, restoreOffset, trackScroll,
+    list, filter, changeFilter, preview, clipboard, transfer, uploadFolder, scrollOffset, restoreOffset, trackScroll,
     back, closeFile, go, openEntry, createFile, changeMode, reload, save, saveImage, parentFolder, confirmDiscard,
   };
 }

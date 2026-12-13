@@ -54,6 +54,7 @@ pub(super) fn render(
     let palette = field.palette;
     let cursor = field.cursor;
     let initial_scroll = field.scroll_x;
+    let show_path_end = field.directory && cursor == field.text.len();
     let line_height = field.line_height;
     let font_size = field.font_size;
     let preferred_font = field.preferred_font.clone();
@@ -98,7 +99,7 @@ pub(super) fn render(
                     let scroll = if nowrap.is_some() {
                         0.
                     } else if wrap.is_none()
-                        && focus.is_focused(window)
+                        && (focus.is_focused(window) || show_path_end)
                         && let Some(range) = snapshot.window(row, column, virtualized)
                     {
                         let caret = cursor.min(range.end).saturating_sub(range.start);

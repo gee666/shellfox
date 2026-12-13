@@ -77,9 +77,14 @@ impl Root {
             return;
         }
         if let Some(files) = &mut self.files.panel {
+            if files.browser && !files.has_document() {
+                files.filter.read(cx).focus(window);
+                return;
+            }
             if files.browser {
                 files.completion.state.dismiss();
                 if files.browser_focus.region.contains_focused(window, cx)
+                    || files.filter.read(cx).is_focused(window)
                     || files.height_focus.is_focused(window)
                 {
                     window.focus(&files.browser_focus.toggle);
@@ -103,7 +108,7 @@ impl Root {
             } else {
                 files.browser_before_maximize = files.browser;
                 files.completion.state.dismiss();
-                files.browser = false;
+                files.browser = !files.has_document();
                 files.maximized = true;
             }
             if let Some(editor) = &files.editor {

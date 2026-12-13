@@ -1,15 +1,13 @@
 use crate::{
     assets::icon,
-    files::{
-        pending::FileAction,
-        resizer::{ResizeAxis, files_resizer},
-    },
+    files::resizer::{ResizeAxis, files_resizer},
     root::Root,
     theme::Palette,
 };
 use gpui::{AnyElement, Context, Div, Stateful, Window, div, prelude::*, px};
 mod browser;
 mod controls;
+mod header;
 use controls::Control;
 pub(crate) mod confirmation;
 mod document;
@@ -228,126 +226,14 @@ impl Root {
                 cx,
             ));
         }
-        let mut header = div()
-            .h(px(32.))
-            .flex_shrink_0()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .px(px(4.))
-            .bg(palette.sidebar)
-            .border_b_1()
-            .border_color(palette.border)
-            .child(
-                Control::Browser.wrap(
-                    self,
-                    "Toggle file browser",
-                    true,
-                    Some(&files.browser_focus.toggle),
-                    control(
-                        if files.browser {
-                            "collapse-file-browser"
-                        } else {
-                            "expand-file-browser"
-                        },
-                        if files.browser { "up" } else { "down" },
-                        palette,
-                    )
-                    .track_focus(&files.browser_focus.toggle)
-                    .bg(if files.browser {
-                        palette.hover
-                    } else {
-                        palette.surface
-                    })
-                    .border_color(palette.border)
-                    .when(files.browser, |style| style.text_color(palette.accent))
-                    .tooltip(crate::assets::tooltip(
-                        format!(
-                            "{} file browser ({})",
-                            if files.browser { "Collapse" } else { "Expand" },
-                            if cfg!(target_os = "macos") {
-                                "⌘⇧E"
-                            } else {
-                                "Ctrl+Shift+E"
-                            },
-                        ),
-                        palette,
-                    ))
-                    .on_click(
-                        cx.listener(|root, _, window, cx| root.toggle_file_browser(window, cx)),
-                    ),
-                ),
-            )
-            .child(div().flex_1())
-            .when(files.backend.is_local(), |header| {
-                header.child(
-                    control("open-folder-explorer", "folder", palette)
-                        .tooltip(crate::assets::tooltip("Open in system explorer", palette))
-                        .on_click(cx.listener(|root, _, _, cx| root.open_file_explorer(false, cx))),
-                )
-            });
-        if !narrow || files.maximized {
-            header = header.child(
-                Control::Maximize.wrap(
-                    self,
-                    if files.maximized {
-                        "Restore file"
-                    } else {
-                        "Maximize file"
-                    },
-                    true,
-                    None,
-                    control(
-                        if files.maximized {
-                            "restore-file"
-                        } else {
-                            "maximize-file"
-                        },
-                        if files.maximized {
-                            "restore"
-                        } else {
-                            "maximize"
-                        },
-                        palette,
-                    )
-                    .when(files.maximized, |style| {
-                        style.bg(palette.hover).text_color(palette.accent)
-                    })
-                    .tooltip(crate::assets::tooltip(
-                        if files.maximized {
-                            "Restore file"
-                        } else {
-                            "Maximize file"
-                        },
-                        palette,
-                    ))
-                    .on_click(
-                        cx.listener(|root, _, window, cx| root.toggle_file_maximized(window, cx)),
-                    ),
-                ),
-            );
-        }
-        header =
-            header.child(
-                Control::Close.wrap(
-                    self,
-                    "Close file sidebar",
-                    true,
-                    None,
-                    text_button("hide-files", "×", palette)
-                        .w(px(24.))
-                        .tooltip(crate::assets::tooltip("Close file sidebar", palette))
-                        .on_click(cx.listener(|root, _, _, cx| {
-                            root.request_file_action(FileAction::Hide, cx)
-                        })),
-                ),
-            );
-        panel = panel.child(header);
+        panel = panel.child(self.files_header(files, palette, narrow, cx));
         if files.browser {
             panel = panel.child(self.file_browser(palette, window, cx));
         }
         let document_width = width - if files.maximized || narrow { 0. } else { 5. };
-        panel = panel.child(self.file_document(palette, document_width, window, cx));
+        if files.has_document() || !files.browser {
+            panel = panel.child(self.file_document(palette, document_width, window, cx));
+        }
         if let Some(confirmation) = self.file_confirmation(palette, window, cx) {
             panel = panel.child(confirmation);
         }

@@ -2,13 +2,23 @@ import React from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useUi } from './ui';
 
-export type FileIcon = 'preview' | 'edit' | 'reload' | 'close' | 'back' | 'folder' | 'copy' | 'download' | 'upload' | 'save' | 'wrap' | 'more' | 'code' | 'go' | 'document';
+export type FileIcon = 'preview' | 'edit' | 'reload' | 'close' | 'back' | 'folder' | 'copy' | 'download' | 'upload' | 'save' | 'wrap' | 'more' | 'code' | 'go' | 'document' | 'up' | 'plus' | 'image' | 'symlink';
 /** App-owned geometry. Every glyph uses the same centered 20dp box. */
 export function FileIconGlyph({ icon, color, testID }: { icon: FileIcon; color: string; testID?: string }) {
   const line = { position: 'absolute' as const, backgroundColor: color, borderRadius: 1 };
   const border = { position: 'absolute' as const, borderColor: color, borderWidth: 1.5, borderRadius: 1 };
   return <View testID={testID} collapsable={false} accessible={false} pointerEvents="none" style={{ width: 20, height: 20, alignItems: 'center', justifyContent: 'center' }}>
-    {icon === 'close' ? <>
+    {icon === 'up' || icon === 'symlink' ? <View style={{ width: 20, height: 20, transform: [{ rotate: icon === 'up' ? '0deg' : '45deg' }] }}>
+      <View style={[line, { left: 9.25, top: 3, width: 1.5, height: 14 }]} />
+      <View style={{ position: 'absolute', left: 5, top: 5, width: 10, height: 10, borderLeftWidth: 1.5, borderTopWidth: 1.5, borderColor: color, transform: [{ rotate: '45deg' }] }} />
+    </View> : icon === 'image' ? <>
+      <View style={[border, { left: 1, top: 2, width: 18, height: 16 }]} />
+      <View style={[line, { left: 5, top: 5, width: 3, height: 3, borderRadius: 2 }]} />
+      <View style={{ position: 'absolute', left: 7, top: 10, width: 9, height: 9, borderLeftWidth: 1.5, borderTopWidth: 1.5, borderColor: color, transform: [{ rotate: '45deg' }] }} />
+    </> : icon === 'plus' ? <>
+      <View style={[line, { left: 9.25, top: 2, width: 1.5, height: 16 }]} />
+      <View style={[line, { left: 2, top: 9.25, width: 16, height: 1.5 }]} />
+    </> : icon === 'close' ? <>
       <View style={[line, { left: 9.25, top: 2, width: 1.5, height: 16, transform: [{ rotate: '45deg' }] }]} />
       <View style={[line, { left: 9.25, top: 2, width: 1.5, height: 16, transform: [{ rotate: '-45deg' }] }]} />
     </> : icon === 'back' || icon === 'go' ? <View style={{ width: 10, height: 10, marginLeft: icon === 'back' ? 7 : -7, borderLeftWidth: 1.5, borderBottomWidth: 1.5, borderColor: color, transform: [{ rotate: icon === 'back' ? '45deg' : '225deg' }] }} />

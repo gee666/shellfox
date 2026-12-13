@@ -139,7 +139,7 @@ impl Root {
         }
         files.location.update(cx, |field, cx| {
             if show_requested_path {
-                field.show_file_location(path.clone(), cx);
+                field.set_text(path.clone(), cx);
             }
             field.set_read_only(true, cx);
         });
@@ -251,13 +251,17 @@ fn publish_listing(
         )));
         return false;
     }
-    files
-        .tree
-        .reset(prepared.as_ref().is_some_and(|old| old.path == label));
+    let same_folder = prepared.as_ref().is_some_and(|old| old.path == label);
+    if !same_folder && prepared.is_some() {
+        files
+            .filter
+            .update(cx, |field, cx| field.set_text(String::new(), cx));
+    }
+    files.tree.reset(same_folder);
     files.completion.seen = (label.clone(), false);
     files
         .location
-        .update(cx, |field, cx| field.show_file_location(label, cx));
+        .update(cx, |field, cx| field.set_text(label, cx));
     true
 }
 

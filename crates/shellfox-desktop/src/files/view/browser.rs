@@ -10,7 +10,7 @@ use crate::{
     theme::Palette,
 };
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
-mod new_file;
+pub(super) mod new_file;
 mod rows;
 use rows::{Rows, message, retry_message};
 
@@ -24,6 +24,7 @@ impl Root {
         let Some(files) = &self.files.panel else {
             return div().into_any_element();
         };
+        let split = files.has_document();
         let height = ResizeAxis::Height.clamp(self, window, files.browser_height);
         let parent = files
             .listing
@@ -123,26 +124,6 @@ impl Root {
                         }),
                 ),
             )
-            .child(
-                text_button_enabled("refresh-files", "↻", palette, !busy)
-                    .tooltip(crate::assets::tooltip("Refresh files", palette))
-                    .when(!busy, |button| {
-                        button.on_click(cx.listener(|root, _, _, cx| {
-                            if let Some(path) = root.files.panel.as_ref().and_then(|files| {
-                                files
-                                    .listing_error
-                                    .as_ref()
-                                    .and_then(|error| error.retry.clone())
-                                    .or_else(|| {
-                                        files.listing.as_ref().map(|listing| listing.path.clone())
-                                    })
-                            }) {
-                                root.list_files(path, cx);
-                            }
-                        }))
-                    }),
-            )
-            .child(new_file::button(self, files, palette, cx))
             .when(
                 !files.backend.is_local() && files.document_path.is_none(),
                 |line| line.child(super::transfer_view::inline(self, files, true, palette, cx)),
@@ -178,7 +159,9 @@ impl Root {
         div()
             .flex()
             .flex_col()
-            .flex_shrink_0()
+            .min_h_0()
+            .when(!split, |style| style.flex_1())
+            .when(split, |style| style.flex_shrink_0())
             .child(
                 div()
                     .relative()
@@ -195,9 +178,9 @@ impl Root {
                         gpui::MouseButton::Right,
                         cx.listener(|root, _, _, cx| set_keyboard_focus(root, false, cx)),
                     )
-                    .h(px(height))
+                    .when(split, |style| style.h(px(height)).flex_shrink_0())
+                    .when(!split, |style| style.flex_1())
                     .min_h_0()
-                    .flex_shrink_0()
                     .flex()
                     .flex_col()
                     .child(
@@ -225,12 +208,14 @@ impl Root {
                         },
                     ),
             )
-            .child(files_resizer(
-                ResizeAxis::Height,
-                palette,
-                &files.height_focus,
-                cx,
-            ))
+            .when(split, |style| {
+                style.child(files_resizer(
+                    ResizeAxis::Height,
+                    palette,
+                    &files.height_focus,
+                    cx,
+                ))
+            })
             .into_any_element()
     }
 }

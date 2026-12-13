@@ -132,6 +132,13 @@ impl Root {
                     return;
                 }
             };
+            if files.browser
+                && let Err(error) = files.filter.update(cx, |field, cx| {
+                    field.set_frame(frame.clone(), parent, "Filter folder", cx)
+                })
+            {
+                frame.reject(error);
+            }
             if let Err(error) = files.location.update(cx, |field, cx| {
                 field.set_frame(frame.clone(), parent, "Folder path", cx)
             }) {
@@ -302,7 +309,7 @@ impl Root {
                 && let Some(files) = &self.files.panel
                 && files.visible
             {
-                fields.push(files.location.clone());
+                fields.extend([files.location.clone(), files.filter.clone()]);
                 if let Some(editor) = &files.editor {
                     fields.push(editor.text.clone());
                 }

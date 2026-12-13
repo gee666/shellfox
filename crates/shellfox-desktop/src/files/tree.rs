@@ -15,6 +15,7 @@ pub(crate) struct Tree {
     pub scroll: ScrollHandle,
     pub scrollbar: super::scrollbar::Scrollbar,
     pub keyboard_focus: bool,
+    pub first_row: RefCell<Option<(usize, FocusHandle)>>,
     pub loading: bool,
     next_request: u64,
 }
@@ -27,6 +28,7 @@ impl Tree {
             scroll: ScrollHandle::new(),
             scrollbar: Default::default(),
             keyboard_focus: false,
+            first_row: RefCell::default(),
             loading: false,
             next_request: 0,
         }
@@ -46,6 +48,7 @@ impl Tree {
     pub fn reset(&mut self, preserve_scroll: bool) {
         self.branches.clear();
         self.focus.get_mut().clear();
+        self.first_row.get_mut().take();
         if !preserve_scroll {
             self.scroll = ScrollHandle::new();
             self.scrollbar = Default::default();

@@ -43,12 +43,6 @@ impl Field {
         self.follow_horizontal = true;
     }
 
-    pub(crate) fn show_file_location(&mut self, path: String, cx: &mut gpui::Context<Self>) {
-        self.set_text(path, cx);
-        self.scroll_x = 0.;
-        self.set_cursor(0, false);
-    }
-
     pub(super) fn multiline_text_inset(&self) -> f32 {
         8.
     }

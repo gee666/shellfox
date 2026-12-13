@@ -69,7 +69,7 @@ impl Root {
             _ => {}
         }
         if let Some(files) = &self.files.panel {
-            fields.push(files.location.clone());
+            fields.extend([files.location.clone(), files.filter.clone()]);
             fields.extend(files.new_file.as_ref().map(|form| form.name.clone()));
             if let Some(editor) = &files.editor {
                 fields.push(editor.text.clone());

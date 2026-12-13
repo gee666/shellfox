@@ -89,6 +89,68 @@ async function discard() { const buttons = vi.mocked(Alert.alert).mock.calls.at(
 beforeEach(() => { vi.clearAllMocks(); transfer.supported = false; imageMounts = 0; sourceChange = undefined; imageScope = undefined; });
 afterEach(cleanup);
 
+function filterBy(value: string) {
+  fireEvent.change(screen.getByLabelText('Filter by name'), { target: { value } });
+}
+it('groups folders first without reordering the cached listing', async () => {
+  const entries = [...directory.entries].reverse();
+  setup(undefined, false, api => api.list.mockResolvedValueOnce(success({ ...directory, entries })));
+  await screen.findByText('src');
+  expect(listProps?.data.map(entry => entry.name)).toEqual(['src', 'code.ts']);
+  expect(entries[0]?.name).toBe('code.ts');
+});
+it('filters names locally, preserves filtered scroll through preview and clears before leaving', async () => {
+  const f = setup();
+  await screen.findByText('code.ts');
+  filterBy('WORK');
+  expect(screen.getByText('No matches')).toBeInTheDocument();
+  filterBy('DE.T');
+  expect(screen.queryByText('src')).toBeNull();
+  listProps?.onScroll({ nativeEvent: { contentOffset: { y: 80 } } });
+  await openFile();
+  expect(screen.queryByLabelText('Filter by name')).toBeNull();
+  await press('Close file');
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('DE.T');
+  expect(scroll).toHaveBeenLastCalledWith({ offset: 80, animated: false });
+  await act(async () => hardwareBack());
+  expect(screen.getByText('src')).toBeInTheDocument();
+  expect(scroll).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+  expect(f.api.list).toHaveBeenCalledTimes(1);
+  expect(f.onClose).not.toHaveBeenCalled();
+});
+it('keeps the query on refresh and restores it from history after entering a matching folder', async () => {
+  const f = setup();
+  await screen.findByText('src');
+  filterBy('SR');
+  await press('Refresh');
+  expect(screen.queryByText('code.ts')).toBeNull();
+  f.api.list.mockResolvedValueOnce(success({ ...directory, path: '/work/src', parentPath: '/work', entries: [] }));
+  await press('Open folder src');
+  expect(screen.getByText('Empty folder')).toBeInTheDocument();
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('');
+  await press('Back');
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('SR');
+  await press('Clear filter');
+  expect(screen.getByText('code.ts')).toBeInTheDocument();
+  expect(f.api.list).toHaveBeenCalledTimes(3);
+});
+it('uses the scoped parent, disables Up at root and discloses partial results', async () => {
+  const f = setup();
+  await screen.findByText('src');
+  filterBy('code');
+  f.api.list.mockResolvedValueOnce(success({ ...directory, path: '/', parentPath: null, truncated: true }));
+  await press('Up one folder');
+  expect(f.api.list).toHaveBeenLastCalledWith({ sessionId: 'session', tabId: 'tab', path: '/' });
+  expect(screen.getByRole('button', { name: 'Up one folder' })).toBeDisabled();
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('');
+  filterBy('nothing');
+  expect(screen.getByText('No matches in loaded entries')).toBeInTheDocument();
+  await press('Back');
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('');
+  await press('Back');
+  expect(screen.getByLabelText('Filter by name')).toHaveValue('code');
+});
+
 it('starts a terminal browser at its live CWD on every fresh opening', async () => {
   const f = setup(); await screen.findByRole('button', { name: 'Open file code.ts' });
   expect(f.api.list).toHaveBeenCalledWith({ sessionId: 'session', tabId: 'tab', path: '.' });

@@ -12,6 +12,7 @@ pub(super) enum Control {
     SubmitPath,
     Browser,
     Close,
+    CloseDocument,
     Maximize,
     CopyPath,
     CopySearchedPath,
@@ -25,11 +26,12 @@ pub(super) enum Control {
 }
 
 impl Control {
-    const ALL: [Self; 14] = [
+    const ALL: [Self; 15] = [
         Self::Browse,
         Self::SubmitPath,
         Self::Browser,
         Self::Close,
+        Self::CloseDocument,
         Self::Maximize,
         Self::CopyPath,
         Self::CopySearchedPath,
@@ -47,6 +49,7 @@ impl Control {
             Self::Browse => "files/browse",
             Self::SubmitPath => "files/submit-path",
             Self::Browser => "files/browser-toggle",
+            Self::CloseDocument => "files/close-document",
             Self::Close => "files/close",
             Self::Maximize => "files/maximize",
             Self::CopyPath => "files/copy-path",
@@ -152,6 +155,9 @@ impl Root {
             }
             Control::SubmitPath if files.browser && !files.busy() => self.submit_file_path(cx),
             Control::Browser => self.toggle_file_browser(window, cx),
+            Control::CloseDocument if files.has_document() && !files.busy() => {
+                self.request_file_action(FileAction::CloseDocument, cx)
+            }
             Control::Close => self.request_file_action(FileAction::Hide, cx),
             Control::Maximize if !self.files_narrow(window) || files.maximized => {
                 self.toggle_file_maximized(window, cx)

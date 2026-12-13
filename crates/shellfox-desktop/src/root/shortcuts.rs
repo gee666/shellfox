@@ -56,6 +56,7 @@ impl Root {
                     && (files.pending_file_action.is_some()
                         || (files.browser
                             && (files.missing_folder.is_some()
+                                || files.filter.read(cx).is_composing()
                                 || files.location.read(cx).is_composing()))
                         || files
                             .editor

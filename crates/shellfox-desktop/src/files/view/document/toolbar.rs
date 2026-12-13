@@ -33,14 +33,37 @@ pub(super) fn file_toolbar(
         .py(px(3.))
         .border_b_1()
         .border_color(palette.border)
+        .bg(palette.sidebar)
+        .child(
+            Control::CloseDocument.wrap(
+                root,
+                "Close file",
+                !files.busy(),
+                None,
+                super::super::icon_button("close-document", "close", palette, !files.busy())
+                    .tooltip(crate::assets::tooltip("Close file", palette))
+                    .when(!files.busy(), |button| {
+                        button.on_click(cx.listener(|root, _, _, cx| {
+                            root.request_file_action(
+                                crate::files::pending::FileAction::CloseDocument,
+                                cx,
+                            )
+                        }))
+                    }),
+            ),
+        )
         .child(
             div()
                 .id("file-document-path")
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .text_size(px(10.))
-                .text_color(palette.muted)
+                .text_size(px(12.))
+                .text_color(if dirty {
+                    palette.accent
+                } else {
+                    palette.foreground
+                })
                 .tooltip(crate::assets::tooltip(path.clone(), palette))
                 .child(label),
         )

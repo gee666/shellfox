@@ -9,6 +9,7 @@ pub(crate) enum FileAction {
         super::terminal_links::SourcePosition,
     ),
     ImageEditing(bool),
+    CloseDocument,
     Hide,
 }
 
@@ -116,11 +117,18 @@ impl Root {
                 }
             }
             FileAction::ImageEditing(editing) => self.set_image_editing(editing, cx),
-            FileAction::Hide => {
+            FileAction::Hide | FileAction::CloseDocument => {
                 if let Some(files) = &mut self.files.panel {
-                    files.confirm_focus.end_panel(cx);
-                    files.visible = false;
-                    if files.backend.wsl_tab().is_some() {
+                    let hide = matches!(action, FileAction::Hide);
+                    if hide {
+                        files.confirm_focus.end_panel(cx);
+                        files.visible = false;
+                    } else {
+                        files.browser = true;
+                        files.browser_before_maximize = true;
+                    }
+                    if !hide || files.backend.wsl_tab().is_some() {
+                        files.activity.stop_revalidation();
                         files.backend.close_wsl_editor();
                         files.editor = None;
                         files.preview = None;

@@ -80,6 +80,7 @@ pub struct Files {
     resume_retry: Option<std::time::Instant>,
     pub(crate) transfer: Option<Arc<transfer::Transfer>>,
     pub location: Entity<Field>,
+    pub(crate) filter: Entity<Field>,
     pub(crate) completion: completion::FileCompletion,
     pub(crate) browser_focus: completion::BrowserFocus,
     pub listing: Option<FileList>,
@@ -122,6 +123,15 @@ impl Drop for Files {
     }
 }
 impl Files {
+    fn has_document(&self) -> bool {
+        self.document_path.is_some()
+            || self.opened_path().is_some()
+            || self.document_error.is_some()
+            || self.link_error.is_some()
+            || self.operation.is_some()
+            || self.image_editor.is_some()
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.activity.busy()
     }
@@ -232,6 +242,8 @@ impl Root {
         cx: &mut Context<Self>,
     ) {
         let epoch = self.source_selection_epoch();
+        let filter = Field::folder_filter(cx);
+        cx.observe(&filter, |_, _, cx| cx.notify()).detach();
         let location = Field::file_path(String::new(), cx);
         let layout = layout_prefs::FileLayout::read(cx);
         cx.observe(&location, |root, field, cx| {
@@ -248,6 +260,7 @@ impl Root {
             resume_retry: None,
             transfer: None,
             location,
+            filter,
             completion: Default::default(),
             browser_focus: completion::BrowserFocus::new(cx),
             listing: None,

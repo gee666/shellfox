@@ -2,6 +2,17 @@ use super::{Field, NumberKind};
 use gpui::{App, Context, Entity, TextAlign};
 
 impl Field {
+    pub(crate) fn folder_filter(cx: &mut App) -> Entity<Self> {
+        let field = Self::settings_input(None, cx);
+        field.update(cx, |field, _| {
+            field.compact = true;
+            field.font_size = 12.;
+            field.line_height = 16.;
+            field.placeholder = "Filter folder".into();
+        });
+        field
+    }
+
     /// A small centered input for the color popup. Numeric kinds step with Up/Down.
     pub(crate) fn color_input(number_kind: Option<NumberKind>, cx: &mut App) -> Entity<Self> {
         let field = Self::settings_input(number_kind, cx);
