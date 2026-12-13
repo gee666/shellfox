@@ -10,6 +10,7 @@ default = []
 local-host = []
 
 [dependencies]
+base64 = "0.22"
 shellfox-core = { path = "../shellfox-core" }
 serde = { version = "1", features = ["derive"] }
 # Wire objects keep their field order, as 0.9's JSON did.
