@@ -23,7 +23,7 @@ test('actual NativeAOT image and its safe probe preserve managed bytes', { skip:
   assert.equal(actual.stdout, 'shellfox-elevated-conpty-v1\r\n');
   if (existsSync(managed)) assert.equal(actual.stdout, execute(managed, ['probe']).stdout);
   const record = JSON.parse(readFileSync(path.join(directory, 'native-aot-build.json'), 'utf8'));
-  assert.equal(record.embeddedRuntimeVersion, '10.0.15'); assert.equal(record.compilerWarningsAreErrors, true);
+  assert.equal(record.embeddedRuntimeVersion, '10.0.16'); assert.equal(record.compilerWarningsAreErrors, true);
   const audit = JSON.parse(readFileSync(path.join(directory, 'native-aot-nuget-audit.json'), 'utf8'));
   assert.equal(audit.status, 'no-listed-findings'); assert.equal(audit.runtimeLifecycle.status, 'current-in-listed-channel');
 });

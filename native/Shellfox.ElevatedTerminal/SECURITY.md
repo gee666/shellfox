@@ -2,8 +2,8 @@
 
 ## Shipped runtime and build toolchain
 
-The active helper targets `net10.0-windows`, self-contained runtime `10.0.15`.
-SDK `10.0.404` builds both `win-x64` and `win-arm64`. The active test project also
+The active helper targets `net10.0-windows`, self-contained runtime `10.0.16`.
+SDK `10.0.405` builds both `win-x64` and `win-arm64`. The active test project also
 uses .NET 10. Test-only packages are Microsoft.NET.Test.Sdk 18.12.0, xunit 2.9.3,
 and xunit.runner.visualstudio 4.0.1. None of those test packages ships with the
 helper. The actual publish dependency graph contains the helper project and the
@@ -39,7 +39,7 @@ Sources:
 - https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json
 - https://builds.dotnet.microsoft.com/dotnet/release-metadata/8.0/releases.json
 
-When the pin was set, channel 10 was active, latest runtime 10.0.15, EOL 2028-11-14. The pinned
+When the pin was set, channel 10 was active, latest runtime 10.0.16, EOL 2028-11-14. The pinned
 x64 SDK archive SHA-512 from the release JSON is
 `330ddd2665b43cd2e428216a0d8ea1ac7bb19b5434fdc530e62010dc3b52823a620bf95489d628e1ed6f5122401793ee4887cca4a019122361a1231497f632ee`.
 This is SDK download provenance, not a hardcoded runtime bundle trust anchor.
@@ -113,7 +113,7 @@ the current source; they don't replace reading new C# code for loader changes.
 
 The published runtimeconfig disables `System.StartupHookProvider.IsSupported`.
 The .NET 10 implementation and feature-switch definition are in:
-https://raw.githubusercontent.com/dotnet/runtime/v10.0.15/src/libraries/System.Private.CoreLib/src/System/StartupHookProvider.cs
+https://raw.githubusercontent.com/dotnet/runtime/v10.0.16/src/libraries/System.Private.CoreLib/src/System/StartupHookProvider.cs
 
 The trusted launcher must still remove DOTNET_, COMPLUS_, CORECLR_, COR_ and
 DEVPATH injection/override variables before spawn. A managed entry point cannot
@@ -131,7 +131,7 @@ loader, provenance, license and ARM64 questions are still open.
 Audit the actual published `.deps.json` and `.runtimeconfig.json`, not merely the
 project's package list. Self-contained runtime packs do not appear as ordinary
 PackageReference entries. The observed x64 and Arm64 graphs each contain the
-matching Microsoft.NETCore.App.Runtime.win-* 10.0.15 pack and the helper project.
+matching Microsoft.NETCore.App.Runtime.win-* 10.0.16 pack and the helper project.
 
 Official NuGet vulnerability metadata returned zero matching findings and zero
 unresolved ranges for those actual graphs. Official .NET release metadata
@@ -142,7 +142,7 @@ that no runtime or OS vulnerability exists.
 
 Packaging regenerates the managed inventory and vulnerability report for every
 architecture and refuses to package on findings or an unsupported channel.
-Packaging notices come from the exact runtime 10.0.15 tag.
+Packaging notices come from the exact runtime 10.0.16 tag.
 
 The tests run only the safe probe and process fixtures they start themselves.
 They don't trigger UAC, the legacy self-test or an account profile, and they don't

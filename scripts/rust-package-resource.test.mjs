@@ -26,10 +26,10 @@ function fixture(action, runtimeVersion = '8.0.31') {
 }
 
 test('net10 publish inventory uses the actual declared framework', () => fixture(({ publish }) => {
-  const inventory = managedInventory(publish, { rid: 'win-x64', runtimeVersion: '10.0.15' });
-  assert.equal(inventory.packages.find(pkg => pkg.kind === 'runtimepack').version, '10.0.15');
+  const inventory = managedInventory(publish, { rid: 'win-x64', runtimeVersion: '10.0.16' });
+  assert.equal(inventory.packages.find(pkg => pkg.kind === 'runtimepack').version, '10.0.16');
   assert.throws(() => managedInventory(publish, { rid: 'win-x64', runtimeVersion: '8.0.31' }), /differs/);
-}, '10.0.15'));
+}, '10.0.16'));
 
 test('managed inventory binds RID/runtime and records actual package and assembly versions', () => fixture(({ publish }) => {
   const inventory = managedInventory(publish, { rid: 'win-x64', runtimeVersion: '8.0.31' });

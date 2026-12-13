@@ -7,11 +7,11 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
-export const sdkVersion = '10.0.404';
-export const runtimeVersion = '10.0.15';
+export const sdkVersion = '10.0.405';
+export const runtimeVersion = '10.0.16';
 export const channel = '10.0';
 const runtimeNotices = [
-  ['THIRD-PARTY-NOTICES.TXT', '66f1d4e44973185519bb4aa8a9718eb22fc7af2cc532e3ae9cfc4c127ee7fc54'],
+  ['THIRD-PARTY-NOTICES.TXT', '3f444ebe8821cd7f1ed6c574ac29fff8c5b13424da97f9b72894812b5c390d46'],
   ['LICENSE.TXT', 'cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310'],
 ];
 export const projectRoot = fileURLToPath(new URL('../', import.meta.url));

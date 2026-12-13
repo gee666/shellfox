@@ -18,7 +18,7 @@ JSON output uses explicit JSON DOM fields and primitive values instead of runtim
 
 ## Prerequisites and minimum Windows
 
-The project-local SDK is 10.0.404. The embedded runtime, NativeAOT runtime pack, ILCompiler and ILLink packages are 10.0.15. The build records the restored package versions and NuGet hashes rather than reading them from the EXE name.
+The project-local SDK is 10.0.405. The embedded runtime, NativeAOT runtime pack, ILCompiler and ILLink packages are 10.0.16. The build records the restored package versions and NuGet hashes rather than reading them from the EXE name.
 
 References:
 
