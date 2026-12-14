@@ -2,7 +2,7 @@ use super::text_button;
 use crate::{
     files::{
         Files, Preview,
-        text_preview::{PreviewDocument, image_error, render_image},
+        text_preview::{PreviewDocument, image_error},
     },
     root::Root,
     theme::Palette,
@@ -20,7 +20,7 @@ impl Root {
         &self,
         palette: Palette,
         width: f32,
-        window: &Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(files) = &self.files.panel else {
@@ -165,7 +165,7 @@ impl Root {
                 .into_any_element(),
                 Preview::Image {
                     image: Some(image), ..
-                } => render_image(image.frame.clone()),
+                } => super::image_zoom::render(&image.frame, palette, window, cx),
                 Preview::Image { image: None, .. } => image_error(),
             });
         } else if !loading {

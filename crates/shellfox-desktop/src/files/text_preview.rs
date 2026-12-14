@@ -1,5 +1,5 @@
 use crate::{files::DocumentBackend, root::Root, theme::Palette};
-use gpui::{AnyElement, Context, RenderImage, StyledImage, div, img, prelude::*, px};
+use gpui::{AnyElement, Context, RenderImage, div, prelude::*, px};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
@@ -112,7 +112,7 @@ impl TextPreview {
             text,
         }: PreviewDocument<'_>,
         palette: Palette,
-        window: &gpui::Window,
+        window: &mut gpui::Window,
         root: &Root,
         cx: &mut Context<Root>,
     ) -> AnyElement {
@@ -136,7 +136,9 @@ impl TextPreview {
             Some(Content::Markdown(markdown, images)) => markdown
                 .render(path, backend, images, palette, window, cx)
                 .into_any_element(),
-            Some(Content::Svg(image)) => render_image(image.clone()),
+            Some(Content::Svg(image)) => {
+                super::view::image_zoom::render(image, palette, window, cx)
+            }
             Some(Content::Html(html)) => html.render(
                 &root.files.html_preview,
                 self.scripts,
@@ -172,29 +174,5 @@ pub(crate) fn image_error() -> AnyElement {
         .justify_center()
         .p(px(8.))
         .child("Could not display image.")
-        .into_any_element()
-}
-
-pub(crate) fn render_image(image: Arc<RenderImage>) -> AnyElement {
-    div()
-        .flex_1()
-        .min_h_0()
-        .min_w_0()
-        .p(px(8.))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            img(image)
-                .id("file-image")
-                .max_w_full()
-                .max_h_full()
-                .with_fallback(|| {
-                    div()
-                        .whitespace_nowrap()
-                        .child("Could not display image.")
-                        .into_any_element()
-                }),
-        )
         .into_any_element()
 }

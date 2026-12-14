@@ -1,7 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Image, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import type { BrowserFile, FileOpenRequest, FileViewMode } from './file-browser-types';
 import { FileImageEditor, type FileImageEditorProps } from './FileImageEditor';
+import { ImageViewer } from './ImageViewer';
 import { FilePreview } from './FilePreview';
 import { sourceSelection, textPreviewKind } from './file-preview-document';
 import { sourceUnwrappedWidth } from './file-source-layout';
@@ -54,16 +55,14 @@ export function FileContent({ file, draft, setDraft, saving, mode, wrapLines, im
     setSelection(range);
     input.current?.focus();
   }, [mode]);
-  const imageSource = useMemo(() => file.kind === 'image' ? { uri: file.dataUrl } : undefined, [file]);
   const kind = textPreviewKind(file.path, file.mimeType);
   const previewKind = mode === 'code' || kind === 'text' ? 'code' : kind;
   return <KeyboardAvoidingView testID="files-content" collapsable={false} style={styles.grow} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     {file.kind === 'binary' ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>No preview available.</Note></View>
       : file.kind === 'image' ? mode === 'edit' ? <FileImageEditor image={file} {...imageEditor} />
         : /^(?:image\/x-icon|image\/vnd\.microsoft\.icon|image\/avif)$/.test(file.mimeType)
-          ? <FilePreview text={file.dataUrl} kind="image" onError={onPreviewError} />
-          : <Image testID="file-image" accessibilityLabel={file.path} source={imageSource} resizeMode="contain" style={{ flex: 1, width: '100%' }}
-            onError={() => onPreviewError('This image could not be displayed.')} />
+          ? <FilePreview key={file.path + file.revision} text={file.dataUrl} kind="image" onError={onPreviewError} />
+          : <ImageViewer key={file.path + file.revision} path={file.path} uri={file.dataUrl} onError={onPreviewError} />
         : mode === 'edit' ? <ScrollView testID="source-scroll" horizontal scrollEnabled={!wrapLines} directionalLockEnabled style={styles.grow}
           onLayout={event => setSourceViewport(event.nativeEvent.layout.width)} keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
           <TextInput ref={input} accessibilityLabel="File source" testID="file-source" value={draft} selection={selection}

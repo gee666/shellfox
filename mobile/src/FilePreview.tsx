@@ -1,6 +1,7 @@
 import React, { useMemo, useRef } from 'react';
 import { View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { ImageViewer } from './ImageViewer';
 import { Button, Note, useUi } from './ui';
 import { allowFilePreviewNavigation, filePreviewDocument } from './file-preview-document';
 import { useRecoveringWebView } from './useRecoveringWebView';
@@ -32,7 +33,7 @@ export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = tr
       <Button title="Retry" onPress={view.retry} />
     </View>;
   }
-  return (
+  const preview = (
     <View style={styles.grow}>
       <WebView
         // A new view, so the engine never runs a page with the previous script setting.
@@ -79,4 +80,5 @@ export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = tr
       />
     </View>
   );
+  return kind === 'image' || kind === 'svg' ? <ImageViewer key={path}>{preview}</ImageViewer> : preview;
 }

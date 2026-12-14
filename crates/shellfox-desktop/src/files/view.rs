@@ -8,6 +8,7 @@ use gpui::{AnyElement, Context, Div, Stateful, Window, div, prelude::*, px};
 mod browser;
 mod controls;
 mod header;
+pub(super) mod image_zoom;
 use controls::Control;
 pub(crate) mod confirmation;
 mod document;

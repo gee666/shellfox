@@ -4,7 +4,7 @@
 
 The folder icon opens or hides Files. It starts in the selected session's working directory, or the host's home directory. Terminal file links open in the same panel, including source positions such as `#L12C3` and `:12:3`. The path entry is shared with the new-session folder picker.
 
-Text has a wrap toggle that changes only the display. Images have rotate, flip, crop and reset, with Save last. Mobile uses separate browser and file pages, one compact toolbar, and a More menu for secondary actions.
+Text has a wrap toggle that changes only the display. In image and SVG previews, use − and + to zoom from 25% to 800%. Select the percentage to fit the image again. Scroll to pan on desktop, or pinch and drag on mobile. Zoom never changes the saved file. The image editor has rotate, flip, crop and reset, with Save last. Mobile uses separate browser and file pages, one compact toolbar, and a More menu for secondary actions.
 
 ## Where files live
 
