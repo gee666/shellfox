@@ -44,6 +44,11 @@ test('release packaging runs the pinned RustSec gate before building', () => {
   assert.ok(tools >= 0 && tools < build, 'Install the audit tool and database before packaging');
   for (const index of [tools, build]) assert.doesNotMatch(steps[index], /^\s+(?:if|continue-on-error):/m);
 
+  for (const name of ['release', 'rust-platforms']) {
+    const yaml = readFileSync(`.github/workflows/${name}.yml`, 'utf8');
+    assert.match(yaml, /if \[\[ "\$RUNNER_OS" == "Linux" \]\]; then export CC=clang CXX=clang\+\+; fi\s+cargo install cargo-audit/);
+  }
+
   const script = readFileSync('scripts/package-rust.mjs', 'utf8');
   const audit = script.indexOf("auditSecurity({ packages: ['shellfox-desktop', 'shellfox-cli'], target");
   const cargoBuild = script.indexOf("run('cargo', ['build', '--locked', '--release'");

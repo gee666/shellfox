@@ -101,6 +101,10 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
       key('b', 'cs');
       await node('Folder path', field => field?.value === project);
       key('e', 'cs');
+      await node('Filter folder', field => field?.focused === true);
+      await go(path.join(project, 'notes.txt'), project);
+      await editor(original);
+      key('e', 'cs');
       await node('Folder path', field => !field);
       await node('File sidebar');
       key('e', 'cs');

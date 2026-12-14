@@ -213,6 +213,8 @@ jobs:
       # package-rust.mjs refuses to build on an unreviewed RustSec advisory.
       - name: Pinned advisory tool and database
         run: |
+          # Ubuntu 20.04's GCC fails aws-lc-sys's memcmp compiler check.
+          if [[ "$RUNNER_OS" == "Linux" ]]; then export CC=clang CXX=clang++; fi
           cargo install cargo-audit --locked --version 0.22.2 --root tmp/rust-package-tools --target-dir tmp/rust-package-audit-build
           node -e "require('fs').appendFileSync(process.env.GITHUB_PATH, require('path').resolve('tmp/rust-package-tools/bin') + '\\n')"
           node scripts/rust-package-security.mjs fetch-db
