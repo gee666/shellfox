@@ -48,7 +48,7 @@ it('streams uploads, previews and downloads with no sessions, keeping chunks wit
   expect(await readdir(f.root)).toEqual(['large.txt']);
 });
 it('previews images above 2 MiB and replaces edited images above the old 512 KiB save ceiling', async () => {
-  const f = await fixture(), file = path.join(f.root, 'photo.png'), header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), original = Buffer.concat([header, Buffer.alloc(3 * 1024 * 1024)]);
+  const f = await fixture(), file = path.join(f.root, 'photo.png'), header = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]), original = Buffer.concat([header, Buffer.alloc(3 * 1024 * 1024)]);
   await writeFile(file, original);
   const read = value(await f.api.read({ path: file })); expect(read.kind).toBe('image');
   const edited = Buffer.concat([header, Buffer.alloc(700 * 1024, 1)]);

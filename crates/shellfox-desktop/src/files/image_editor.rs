@@ -1,4 +1,4 @@
-use super::{FileOperation, Preview, pending::FileAction};
+use super::{FileOperation, Preview, pending::FileAction, preview::PreviewImage};
 use crate::root::Root;
 use gpui::{Bounds, Context, Image, Pixels, RenderImage};
 use image::RgbaImage;
@@ -102,7 +102,12 @@ impl Root {
             return;
         }
         let Some(Preview::Image {
-            image: Some(image), ..
+            image:
+                Some(PreviewImage {
+                    source: Some(image),
+                    ..
+                }),
+            ..
         }) = &files.preview
         else {
             return;
@@ -229,7 +234,11 @@ impl Root {
         let Some(Preview::Image {
             path,
             revision,
-            image: Some(image),
+            image:
+                Some(PreviewImage {
+                    source: Some(image),
+                    ..
+                }),
             ..
         }) = &files.preview
         else {
@@ -315,5 +324,5 @@ impl Root {
 }
 
 fn same_image(preview: &Option<Preview>, image: &Arc<Image>) -> bool {
-    matches!(preview, Some(Preview::Image { image: Some(current), .. }) if Arc::ptr_eq(current, image))
+    matches!(preview, Some(Preview::Image { image: Some(PreviewImage { source: Some(current), .. }), .. }) if Arc::ptr_eq(current, image))
 }

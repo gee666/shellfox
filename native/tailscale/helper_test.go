@@ -93,6 +93,13 @@ func TestPeersAndAddressesFailClosed(t *testing.T) {
 	if peers := ownPeers(f.status); len(peers) != 1 || peers[0].ID != "n-peer" || len(peers[0].Addresses) != 2 {
 		t.Fatal("own peer missing")
 	}
+	// A peer-chosen hostname never drops the peer or reaches the host unsanitised.
+	for _, p := range f.status.Peer {
+		p.HostName, p.DNSName = "\u202e\t", "phone.example.ts.net."
+	}
+	if peers := ownPeers(f.status); len(peers) != 1 || peers[0].Hostname != "phone" {
+		t.Fatalf("unsafe hostname not replaced: %+v", peers)
+	}
 	f.status.Self.UserID = 999
 	if len(ownPeers(f.status)) != 0 {
 		t.Fatal("foreign peer exposed")

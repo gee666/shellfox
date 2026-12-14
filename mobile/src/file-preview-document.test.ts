@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { allowFilePreviewNavigation, fileParentPath, filePreviewDocument, sourceSelection, textPreviewKind } from './file-preview-document';
 
-function childDocument(text: string, kind: 'markdown' | 'html' | 'svg') {
-  const wrapper = new JSDOM(filePreviewDocument(text, kind, '#121212', '#eeeeee'));
+function childDocument(text: string, kind: 'markdown' | 'html' | 'svg', scripts = false) {
+  const wrapper = new JSDOM(filePreviewDocument(text, kind, '#121212', '#eeeeee', undefined, '', true, scripts));
   const frame = wrapper.window.document.querySelector('iframe')!;
   return { wrapper, frame, child: new JSDOM(frame.getAttribute('srcdoc')!) };
 }
@@ -17,14 +17,23 @@ describe('isolated mobile file preview documents', () => {
     expect(child.window.document.querySelector('table')).not.toBeNull();
     expect(child.window.document.querySelector('meta[http-equiv]')?.getAttribute('content')).toContain("script-src 'none'");
   });
+  it('opens HTML with scripts off until the user turns them on', () => {
+    const { wrapper, frame, child } = childDocument('<script>attack()</script>', 'html');
+    expect(frame.getAttribute('sandbox')).toBe('');
+    for (const policy of [child.window.document.querySelector('meta[http-equiv]')?.getAttribute('content'), wrapper.window.document.querySelector('meta[http-equiv]')?.getAttribute('content')]) {
+      expect(policy).toContain("script-src 'none'");
+      expect(policy).toContain("webrtc 'block'");
+    }
+    for (const doc of [child, wrapper]) expect(doc.window.document.querySelector('meta[http-equiv="x-dns-prefetch-control"]')?.getAttribute('content')).toBe('off');
+  });
   it('isolates interactive HTML with an opaque sandbox and deny-by-default CSP', () => {
-    const { wrapper, frame, child } = childDocument('<button onclick="this.textContent=123">Run</button><script>parent.postMessage("attack", "*")</script>', 'html');
+    const { wrapper, frame, child } = childDocument('<button onclick="this.textContent=123">Run</button><script>parent.postMessage("attack", "*")</script>', 'html', true);
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('sandbox')).not.toContain('allow-same-origin');
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer');
     expect(wrapper.window.document.querySelectorAll('script')).toHaveLength(0);
     const policy = child.window.document.querySelector('meta[http-equiv]')?.getAttribute('content');
-    for (const directive of ["default-src 'none'", "connect-src 'none'", "script-src 'unsafe-inline' data:", "style-src 'unsafe-inline' data:", "base-uri 'none'", "form-action 'none'", "frame-src 'none'"]) expect(policy).toContain(directive);
+    for (const directive of ["default-src 'none'", "connect-src 'none'", "webrtc 'block'", "script-src 'unsafe-inline' data:", "style-src 'unsafe-inline' data:", "base-uri 'none'", "form-action 'none'", "frame-src 'none'"]) expect(policy).toContain(directive);
     expect(child.window.document.body.innerHTML).toContain('onclick=');
   });
   it('keeps SVG inside an image, with no scripts or same-origin permissions', () => {

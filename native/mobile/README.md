@@ -14,7 +14,7 @@ node scripts/mobile-native.mjs build android
 node scripts/mobile-build.mjs --test
 ```
 
-The script uses `SHELLFOX_GO`, then `tmp/go-toolchain/go/bin/go`, then Go on PATH. Install Go 1.27.3 or newer. `setup` installs the pinned gomobile and gobind versions into `tmp/mobile-native/go/bin`. All caches and scratch files are under the root `tmp/` directory.
+The script uses `SHELLFOX_GO`, then `tmp/go-toolchain/go/bin/go`, then Go on PATH. Install Go 1.27.5 or newer. `setup` installs the pinned gomobile and gobind versions into `tmp/mobile-native/go/bin`. All caches and scratch files are under the root `tmp/` directory.
 
 Android needs Java 17, Android SDK 36, build-tools 36.0.0, and NDK 27.1.12297006. Set `ANDROID_HOME` and `JAVA_HOME`. `ANDROID_NDK_HOME` overrides the native NDK selection. The AAR contains arm64-v8a and x86_64, matching the app's universal 64-bit APK. Minimum Android API is 24. Output is `tmp/mobile-native/android/shellfox-mobile.aar`.
 

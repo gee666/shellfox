@@ -10,6 +10,7 @@ interface NativeWebProps {
   onLoad: () => void;
   onError: (event: { nativeEvent: { description: string } }) => void;
   onContentProcessDidTerminate: () => void;
+  javaScriptEnabled: boolean;
 }
 let webProps: NativeWebProps | null = null;
 let mounts = 0;
@@ -70,4 +71,14 @@ it('reloads after the content process dies and keeps later navigation errors on 
   act(() => web().onError({ nativeEvent: { description: 'blocked' } }));
   expect(mounts).toBe(2);
   expect(onError).toHaveBeenCalledWith('blocked');
+});
+
+it('runs HTML scripts only after the user turns them on', () => {
+  const view = render(<FilePreview text="<script>x()</script>" kind="html" onError={() => undefined} />);
+  expect(web().javaScriptEnabled).toBe(false);
+  view.rerender(<FilePreview text="<script>x()</script>" kind="html" scripts onError={() => undefined} />);
+  expect(web().javaScriptEnabled).toBe(true);
+  expect(mounts).toBe(2);
+  view.rerender(<FilePreview text="x" kind="markdown" scripts onError={() => undefined} />);
+  expect(web().javaScriptEnabled).toBe(false);
 });

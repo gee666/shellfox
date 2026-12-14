@@ -56,6 +56,29 @@ async fn actual_process_probe_commands_events_and_owned_shutdown() {
     drop(helper);
 }
 #[tokio::test]
+async fn peer_chosen_hostnames_never_fail_the_list_or_stop_the_helper() {
+    let (helper, _scratch) = start("bad-peers").await;
+    for _ in 0..2 {
+        let peers = helper.peers().await.unwrap();
+        let labels: Vec<_> = peers
+            .iter()
+            .map(|p| (p.id.as_str(), p.hostname.as_str()))
+            .collect();
+        let long = "x".repeat(63);
+        assert_eq!(
+            labels,
+            [
+                ("n-long", long.as_str()),
+                ("n-empty", "device-n-empty"),
+                ("n-control", "tab here[31m"),
+                ("n-peer", "my laptop"),
+            ]
+        );
+    }
+    assert_eq!(helper.status().await.unwrap().status, NetworkState::Online);
+    helper.shutdown().await.unwrap();
+}
+#[tokio::test]
 async fn invalid_frames_mismatched_ids_large_lines_and_errors_fail_closed() {
     for mode in ["wrong-id", "malformed", "huge-line", "secret-error"] {
         let (helper, _scratch) = start(mode).await;

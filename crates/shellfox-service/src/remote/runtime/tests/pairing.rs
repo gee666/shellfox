@@ -48,6 +48,30 @@ async fn connect(control: &RemoteControl) -> Uuid {
 }
 
 #[tokio::test]
+async fn an_instantly_answering_peer_is_polled_at_most_once_per_floor() {
+    let (_scratch, control, network, mut runtime) = ready().await;
+    // After these instant replies the fake falls back to its blocking long
+    // poll, so even a loop without a floor stops spinning.
+    const INSTANT: usize = 5;
+    network.instant_polls.store(INSTANT, Ordering::SeqCst);
+    network.allowed.store(true, Ordering::SeqCst);
+    connect(&control).await;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while network.poll_starts.lock().unwrap().len() < INSTANT {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    // A sleep never ends early, so every gap is at least the floor.
+    let starts = network.poll_starts.lock().unwrap().clone();
+    for pair in starts.windows(2) {
+        assert!(pair[1] - pair[0] >= super::super::peers::MIN_POLL_INTERVAL);
+    }
+    runtime.shutdown().await.unwrap();
+}
+
+#[tokio::test]
 async fn stale_cancel_does_not_touch_the_replacement_attempt() {
     let (_scratch, control, _, mut runtime) = ready().await;
     let old = connect(&control).await;

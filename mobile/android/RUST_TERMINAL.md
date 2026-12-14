@@ -39,8 +39,8 @@ The existing app and RN 0.88 effective minimum are API 24. Do not raise them to 
 The existing Go build remains:
 
 ```sh
-SHELLFOX_GO="<absolute project-local Go 1.27.3 executable>" node scripts/mobile-native.mjs setup
-SHELLFOX_GO="<absolute project-local Go 1.27.3 executable>" node scripts/mobile-native.mjs build android
+SHELLFOX_GO="<absolute project-local Go 1.27.5 executable>" node scripts/mobile-native.mjs setup
+SHELLFOX_GO="<absolute project-local Go 1.27.5 executable>" node scripts/mobile-native.mjs build android
 ```
 
 It produces `tmp/mobile-native/android/shellfox-mobile.aar` and notices. The canonical script appends `-Wl,-z,max-page-size=16384` to Android `CGO_LDFLAGS`, preserving caller flags. It never adds that ELF option to iOS Mach-O builds. A rebuild with the caller's CGO flags unset passed Android's 16 KiB check, and NDK readelf reported `0x4000` alignment for both packaged ABIs. Eight Node build-plan regressions pass. No global Go tools or Android app installation is required.

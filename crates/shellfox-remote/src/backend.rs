@@ -1,3 +1,4 @@
+mod admission;
 #[cfg(test)]
 mod http_tests;
 #[cfg(test)]
@@ -48,9 +49,7 @@ struct View {
 }
 #[derive(Default)]
 struct Limits {
-    last_clock: Option<u64>,
-    replay: HashMap<String, u64>,
-    rates: HashMap<String, (u64, u16)>,
+    admission: admission::Admission,
     views: HashMap<String, View>,
     epoch: u64,
 }
@@ -317,43 +316,8 @@ impl Backend {
         let mut limits = self.limits.lock().map_err(|_| invalid())?;
         // Sample under the limit lock so concurrent HMAC work cannot look like
         // a backwards clock. Recheck the signed window at admission time.
-        let now = (self.clock)();
-        if now.abs_diff(timestamp) > 30_000 {
-            return Err(auth());
-        }
-        // Never make an expired signed mutation reusable after a wall-clock
-        // rollback. A new backend lifetime also rotates the helper secret.
-        if limits.last_clock.is_some_and(|previous| now < previous) {
-            return Err(error(
-                ErrorCode::AuthFailed,
-                "Host clock moved backwards. Wait for clock correction before reconnecting.",
-                false,
-            ));
-        }
-        limits.last_clock = Some(now);
-        limits.replay.retain(|_, until| *until >= now);
         limits
-            .rates
-            .retain(|_, (since, _)| now.saturating_sub(*since) <= 1000);
-        if limits.replay.contains_key(signature)
-            || limits.replay.len() >= 8192
-            || limits.rates.len() >= 2000
-        {
-            return Err(invalid());
-        }
-        // Include future timestamps still allowed by the helper clock window.
-        limits
-            .replay
-            .insert(signature.into(), now.saturating_add(60_000));
-        let rate = limits.rates.entry(peer.id.clone()).or_insert((now, 0));
-        rate.1 = rate.1.saturating_add(1);
-        if rate.1 > 240 {
-            return Err(error(
-                ErrorCode::Validation,
-                "Remote request rate exceeded.",
-                true,
-            ));
-        }
-        Ok(())
+            .admission
+            .admit(&peer.id, signature, timestamp, (self.clock)())
     }
 }

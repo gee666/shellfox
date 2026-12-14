@@ -26,7 +26,7 @@ fn accepts_relative_links_and_blocks_scripts_and_non_web_schemes() {
 }
 #[test]
 fn linked_images_keep_their_outer_link_and_neighbor_styles() {
-    let md = Markdown::parse("Before **bold [![map](map.svg)](next.md) tail** after");
+    let md = Blocks::parse("Before **bold [![map](map.svg)](next.md) tail** after");
     let [Node::Group(Tag::Paragraph, children)] = md.0.as_slice() else {
         panic!("paragraph expected")
     };
@@ -50,7 +50,7 @@ fn linked_images_keep_their_outer_link_and_neighbor_styles() {
 
 #[test]
 fn gfm_web_autolinks_skip_code_and_exclude_surrounding_punctuation() {
-    let md = Markdown::parse(
+    let md = Blocks::parse(
         "See (https://example.test/path(a)). Also www.example.test, not `https://code.test`.",
     );
     let [Node::Group(Tag::Paragraph, children)] = md.0.as_slice() else {

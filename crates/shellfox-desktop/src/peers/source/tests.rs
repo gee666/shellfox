@@ -149,8 +149,8 @@ fn identical_session_ids_on_different_peers_do_not_alias_local_or_each_other() {
     state.phase(&cb, Phase::Connected, None);
     let snapshot = snapshot();
     let session = snapshot.sessions[0].id;
-    state.catalog(&ca, snapshot.clone()).unwrap();
-    state.catalog(&cb, snapshot).unwrap();
+    state.catalog(&ca, snapshot.clone());
+    state.catalog(&cb, snapshot);
     state.select(&ca, session, None).unwrap();
     assert_eq!(state.selected, Source::Peer(a.clone()));
     assert_eq!(state.selected_peer().unwrap().0, &a);
@@ -197,7 +197,7 @@ fn pending_approval_rejection_and_reconnect_never_keep_live_catalog_authority() 
         assert_eq!(peer.phase, phase);
         assert!(peer.snapshot.is_none());
         assert!(!peer.pending);
-        assert!(!state.catalog(&cycle, snapshot()).unwrap());
+        assert!(!state.catalog(&cycle, snapshot()));
     }
 }
 #[test]
@@ -207,14 +207,14 @@ fn late_catalog_and_selection_cannot_rebind_after_peer_reconnect() {
     state.inventory(&[peer(peer_id.as_str())]);
     let old = state.begin(&peer_id).unwrap();
     state.phase(&old, Phase::Connected, None);
-    state.catalog(&old, snapshot()).unwrap();
+    state.catalog(&old, snapshot());
     let session = state.peers[&peer_id].snapshot.as_ref().unwrap().sessions[0].id;
     state.retire(&peer_id).unwrap();
     let current = state.begin(&peer_id).unwrap();
     state.phase(&current, Phase::Connected, None);
-    assert!(!state.catalog(&old, snapshot()).unwrap());
+    assert!(!state.catalog(&old, snapshot()));
     assert!(state.select(&old, session, None).is_err());
-    assert!(state.catalog(&current, snapshot()).unwrap());
+    assert!(state.catalog(&current, snapshot()));
 }
 #[test]
 fn reconnect_keeps_cached_rows_and_selection_but_rejects_actions_on_old_binding() {
@@ -230,7 +230,7 @@ fn reconnect_keeps_cached_rows_and_selection_but_rejects_actions_on_old_binding(
         .first()
         .map(|s| (s.id, s.tabs.first().map(|t| t.id)))
         .unwrap();
-    state.catalog(&old, before.clone()).unwrap();
+    state.catalog(&old, before.clone());
     state.select(&old, session, tab).unwrap();
     state.peers.get_mut(&peer_id).unwrap().home = Some("/fixture".into());
     state.phase(&old, Phase::Reconnecting, Some("disconnected".into()));
@@ -244,7 +244,7 @@ fn reconnect_keeps_cached_rows_and_selection_but_rejects_actions_on_old_binding(
     assert_eq!(peer.home.as_deref(), Some("/fixture"));
     before.revision = 2;
     state.phase(&new, Phase::Connected, None);
-    assert!(state.catalog(&new, before).unwrap());
+    assert!(state.catalog(&new, before));
     assert_eq!(state.peers[&peer_id].selected_session, Some(session));
 }
 
@@ -267,7 +267,7 @@ fn explicit_disconnect_restores_only_the_same_viewable_session_and_tab() {
         })
         .unwrap();
     sources.phase(&old, Phase::Connected, None);
-    sources.catalog(&old, before.clone()).unwrap();
+    sources.catalog(&old, before.clone());
     sources.select(&old, id, Some(tab)).unwrap();
     sources.retire(&peer_id).unwrap();
     let saved = &sources.peers[&peer_id];
@@ -278,7 +278,7 @@ fn explicit_disconnect_restores_only_the_same_viewable_session_and_tab() {
 
     let new = sources.begin(&peer_id).unwrap();
     sources.phase(&new, Phase::Connected, None);
-    sources.catalog(&new, before.clone()).unwrap();
+    sources.catalog(&new, before.clone());
     assert_eq!(sources.peers[&peer_id].selected_tab, Some(tab));
 
     sources.retire(&peer_id).unwrap();
@@ -288,7 +288,7 @@ fn explicit_disconnect_restores_only_the_same_viewable_session_and_tab() {
     for session in &mut without_tab.sessions {
         session.tabs.retain(|item| item.id != tab);
     }
-    sources.catalog(&third, without_tab).unwrap();
+    sources.catalog(&third, without_tab);
     let saved = &sources.peers[&peer_id];
     assert!(saved.selection_committed);
     assert_eq!((saved.selected_session, saved.selected_tab), (None, None));
@@ -323,14 +323,14 @@ fn a_vanished_selected_tab_hands_the_view_to_the_next_live_tab() {
     {
         value.tabs.push(next.clone());
     }
-    sources.catalog(&cycle, before.clone()).unwrap();
+    sources.catalog(&cycle, before.clone());
     sources.select(&cycle, session, Some(tab.id)).unwrap();
     let mut after = before;
     after.revision = 11;
     for value in &mut after.sessions {
         value.tabs.retain(|item| item.id != tab.id);
     }
-    assert!(sources.catalog(&cycle, after).unwrap());
+    assert!(sources.catalog(&cycle, after));
     let state = &sources.peers[&peer_id];
     assert_eq!(
         (state.selected_session, state.selected_tab),
@@ -345,7 +345,7 @@ fn a_failed_stream_of_a_connected_peer_shows_reconnecting_without_a_catalog_read
     sources.inventory(&[peer(id.as_str())]);
     let cycle = sources.begin(&id).unwrap();
     sources.phase(&cycle, Phase::Connected, None);
-    sources.catalog(&cycle, snapshot()).unwrap();
+    sources.catalog(&cycle, snapshot());
     assert_eq!(sources.stream_failed(&id, "lost"), Some(cycle.clone()));
     let state = &sources.peers[&id];
     assert_eq!(state.phase, Phase::Reconnecting);

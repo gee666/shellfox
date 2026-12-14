@@ -9,6 +9,7 @@ use shellfox_files::EditorCancellation;
 use std::{cell::Cell, rc::Rc, sync::Arc};
 
 mod assets;
+mod inert;
 mod sandbox;
 mod surface;
 pub(crate) use surface::Surface;
@@ -31,13 +32,15 @@ impl HtmlPreview {
     ) -> Self {
         let cancel = EditorCancellation::default();
         let page = if source.len() <= MAX_DOCUMENT {
-            Ok(Arc::new(assets::Page::new(
-                source.as_bytes().into(),
-                backend,
-                path,
-                cancel.clone(),
-                cx.background_executor().clone(),
-            )))
+            inert::neutralise(source.as_bytes()).map(|document| {
+                Arc::new(assets::Page::new(
+                    document.into(),
+                    backend,
+                    path,
+                    cancel.clone(),
+                    cx.background_executor().clone(),
+                ))
+            })
         } else {
             Err(anyhow::anyhow!(
                 "This HTML document is too large to preview."
@@ -62,7 +65,13 @@ impl HtmlPreview {
         }
     }
 
-    pub fn render(&self, surface: &Surface, palette: Palette, frame: &SemanticFrame) -> AnyElement {
+    pub fn render(
+        &self,
+        surface: &Surface,
+        scripts: bool,
+        palette: Palette,
+        frame: &SemanticFrame,
+    ) -> AnyElement {
         let page = match &self.page {
             Ok(page) => page,
             Err(error) => {
@@ -82,7 +91,11 @@ impl HtmlPreview {
             .when(!warnings.is_empty(), |body| {
                 let expanded = self.warnings_open.get();
                 let open = self.warnings_open.clone();
-                let caption = format!("{} unavailable preview assets", warnings.len());
+                let caption = if warnings.len() > assets::MAX_WARNINGS {
+                    format!("{}+ unavailable preview assets", assets::MAX_WARNINGS)
+                } else {
+                    format!("{} unavailable preview assets", warnings.len())
+                };
                 let text = div().child(format!("{} {caption}", if expanded { "▾" } else { "▸" }));
                 let label = match (
                     frame.id_for("files/html-warnings"),
@@ -124,7 +137,7 @@ impl HtmlPreview {
                     )
                 })
             })
-            .child(surface.element(page.clone()))
+            .child(surface.element(page.clone(), scripts))
             .into_any_element()
     }
 }

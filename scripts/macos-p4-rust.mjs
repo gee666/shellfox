@@ -192,6 +192,9 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
       await go(html, project);
       await press('Toggle file browser');
       await node('Folder path', field => !field);
+      // HTML previews open with scripts off; the fixture's marker needs them.
+      await shot('09-html-preview-no-scripts', shot => observed(shot, 'Preview did not run'));
+      await press('Run scripts');
       const preview = await shot('09-html-preview', shot => observed(shot, marker));
       assert.ok(preview.colors.style, 'Imported CSS must render in the native capture');
       assert.ok(preview.colors.asset, 'The local SVG must render in the native capture');

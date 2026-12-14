@@ -60,21 +60,18 @@ impl Root {
                 root.peer_ui.pending.remove(&cycle.peer);
                 match result {
                     Ok((tab, snapshot)) => {
-                        if let Err(error) = root.peers.catalog(&cycle, snapshot).and_then(|_| {
-                            if root.source_selection_epoch() == source_epoch
-                                && root
-                                    .peer_ui
-                                    .navigation
-                                    .get(&cycle.peer)
-                                    .copied()
-                                    .unwrap_or(0)
-                                    == navigation
-                                && !root.is_local_source()
-                            {
-                                root.peers.select(&cycle, session, tab)?;
-                            }
-                            Ok(())
-                        }) {
+                        root.peers.catalog(&cycle, snapshot);
+                        if root.source_selection_epoch() == source_epoch
+                            && root
+                                .peer_ui
+                                .navigation
+                                .get(&cycle.peer)
+                                .copied()
+                                .unwrap_or(0)
+                                == navigation
+                            && !root.is_local_source()
+                            && let Err(error) = root.peers.select(&cycle, session, tab)
+                        {
                             root.notifications.error(error.to_string());
                         }
                     }

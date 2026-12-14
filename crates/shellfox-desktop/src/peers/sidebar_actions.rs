@@ -200,11 +200,11 @@ impl Root {
                 }
                 let (cycle, id) = key;
                 match result {
-                    Ok(snapshot) => match root.peers.catalog(&cycle, snapshot) {
-                        Ok(true) => root.select_peer_session(cycle, id, None, window, cx),
-                        Ok(false) => {}
-                        Err(error) => root.notifications.error(error.to_string()),
-                    },
+                    Ok(snapshot) => {
+                        if root.peers.catalog(&cycle, snapshot) {
+                            root.select_peer_session(cycle, id, None, window, cx);
+                        }
+                    }
                     Err(message) => root.notify_machine_error(&message, cx),
                 }
                 cx.notify();
@@ -280,9 +280,7 @@ impl Root {
                 root.peer_ui.pending.remove(&cycle.peer);
                 match result {
                     Ok(snapshot) => {
-                        if let Err(error) = root.peers.catalog(&cycle, snapshot) {
-                            root.notifications.error(error.to_string());
-                        }
+                        root.peers.catalog(&cycle, snapshot);
                         if closes_dialog {
                             root.dismiss_completed_peer_dialog(&cycle, id, window, cx);
                         }

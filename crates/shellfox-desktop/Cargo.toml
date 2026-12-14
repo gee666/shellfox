@@ -15,7 +15,7 @@ test-macos-p4 = []
 [dependencies]
 anyhow = "1"
 gpui = "=0.2.2"
-image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "ico"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "ico"] }
 avif-parse = "2.1.0"
 avif-pixels = { package = "ferri-pdf-avif-decode", version = "3.0.3" }
 resvg = "0.45.1"

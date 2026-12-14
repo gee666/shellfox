@@ -36,6 +36,7 @@ pub mod wsl_files_ipc;
 
 pub use assets::{AssetRequest, FileAsset, ImageWrite, INLINE_IMAGE_WRITE_BYTES};
 pub use browser_wsl::WslBrowserScope;
+pub use content::image_mime;
 pub use contracts::*;
 pub use directory_ops::{
     DirectoryCompletions, DirectoryResolved, FileContext, DIRECTORY_COMPLETION_BYTES,

@@ -27,11 +27,25 @@ const MAX_ASSET_PATH: usize = 4096;
 
 // The outer document restricts frame navigation before the browser requests a
 // URL. Wry's navigation callback is a second guard, not the network boundary.
-const WRAPPER: &[u8] = br#"<!doctype html><meta charset="utf-8"><title>HTML preview</title>
-<style>html,body,iframe{width:100%;height:100%;margin:0;border:0;overflow:hidden;background:white}iframe{display:block}</style>
-<iframe title="HTML preview" sandbox="allow-scripts" referrerpolicy="no-referrer" src="/files/content"></iframe>"#;
+fn wrapper(scripts: bool) -> Vec<u8> {
+    format!(
+        r#"<!doctype html><meta charset="utf-8"><title>HTML preview</title>
+<style>html,body,iframe{{width:100%;height:100%;margin:0;border:0;overflow:hidden;background:white}}iframe{{display:block}}</style>
+<iframe title="HTML preview" sandbox="{}" referrerpolicy="no-referrer" src="/files/content"></iframe>"#,
+        sandbox_flags(scripts)
+    )
+    .into_bytes()
+}
+
+/// Document scripts run only after the user turns them on for this document.
+fn sandbox_flags(scripts: bool) -> &'static str {
+    if scripts { "allow-scripts" } else { "" }
+}
 // Keep ordinary link clicks on the preview instead of replacing it with the
 // browser's blocked-URL page. This is UX; the outer CSP is the security check.
+// Without scripts, links simply take no clicks.
+const KEEP_LINKS_WITHOUT_SCRIPTS: &[u8] =
+    br##"<style>:is(a,area)[href]:not([href^="#"]){pointer-events:none!important}</style>"##;
 const KEEP_LINKS_IN_PREVIEW: &[u8] = br#"<script>(() => {
   const stop = (event) => {
     for (const node of event.composedPath()) {
@@ -45,10 +59,16 @@ const KEEP_LINKS_IN_PREVIEW: &[u8] = br#"<script>(() => {
   document.addEventListener('auxclick', stop, true);
 })();</script>"#;
 
-fn content_policy() -> String {
+fn content_policy(scripts: bool) -> String {
     let assets = ASSET_ORIGIN;
+    let script = if scripts {
+        format!("'unsafe-inline' data: blob: {assets}")
+    } else {
+        "'none'".to_owned()
+    };
+    // connect-src does not cover RTCPeerConnection; webrtc 'block' does where supported.
     format!(
-        "default-src 'none'; script-src 'unsafe-inline' data: blob: {assets}; style-src 'unsafe-inline' data: blob: {assets}; img-src data: blob: {assets}; font-src data: blob: {assets}; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+        "default-src 'none'; script-src {script}; style-src 'unsafe-inline' data: blob: {assets}; img-src data: blob: {assets}; font-src data: blob: {assets}; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; webrtc 'block'"
     )
 }
 
@@ -101,11 +121,15 @@ pub(super) fn route(request: &http::Request<Vec<u8>>) -> Route {
             .strip_prefix(SHELL)
             .map(|rest| rest.split('?').next().unwrap_or(""))
         {
-            Some(rest) if !rest.is_empty() && rest != "favicon.ico" => percent_decode_str(rest)
-                .decode_utf8()
-                .ok()
-                .filter(|path| !path.contains('\0'))
-                .map_or(Route::Denied, |path| Route::Outside(format!("../{path}"))),
+            Some(rest)
+                if !rest.is_empty() && rest.len() <= MAX_ASSET_PATH && rest != "favicon.ico" =>
+            {
+                percent_decode_str(rest)
+                    .decode_utf8()
+                    .ok()
+                    .filter(|path| !path.contains('\0'))
+                    .map_or(Route::Denied, |path| Route::Outside(format!("../{path}")))
+            }
             _ => Route::Denied,
         };
     };
@@ -124,20 +148,32 @@ fn asset_path(encoded: &str) -> Option<String> {
     clean.then(|| path.into_owned())
 }
 
-pub(super) fn page(route: &Route, document: &[u8]) -> http::Response<Cow<'static, [u8]>> {
+pub(super) fn page(
+    route: &Route,
+    document: &[u8],
+    scripts: bool,
+) -> http::Response<Cow<'static, [u8]>> {
     let (policy, body) = match route {
         Route::Shell => (
             format!(
                 "default-src 'none'; style-src 'unsafe-inline'; frame-src {FRAME}; base-uri 'none'; form-action 'none'"
             ),
-            Cow::Borrowed(WRAPPER),
+            Cow::Owned(wrapper(scripts)),
         ),
         Route::Content => {
-            let policy = content_policy();
+            let policy = content_policy(scripts);
             let mut page = format!("<!doctype html><meta http-equiv=\"Content-Security-Policy\" content=\"{policy}\"><meta name=\"referrer\" content=\"no-referrer\">").into_bytes();
-            page.extend_from_slice(KEEP_LINKS_IN_PREVIEW);
+            page.extend_from_slice(if scripts {
+                KEEP_LINKS_IN_PREVIEW
+            } else {
+                KEEP_LINKS_WITHOUT_SCRIPTS
+            });
             page.extend_from_slice(document);
-            (format!("{policy}; sandbox allow-scripts"), Cow::Owned(page))
+            let sandbox = format!("sandbox {}", sandbox_flags(scripts));
+            (
+                format!("{policy}; {}", sandbox.trim_end()),
+                Cow::Owned(page),
+            )
         }
         Route::Asset(_) | Route::Outside(_) | Route::Denied => return not_found(),
     };
@@ -191,7 +227,7 @@ mod tests {
 
     #[test]
     fn separates_the_trusted_frame_from_the_opaque_document() {
-        let shell = page(&request("GET", SHELL), b"<h1>preview</h1>");
+        let shell = page(&request("GET", SHELL), b"<h1>preview</h1>", true);
         assert_eq!(shell.status(), 200);
         assert!(
             shell.headers()[http::header::CONTENT_SECURITY_POLICY]
@@ -202,15 +238,35 @@ mod tests {
         let wrapper = std::str::from_utf8(shell.body()).unwrap();
         assert!(wrapper.contains("sandbox=\"allow-scripts\""));
         assert!(!wrapper.contains("<h1>preview</h1>"));
-        let document = page(&request("GET", CONTENT), b"<h1>preview</h1>");
+        let document = page(&request("GET", CONTENT), b"<h1>preview</h1>", true);
         assert_eq!(document.status(), 200);
         assert_eq!(
             document.headers()[http::header::CONTENT_SECURITY_POLICY],
-            format!("{}; sandbox allow-scripts", content_policy())
+            format!("{}; sandbox allow-scripts", content_policy(true))
         );
-        assert!(content_policy().contains(&format!("img-src data: blob: {ASSET_ORIGIN};")));
-        assert!(content_policy().contains("connect-src 'none'"));
+        for scripts in [false, true] {
+            let policy = content_policy(scripts);
+            assert!(policy.contains(&format!("img-src data: blob: {ASSET_ORIGIN};")));
+            assert!(policy.contains("connect-src 'none'"));
+            assert!(policy.contains("webrtc 'block'"));
+        }
         assert!(document.body().ends_with(b"<h1>preview</h1>"));
+    }
+
+    #[test]
+    fn runs_no_document_script_until_enabled() {
+        let shell = page(&request("GET", SHELL), b"", false);
+        let wrapper = std::str::from_utf8(shell.body()).unwrap();
+        assert!(wrapper.contains("sandbox=\"\""));
+        let document = page(&request("GET", CONTENT), b"<script>x()</script>", false);
+        let header = document.headers()[http::header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        assert!(header.contains("script-src 'none';"));
+        assert!(header.ends_with("; sandbox"));
+        let body = std::str::from_utf8(document.body()).unwrap();
+        assert!(body.contains("script-src 'none';"));
+        assert!(!body.contains("addEventListener"));
     }
 
     #[test]
@@ -239,7 +295,7 @@ mod tests {
         ] {
             assert_eq!(request(method, url), Route::Denied, "{method} {url}");
         }
-        assert_eq!(page(&Route::Denied, b"x").status(), 404);
+        assert_eq!(page(&Route::Denied, b"x", true).status(), 404);
         assert_eq!(
             request("GET", "shellfox-preview://document/file"),
             Route::Outside("../file".into())
@@ -252,8 +308,16 @@ mod tests {
             request("GET", "shellfox-preview://document/favicon.ico"),
             Route::Denied
         );
-        assert_eq!(page(&Route::Outside("../x".into()), b"x").status(), 404);
-        assert!(page(&Route::Denied, b"x").body().is_empty());
+        assert_eq!(
+            page(&Route::Outside("../x".into()), b"x", true).status(),
+            404
+        );
+        assert!(page(&Route::Denied, b"x", true).body().is_empty());
+        let long = format!(
+            "shellfox-preview://document/{}",
+            "a".repeat(MAX_ASSET_PATH + 1)
+        );
+        assert_eq!(request("GET", &long), Route::Denied);
     }
 
     #[test]

@@ -16,6 +16,8 @@ Swipe right in a terminal to open Files, or swipe right on a host header or sess
 
 More > New file creates an empty text file with any extension in the open folder and opens it for editing. An existing file is never overwritten. A terminal link that can't be opened shows the error with the full path that was searched and a copy button.
 
+HTML previews open with scripts off. More > Run scripts turns them on for the open file until it closes. Download saves the open file under its listed name and a MIME type taken from its extension; a host reply naming a different file is refused. See [Files](files-api.md).
+
 Sticky terminal modifiers release 430 ms after the last input. The delay is fixed and is not shown in Settings.
 
 ## Terminal attachments
@@ -66,7 +68,7 @@ Prerequisites:
 - Node 24.22.1 and pnpm 12.9.1, matching the desktop release.
 - JDK 17 with `JAVA_HOME` set.
 - `ANDROID_HOME` pointing to an Android SDK with platform 36, build-tools 36.0.0, NDK 27.1.12297006 and CMake 3.22.1.
-- Go 1.27.3 and the pinned gomobile toolchain. `scripts/mobile-native.mjs` uses `SHELLFOX_GO`, the repository's `tmp/go-toolchain/go/bin/go` cache, or Go on PATH. It supports `setup`, `test` and `build android` commands.
+- Go 1.27.5 and the pinned gomobile toolchain. `scripts/mobile-native.mjs` uses `SHELLFOX_GO`, the repository's `tmp/go-toolchain/go/bin/go` cache, or Go on PATH. It supports `setup`, `test` and `build android` commands.
 - Network access for the first Gradle, Maven, Go and Android package downloads.
 
 Install missing Android packages using the SDK's `cmdline-tools/latest/bin/sdkmanager`:

@@ -94,6 +94,17 @@ fn main() {
                     json!({"status":"online","loginUrl":null,"error":null})
                 }
             }
+            "peers" if mode == "bad-peers" => {
+                let peer = |id: &str, hostname: &str, address: &str| json!({"id":id,"hostname":hostname,"addresses":[address],"online":true});
+                json!({"peers":[
+                    peer("n-long", &"x".repeat(300), "100.64.0.2"),
+                    peer("n-empty", "", "100.64.0.3"),
+                    peer("n-control", "tab\there\u{1b}[31m\u{202E}", "100.64.0.4"),
+                    peer("bad id!", "laptop", "100.64.0.5"),
+                    peer("n-lan", "laptop", "192.168.1.5"),
+                    peer("n-peer", "my laptop", "100.64.0.6"),
+                ]})
+            }
             "peers" => {
                 json!({"peers":[{"id":"n-peer","hostname":"my laptop","addresses":["100.64.0.2"],"online":true}]})
             }

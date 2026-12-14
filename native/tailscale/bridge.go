@@ -51,6 +51,10 @@ func allowedPath(path string) bool {
 }
 
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	if r.ContentLength > bodyLimit {
+		http.Error(w, "Body too large or unreadable", http.StatusRequestEntityTooLarge)
+		return nil, false
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyLimit))
 	if err != nil {
 		http.Error(w, "Body too large or unreadable", http.StatusRequestEntityTooLarge)

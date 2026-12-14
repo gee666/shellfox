@@ -4,11 +4,11 @@ import type { FileTransferApi } from '../../src/shared/file-transfer-contracts';
 import { FILE_TRANSFER_MAX_BYTES, fileTransferValueSchemas } from '../../src/shared/file-transfer-schemas';
 import type { PickedFiles } from './files';
 import type { Downloads, SavedDownload } from './downloads';
+import { checkDownloadReply, downloadFileName, downloadMimeType } from './download-name';
 
 export type FileTransferProgress = { phase: 'picking' } | { phase: 'exporting' } | { phase: 'uploading' | 'downloading'; offset: number; size: number; fileName: string };
 export class FileTransferCancelled extends Error { constructor() { super('File transfer cancelled.'); } }
 function unwrap<T>(result: Result<T>): T { if (!result.ok) throw new Error(result.error.message); return result.value; }
-export function remoteFileName(path: string): string { return path.split(/[\\/]/).at(-1) || 'download'; }
 function uploadPath(folder: string, name: string): string {
   if (!name || name === '.' || name === '..' || name.length > 255 || /[\x00-\x1f\x7f/\\]/.test(name)) throw new Error('The selected file has an invalid name.');
   return `${folder.replace(/[\\/]+$/, '')}/${name}`;
@@ -79,13 +79,13 @@ export class MobileFileTransfer {
   async download(path: string): Promise<SavedDownload | null> {
     let complete = false;
     try {
-      this.progress({ phase: 'downloading', offset: 0, size: 0, fileName: remoteFileName(path) });
+      // Name and type come from what the user tapped. A reply for another file is refused.
+      const fileName = downloadFileName(path);
+      this.progress({ phase: 'downloading', offset: 0, size: 0, fileName });
       const begin = fileTransferValueSchemas.beginFileRead.parse(unwrap(await this.options.api.beginRead({ ...this.options.context, path })));
       this.transferId = begin.transferId; this.check();
-      const fileName = remoteFileName(begin.path);
-      const mimeType = begin.mimeType.split(';')[0].trim();
-      const type = /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.test(mimeType) ? mimeType : 'application/octet-stream';
-      const local = await this.options.downloads.begin(this.options.token, fileName, begin.size, type);
+      checkDownloadReply(path, begin.path);
+      const local = await this.options.downloads.begin(this.options.token, fileName, begin.size, downloadMimeType(fileName));
       this.nativeHandle = local?.handle ?? null; this.check();
       if (!local) return null;
       let offset = 0;

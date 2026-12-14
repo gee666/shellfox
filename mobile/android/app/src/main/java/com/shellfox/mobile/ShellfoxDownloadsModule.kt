@@ -60,7 +60,7 @@ class ShellfoxDownloadsModule(context: ReactApplicationContext) : ReactContextBa
   private fun validId(value: String) = value.matches(Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"))
   @ReactMethod
   fun begin(token: String, fileName: String, size: Double, mimeType: String, promise: Promise) {
-    if (!validId(token) || fileName.isEmpty() || fileName.length > 255 || fileName == "." || fileName == ".." || fileName.contains(Regex("[\\x00-\\x1f\\x7f/\\\\]")) ||
+    if (!validId(token) || fileName.isEmpty() || fileName.length > 255 || fileName == "." || fileName == ".." || fileName.contains(UNSAFE_NAME) ||
       !size.isFinite() || size < 0 || size > MAX_FILE || size % 1 != 0.0 || !mimeType.matches(Regex("[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+"))) {
       promise.reject("VALIDATION", "Invalid download name, size or type."); return
     }
@@ -148,5 +148,9 @@ class ShellfoxDownloadsModule(context: ReactApplicationContext) : ReactContextBa
   override fun onHostDestroy() { legacy.cancel(); if (!closed.get()) try { worker.execute { cleanup() } } catch (_: RejectedExecutionException) { } }
   override fun onHostResume() = Unit
   override fun onHostPause() = Unit
-  companion object { private const val MAX_FILE = 1024L * 1024 * 1024; private const val MAX_CHUNK = 192 * 1024 }
+  companion object {
+    private const val MAX_FILE = 1024L * 1024 * 1024; private const val MAX_CHUNK = 192 * 1024
+    // Separators, controls, and bidi or invisible characters that disguise a name.
+    private val UNSAFE_NAME = Regex("[\\x00-\\x1f\\x7f-\\x9f/\\\\\\u061C\\u180E\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2069\\uFEFF]")
+  }
 }

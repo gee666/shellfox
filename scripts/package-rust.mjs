@@ -11,6 +11,7 @@ import { packageHeadless } from './package-rust-headless.mjs';
 import { releaseVersion } from './release-version.mjs';
 import { assertGlibcFloor, GLIBC_FLOOR } from './package-rust-glibc.mjs';
 import { debugInfoEnv, splitLinuxDebugInfo } from './package-rust-debuginfo.mjs';
+import { auditSecurity } from './rust-package-security.mjs';
 
 const pkg = readJson(path.join(root, 'package.json'));
 const icon = extension => path.join(root, `resources/icon/icon.${extension}`);
@@ -190,6 +191,8 @@ export async function packageRust({ output = path.join(scratchRoot, 'rust-instal
   if (testId && (target !== 'x86_64-pc-windows-msvc' || !/^ShellfoxTest[a-zA-Z0-9]+$/.test(testId))) throw new Error('Use an isolated Squirrel test identity such as ShellfoxTest123');
   output = path.resolve(output);
   if (existsSync(output)) throw new Error(`Choose an unused installer output directory: ${output}`);
+  // Desktop and headless both ship these two binaries; refuse a release on an unreviewed advisory.
+  auditSecurity({ packages: ['shellfox-desktop', 'shellfox-cli'], target, output: path.join(scratchRoot, 'rust-installers-audit') });
   const work = mkdtempSync(path.join(scratchRoot, 'pr-'));
   try {
     const app = path.join(work, process.platform === 'darwin' ? 'Shellfox.app' : stem);

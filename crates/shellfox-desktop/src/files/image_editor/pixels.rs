@@ -91,11 +91,7 @@ pub(super) fn apply(image: &RgbaImage, transform: Transform) -> Result<RgbaImage
 }
 
 pub(super) fn frame(image: &RgbaImage) -> Arc<RenderImage> {
-    let mut bgra = image.clone();
-    for pixel in bgra.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    Arc::new(RenderImage::new([image::Frame::new(bgra)]))
+    crate::files::preview::render_frame(image.clone())
 }
 
 pub(super) fn encode(image: &RgbaImage, format: ImageFormat) -> Result<Vec<u8>> {

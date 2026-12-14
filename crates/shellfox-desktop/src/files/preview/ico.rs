@@ -1,7 +1,7 @@
 use image::{DynamicImage, ImageFormat};
 
 pub(super) fn decode(bytes: &[u8]) -> Option<DynamicImage> {
-    image::load_from_memory_with_format(bytes, ImageFormat::Ico)
+    super::decode::bounded(bytes, ImageFormat::Ico)
         .ok()
         .or_else(|| decode_embedded_png(bytes))
 }
@@ -35,7 +35,7 @@ fn decode_embedded_png(bytes: &[u8]) -> Option<DynamicImage> {
             (width == side(entry[0]) && height == side(entry[1])).then(|| (width * height, png))
         })
         .max_by_key(|(area, _)| *area)?;
-    image::load_from_memory_with_format(png, ImageFormat::Png).ok()
+    super::decode::bounded(png, ImageFormat::Png).ok()
 }
 
 #[cfg(test)]

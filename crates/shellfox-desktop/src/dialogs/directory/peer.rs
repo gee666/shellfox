@@ -198,9 +198,8 @@ impl Root {
                         if let Some(error) = tab_error {
                             root.notifications.error(error);
                         }
-                        if let Err(error) = root.peers.catalog(&cycle, snapshot) {
-                            root.notifications.error(error.to_string());
-                        } else if current && same_dialog {
+                        root.peers.catalog(&cycle, snapshot);
+                        if current && same_dialog {
                             root.dialogs.current = None;
                             root.select_peer_session(cycle.clone(), session, None, _window, cx);
                         }

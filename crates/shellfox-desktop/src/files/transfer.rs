@@ -4,7 +4,9 @@ use anyhow::{Context as _, Result};
 use gpui::{Context, PathPromptOptions, Window};
 use shellfox_files::{EditorCancellation, EditorSession};
 use std::sync::{Arc, Mutex};
+mod download_name;
 pub(super) mod io;
+mod origin;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TransferDirection {
@@ -144,6 +146,7 @@ impl Root {
                 let Some(selected) = selected else {
                     return;
                 };
+                let suggested = download_name::suggested(&selected);
                 cx.spawn_in(window, async move |root, cx| {
                     let result = async {
                         let header = cx
@@ -154,10 +157,6 @@ impl Root {
                                 call.state.clone(),
                             ))
                             .await?;
-                        let suggested = io::safe_name(
-                            TransferDirection::Download,
-                            super::pending::basename(&header.path),
-                        );
                         let picker = root
                             .update_in(cx, |root, _, cx| {
                                 if !root.files_result_current(call.epoch, &call.backend)

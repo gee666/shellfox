@@ -8,7 +8,7 @@ import { sourceUnwrappedWidth } from './file-source-layout';
 import { Note, useUi } from './ui';
 
 /** File contents only. Navigation and actions belong to the single screen toolbar. */
-export function FileContent({ file, draft, setDraft, saving, mode, wrapLines, imageEditor, openRequest, previewHtml, previewLoading, onPreviewError }: {
+export function FileContent({ file, draft, setDraft, saving, mode, wrapLines, imageEditor, openRequest, previewHtml, previewLoading, scripts = false, onPreviewError }: {
   file: BrowserFile;
   draft: string;
   setDraft: (value: string) => void;
@@ -19,6 +19,8 @@ export function FileContent({ file, draft, setDraft, saving, mode, wrapLines, im
   openRequest?: FileOpenRequest;
   previewHtml?: string;
   previewLoading: boolean;
+  /** HTML only: run the document's scripts. */
+  scripts?: boolean;
   onPreviewError: (message: string) => void;
 }) {
   const { colors, styles } = useUi();
@@ -80,6 +82,6 @@ export function FileContent({ file, draft, setDraft, saving, mode, wrapLines, im
         </ScrollView>
           : previewKind === 'html' && previewLoading ? <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>Loading preview…</Note></View>
             : <FilePreview text={previewKind === 'html' ? previewHtml ?? '' : draft} kind={previewKind} path={file.path}
-              preparedMarkdown={previewKind === 'markdown' ? previewHtml : undefined} wrapLines={wrapLines} onError={onPreviewError} />}
+              preparedMarkdown={previewKind === 'markdown' ? previewHtml : undefined} wrapLines={wrapLines} scripts={scripts} onError={onPreviewError} />}
   </KeyboardAvoidingView>;
 }

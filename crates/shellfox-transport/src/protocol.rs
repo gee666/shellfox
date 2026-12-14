@@ -116,23 +116,22 @@ pub struct NetworkPeer {
     pub online: bool,
 }
 impl NetworkPeer {
-    pub(crate) fn validate(&self) -> Result<(), HelperError> {
-        crate::AuthenticatedPeerId::new(&self.id).map_err(|_| HelperError::Protocol)?;
-        if !valid_label(&self.hostname)
-            || self.addresses.is_empty()
+    /// Fields come from the peer's own node, so a bad entry is that peer's
+    /// problem: drop it on an unusable ID or address and clean its hostname.
+    pub(crate) fn sanitized(mut self) -> Option<Self> {
+        crate::AuthenticatedPeerId::new(&self.id).ok()?;
+        if self.addresses.is_empty()
             || self.addresses.len() > 16
             || !self
                 .addresses
                 .iter()
                 .all(|v| v.parse::<IpAddr>().is_ok_and(tailnet_address))
         {
-            return Err(HelperError::Protocol);
+            return None;
         }
-        Ok(())
+        self.hostname = crate::peer_label::peer_label(&self.hostname, &self.id);
+        Some(self)
     }
-}
-pub(crate) fn valid_label(value: &str) -> bool {
-    !value.is_empty() && value.len() <= 253 && !value.chars().any(char::is_control)
 }
 fn tailnet_address(ip: IpAddr) -> bool {
     match ip {

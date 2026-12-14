@@ -20,13 +20,14 @@ pub(super) enum Control {
     Save,
     Source,
     Preview,
+    Scripts,
     Upload,
     Download,
     CancelTransfer,
 }
 
 impl Control {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Browse,
         Self::SubmitPath,
         Self::Browser,
@@ -39,6 +40,7 @@ impl Control {
         Self::Save,
         Self::Source,
         Self::Preview,
+        Self::Scripts,
         Self::Upload,
         Self::Download,
         Self::CancelTransfer,
@@ -58,6 +60,7 @@ impl Control {
             Self::Save => "files/save",
             Self::Source => "files/text-source",
             Self::Preview => "files/text-preview",
+            Self::Scripts => "files/html-scripts",
             Self::Upload => "files/upload",
             Self::Download => "files/download",
             Self::CancelTransfer => "files/cancel-transfer",
@@ -190,6 +193,15 @@ impl Root {
                     .is_some() =>
             {
                 self.set_file_preview(matches!(control, Control::Preview), cx);
+            }
+            Control::Scripts
+                if files
+                    .editor
+                    .as_ref()
+                    .and_then(|editor| editor.text_preview.as_ref())
+                    .is_some_and(|preview| preview.html() && preview.showing) =>
+            {
+                self.toggle_file_scripts(cx);
             }
             Control::Upload if can_transfer => {
                 self.begin_file_transfer(TransferDirection::Upload, window, cx)

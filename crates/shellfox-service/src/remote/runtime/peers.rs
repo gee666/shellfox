@@ -1,6 +1,9 @@
 use super::*;
 use serde::{de::DeserializeOwned, Deserialize};
 use wire::{Endpoint, Reply, Validate};
+/// Shortest time between two poll starts, as on the desktop. A peer that
+/// answers its long poll at once could otherwise spin this loop.
+pub(super) const MIN_POLL_INTERVAL: Duration = Duration::from_millis(20);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Discovery {
@@ -275,6 +278,7 @@ impl Manager {
                     if cancel.is_cancelled() {
                         break;
                     }
+                    let next_poll = tokio::time::Instant::now() + MIN_POLL_INTERVAL;
                     let polled = send::<wire::PollResponse>(
                         network.as_ref(),
                         &peer,
@@ -305,6 +309,10 @@ impl Manager {
                                         "Unowned terminal output on a control-only connection.",
                                     ),
                                 };
+                            }
+                            tokio::select! {
+                                _ = cancel.cancelled() => break,
+                                _ = tokio::time::sleep_until(next_poll) => {}
                             }
                         }
                         Err(error) => {

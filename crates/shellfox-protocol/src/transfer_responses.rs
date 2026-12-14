@@ -7,6 +7,16 @@ pub enum FileReadKind {
     Image,
     Binary,
 }
+/// Raster types a viewer may preview. SVG is excluded: it is text, previewed
+/// through a renderer that cannot read local or network resources.
+pub const PREVIEW_IMAGE_MIME_TYPES: [&str; 6] = [
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/x-icon",
+    "image/avif",
+];
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FileReadTransfer {
@@ -27,7 +37,9 @@ impl Validate for FileReadTransfer {
         ensure(
             !self.mime_type.is_empty()
                 && self.mime_type.encode_utf16().count() <= 100
-                && self.chunk_bytes == FILE_CHUNK_BYTES,
+                && self.chunk_bytes == FILE_CHUNK_BYTES
+                && (self.kind != FileReadKind::Image
+                    || PREVIEW_IMAGE_MIME_TYPES.contains(&self.mime_type.as_str())),
         )
     }
 }
@@ -89,5 +101,50 @@ pub struct Cancelled {
 impl Validate for Cancelled {
     fn validate(&self) -> Result<(), ValidationError> {
         ensure(self.cancelled)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn header(kind: FileReadKind, mime_type: &str) -> FileReadTransfer {
+        FileReadTransfer {
+            transfer_id: TransferId::nil(),
+            path: "/a.png".into(),
+            size: 4,
+            revision: "0".repeat(64),
+            kind,
+            mime_type: mime_type.into(),
+            chunk_bytes: FILE_CHUNK_BYTES,
+        }
+    }
+
+    #[test]
+    fn image_transfers_accept_only_raster_preview_types() {
+        for mime in PREVIEW_IMAGE_MIME_TYPES {
+            assert!(
+                header(FileReadKind::Image, mime).validate().is_ok(),
+                "{mime}"
+            );
+        }
+        for mime in [
+            "image/svg+xml",
+            "image/bmp",
+            "image/tiff",
+            "IMAGE/PNG",
+            "text/plain",
+        ] {
+            assert!(
+                header(FileReadKind::Image, mime).validate().is_err(),
+                "{mime}"
+            );
+        }
+        assert!(header(FileReadKind::Text, "image/svg+xml")
+            .validate()
+            .is_ok());
+        assert!(header(FileReadKind::Binary, "image/svg+xml")
+            .validate()
+            .is_ok());
     }
 }

@@ -10,7 +10,7 @@ import { deferred } from './client/test-fixtures';
 const id = '10000000-0000-4000-8000-000000000001', token = '20000000-0000-4000-8000-000000000001';
 function setup(bytes = Buffer.from('native bytes')) {
   const api = {
-    beginRead: vi.fn<FileTransferApi['beginRead']>(async () => success({ transferId: id, path: '/host/file.bin', size: bytes.length, revision: 'a'.repeat(64), mimeType: 'application/octet-stream', kind: 'binary', chunkBytes: FILE_CHUNK_BYTES })),
+    beginRead: vi.fn<FileTransferApi['beginRead']>(async ({ path }) => success({ transferId: id, path, size: bytes.length, revision: 'a'.repeat(64), mimeType: 'application/octet-stream', kind: 'binary', chunkBytes: FILE_CHUNK_BYTES })),
     readChunk: vi.fn<FileTransferApi['readChunk']>(async ({ offset }) => { const part = bytes.subarray(offset, offset + FILE_CHUNK_BYTES); return success({ data: part.toString('base64'), offset: offset + part.length, eof: offset + part.length === bytes.length }); }),
     beginWrite: vi.fn<FileTransferApi['beginWrite']>(async () => success({ transferId: id, chunkBytes: FILE_CHUNK_BYTES })),
     writeChunk: vi.fn<FileTransferApi['writeChunk']>(async input => success({ offset: input.offset + Buffer.from(input.data, 'base64').length })),
@@ -44,6 +44,7 @@ it('downloads each binary chunk directly to the native sink without assembling t
   const bytes = Buffer.alloc(FILE_CHUNK_BYTES + 1, 231), f = setup(bytes);
   await expect(f.transfer.download('/selected/large.bin')).resolves.toEqual({ fileName: 'file.bin', location: 'Downloads' });
   expect(f.api.beginRead).toHaveBeenCalledWith({ sessionId: id, tabId: token, path: '/selected/large.bin' });
+  expect(f.downloads.begin).toHaveBeenCalledWith(token, 'large.bin', bytes.length, 'application/octet-stream');
   expect(f.downloads.write.mock.calls.map(call => Buffer.from(call[2], 'base64').length)).toEqual([FILE_CHUNK_BYTES, 1]);
   expect(f.downloads.cancel).not.toHaveBeenCalled();
 });
@@ -105,4 +106,14 @@ it('rejects unsafe picker basenames and never starts a remote write', async () =
   const f = setup(); f.files.pick.mockResolvedValue({ handle: id, fileName: '../other', size: 1 });
   await expect(f.transfer.upload('/host')).rejects.toThrow('invalid name');
   expect(f.api.beginWrite).not.toHaveBeenCalled(); expect(f.files.release).toHaveBeenCalledWith(id);
+});
+it('saves under the tapped name and type and refuses a reply for another file', async () => {
+  const f = setup();
+  f.api.beginRead.mockResolvedValueOnce(success({ transferId: id, path: '/host/Report.PDF', size: 12, revision: 'a'.repeat(64), kind: 'binary', mimeType: 'application/vnd.android.package-archive', chunkBytes: FILE_CHUNK_BYTES }));
+  await f.transfer.download('/host/report.pdf');
+  expect(f.downloads.begin).toHaveBeenCalledWith(token, 'report.pdf', 12, 'application/pdf');
+  const g = setup();
+  g.api.beginRead.mockResolvedValueOnce(success({ transferId: id, path: '/host/report.pdf.apk', size: 12, revision: 'a'.repeat(64), kind: 'binary', mimeType: 'application/pdf', chunkBytes: FILE_CHUNK_BYTES }));
+  await expect(g.transfer.download('/host/report.pdf')).rejects.toThrow('different file (report.pdf.apk)');
+  expect(g.downloads.begin).not.toHaveBeenCalled(); expect(g.api.cancelTransfer).toHaveBeenCalledWith({ transferId: id });
 });

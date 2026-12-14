@@ -7,6 +7,8 @@ use std::{
     sync::Arc,
 };
 use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder, dpi};
+#[cfg(all(test, windows))]
+mod egress_tests;
 #[cfg(windows)]
 mod windows;
 
@@ -23,8 +25,21 @@ pub(crate) struct Surface {
 struct State {
     unavailable: bool,
     creating: bool,
-    requested: Option<Arc<Page>>,
+    requested: Option<Document>,
     view: Option<(NativeView, Bounds<Pixels>)>,
+}
+
+/// A page and whether its scripts run. Changing either replaces the webview.
+#[derive(Clone)]
+struct Document {
+    page: Arc<Page>,
+    scripts: bool,
+}
+
+impl Document {
+    fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.page, &other.page) && self.scripts == other.scripts
+    }
 }
 
 struct NativeView {
@@ -100,8 +115,9 @@ impl Surface {
         state.remove_view();
     }
 
-    pub(super) fn element(&self, page: Arc<Page>) -> impl IntoElement {
+    pub(super) fn element(&self, page: Arc<Page>, scripts: bool) -> impl IntoElement {
         self.used.set(true);
+        let page = Document { page, scripts };
         {
             let mut state = self.inner.borrow_mut();
             if !state.is_current(&page) {
@@ -172,10 +188,8 @@ fn supports_embedding(handle: RawWindowHandle) -> bool {
 }
 
 impl State {
-    fn is_current(&self, page: &Arc<Page>) -> bool {
-        self.requested
-            .as_ref()
-            .is_some_and(|old| Arc::ptr_eq(old, page))
+    fn is_current(&self, page: &Document) -> bool {
+        self.requested.as_ref().is_some_and(|old| old.same(page))
     }
 
     fn remove_view(&mut self) {
@@ -186,7 +200,7 @@ impl State {
 fn publish(
     state: &mut State,
     bounds: Bounds<Pixels>,
-    page: &Arc<Page>,
+    page: &Document,
     result: anyhow::Result<NativeView>,
     cx: &mut gpui::App,
 ) {
@@ -225,7 +239,7 @@ fn rect(bounds: Bounds<Pixels>) -> wry::Rect {
 fn create(
     window: &impl HasWindowHandle,
     bounds: Bounds<Pixels>,
-    page: Arc<Page>,
+    Document { page, scripts }: Document,
     #[cfg(windows)] profile: &std::path::Path,
 ) -> anyhow::Result<WebView> {
     #[cfg(windows)]
@@ -255,13 +269,14 @@ fn create(
                     page.outside(&path);
                     responder.respond(sandbox::not_found())
                 }
-                route => responder.respond(sandbox::page(&route, &page.document)),
+                route => responder.respond(sandbox::page(&route, &page.document, scripts)),
             },
         );
     #[cfg(windows)]
     let builder = {
         use wry::WebViewBuilderExtWindows;
         builder
+            .with_additional_browser_args(windows::BROWSER_ARGS)
             .with_browser_accelerator_keys(false)
             .with_default_context_menus(false)
             .with_drag_drop_handler(|_| true)

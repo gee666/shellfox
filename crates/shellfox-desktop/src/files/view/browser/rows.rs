@@ -127,7 +127,7 @@ impl<'a> Rows<'a> {
                         .min_w_0()
                         .flex_1()
                         .truncate()
-                        .child(entry.name.clone()),
+                        .child(crate::files::names::visible(&entry.name).into_owned()),
                 )
                 .when(directory, |row| {
                     let path = entry.path.clone();

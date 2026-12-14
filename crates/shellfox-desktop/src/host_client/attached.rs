@@ -29,6 +29,9 @@ impl<T> Drop for RequestTask<T> {
 
 pub struct AttachedRuntime {
     runtime: Option<tokio::runtime::Runtime>,
+    /// Peer replies are up to 8 MiB of JSON from another machine. Decoding them
+    /// here keeps that work off both the UI thread and the local reactor.
+    peer_work: Option<tokio::runtime::Runtime>,
     renderer: Arc<Mutex<Option<DesktopClientToken>>>,
 }
 impl AttachedRuntime {
@@ -41,6 +44,12 @@ impl AttachedRuntime {
                     .enable_all()
                     .build()?,
             ),
+            peer_work: Some(
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(2)
+                    .thread_name("shellfox-peer-replies")
+                    .build()?,
+            ),
             renderer: Arc::default(),
         })
     }
@@ -51,6 +60,12 @@ impl AttachedRuntime {
     ) -> Result<AttachedLocal> {
         let reactor = self
             .runtime
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Attached desktop reactor stopped"))?
+            .handle()
+            .clone();
+        let peer_work = self
+            .peer_work
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Attached desktop reactor stopped"))?
             .handle()
@@ -75,6 +90,7 @@ impl AttachedRuntime {
         Ok(AttachedLocal {
             local: Arc::new(local),
             reactor,
+            peer_work,
             owner,
             renderer: self.renderer.clone(),
         })
@@ -82,7 +98,10 @@ impl AttachedRuntime {
 }
 impl Drop for AttachedRuntime {
     fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.take() {
+        for runtime in [self.runtime.take(), self.peer_work.take()]
+            .into_iter()
+            .flatten()
+        {
             runtime.shutdown_background();
         }
     }
@@ -92,12 +111,16 @@ impl Drop for AttachedRuntime {
 pub(crate) struct AttachedLocal {
     local: Arc<LocalClient>,
     reactor: tokio::runtime::Handle,
+    peer_work: tokio::runtime::Handle,
     owner: LaunchOwnerFence,
     renderer: Arc<Mutex<Option<DesktopClientToken>>>,
 }
 impl AttachedLocal {
     pub(super) fn reactor(&self) -> &tokio::runtime::Handle {
         &self.reactor
+    }
+    pub(super) fn peer_work(&self) -> &tokio::runtime::Handle {
+        &self.peer_work
     }
     pub(crate) async fn request<R>(&self, request: R) -> Result<R::Response>
     where

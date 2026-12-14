@@ -10,6 +10,7 @@ mod editor_ops;
 mod editor_state;
 pub(crate) use editor_state::FileOperation;
 pub(crate) mod list;
+pub(crate) mod names;
 mod new_file;
 pub(crate) mod pending;
 mod preview;

@@ -40,4 +40,4 @@ Servers without a display can use the headless `.tar.gz` instead. See [headless 
 
 ## Building from source
 
-Build on the target machine, not from a Windows checkout. You need Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.3, plus the native build packages listed in [Rust packaging](rust-packaging.md#commands-and-prerequisites). `node scripts/package-rust.mjs` writes the `.deb` and `.tar.gz` to `tmp/rust-installers/`. See also [Development](../README.md#development).
+Build on the target machine, not from a Windows checkout. You need Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.5, plus the native build packages listed in [Rust packaging](rust-packaging.md#commands-and-prerequisites). `node scripts/package-rust.mjs` writes the `.deb` and `.tar.gz` to `tmp/rust-installers/`. See also [Development](../README.md#development).

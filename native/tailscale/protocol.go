@@ -18,6 +18,10 @@ import (
 	"tailscale.com/logtail"
 )
 
+// peerListLimit matches the Rust host's bound on one peers reply, so a large
+// tailnet trims the list instead of failing it.
+const peerListLimit = 1000
+
 type request struct {
 	ID      json.RawMessage `json:"id"`
 	Method  string          `json:"method"`
@@ -165,7 +169,11 @@ func (h *helper) call(ctx context.Context, method string, payload json.RawMessag
 		if err != nil {
 			return nil, errors.New("Cannot read network peers")
 		}
-		return map[string]interface{}{"peers": ownPeers(status)}, nil
+		peers := ownPeers(status)
+		if len(peers) > peerListLimit {
+			peers = peers[:peerListLimit]
+		}
+		return map[string]interface{}{"peers": peers}, nil
 	case "login":
 		var p loginPayload
 		if len(payload) != 0 && string(payload) != "null" && decode(payload, &p) != nil {

@@ -17,6 +17,7 @@ import (
 
 	"shellfox.local/tailscale-helper/controlurl"
 	"shellfox.local/tailscale-helper/nethealth"
+	"shellfox.local/tailscale-helper/peername"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tsnet"
@@ -35,6 +36,8 @@ func controlURL(value string) (string, error) {
 const bodyLimit = 1024 * 1024
 const responseLimit = 8 * 1024 * 1024
 const requestTimeout = 30 * time.Second
+const incomingHeaderTimeout = 3 * time.Second
+const incomingIdleTimeout = 5 * time.Second
 
 type startConfig struct {
 	StateDirectory string `json:"stateDirectory"`
@@ -173,6 +176,9 @@ func (h *helper) start(c startConfig) (interface{}, error) {
 	bridge := &bridge{network: client, dial: s.Dial, backend: backend, backendSecret: c.BackendSecret, proxySecret: c.ProxySecret}
 	h.proxy = httpServer(http.HandlerFunc(bridge.outgoing))
 	h.incoming = httpServer(http.HandlerFunc(bridge.incoming))
+	// Peer helpers send headers right after connecting and close after each
+	// reply. ReadTimeout stays long: it also bounds the 20 s long poll.
+	h.incoming.ReadHeaderTimeout, h.incoming.IdleTimeout = incomingHeaderTimeout, incomingIdleTimeout
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.health, err = nethealth.New(nethealth.ServerSource(s, client), nethealth.DefaultConfig(), h.emit)
@@ -183,7 +189,7 @@ func (h *helper) start(c startConfig) (interface{}, error) {
 	}
 	h.workers.Add(3)
 	go h.serve(h.proxy, loopListener)
-	go h.serve(h.incoming, tailListener)
+	go h.serve(h.incoming, limitListener(tailListener, tailnetConnectionLimit, sourceConnectionLimit))
 	go func() {
 		defer h.workers.Done()
 		h.health.Run(ctx)
@@ -240,7 +246,7 @@ func ownPeers(st *ipnstate.Status) []peer {
 			}
 		}
 		if len(addresses) != 0 {
-			result = append(result, peer{string(p.ID), p.HostName, addresses, p.Online})
+			result = append(result, peer{string(p.ID), peername.Label(p.HostName, p.DNSName, string(p.ID)), addresses, p.Online})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return strings.Compare(result[i].ID, result[j].ID) < 0 })

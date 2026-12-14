@@ -70,6 +70,10 @@ struct FakeNetwork {
     /// Peer requests wait here for a permit, or for their cancel.
     outgoing_gate: tokio::sync::Semaphore,
     outgoing_calls: AtomicUsize,
+    /// How many event polls to answer at once with no events, like a hostile
+    /// peer. Bounded so a missing poll floor cannot spin a test forever.
+    instant_polls: AtomicUsize,
+    poll_starts: std::sync::Mutex<Vec<tokio::time::Instant>>,
 }
 struct Factory(Arc<FakeNetwork>);
 impl RemoteNetworkFactory for Factory {
@@ -169,6 +173,18 @@ impl OutboundTransport for FakeNetwork {
                     self.disconnects.fetch_add(1, Ordering::SeqCst);
                     serde_json::json!({"ok":true,"value":{"disconnected":true}})
                 }
+                wire::Endpoint::Events
+                    if self
+                        .instant_polls
+                        .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                        .is_ok() =>
+                {
+                    self.poll_starts
+                        .lock()
+                        .unwrap()
+                        .push(tokio::time::Instant::now());
+                    serde_json::json!({"ok":true,"value":{"events":[]}})
+                }
                 wire::Endpoint::Events => loop {
                     if self.peer_outage.load(Ordering::SeqCst) {
                         return Err(wire::TransportError::Unavailable);
@@ -223,6 +239,8 @@ fn fixture() -> (
         disconnects: AtomicUsize::new(0),
         outgoing_gate: tokio::sync::Semaphore::new(0),
         outgoing_calls: AtomicUsize::new(0),
+        instant_polls: AtomicUsize::new(0),
+        poll_starts: Default::default(),
     });
     let directory =
         IsolatedStateDirectory::create_new(scratch.path().join("isolated-state")).unwrap();

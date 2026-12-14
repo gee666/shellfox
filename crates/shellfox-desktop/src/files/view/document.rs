@@ -165,7 +165,7 @@ impl Root {
                 .into_any_element(),
                 Preview::Image {
                     image: Some(image), ..
-                } => render_image(image.clone()),
+                } => render_image(image.frame.clone()),
                 Preview::Image { image: None, .. } => image_error(),
             });
         } else if !loading {
@@ -187,6 +187,21 @@ impl Root {
             .and_then(|editor| editor.text_preview.as_mut())
         {
             preview.showing = show;
+            cx.notify();
+        }
+    }
+
+    /// HTML previews open without scripts; this turns them on or off for the open document.
+    pub(super) fn toggle_file_scripts(&mut self, cx: &mut Context<Self>) {
+        if let Some(preview) = self
+            .files
+            .panel
+            .as_mut()
+            .and_then(|files| files.editor.as_mut())
+            .and_then(|editor| editor.text_preview.as_mut())
+            .filter(|preview| preview.html())
+        {
+            preview.scripts = !preview.scripts;
             cx.notify();
         }
     }

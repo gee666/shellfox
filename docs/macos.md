@@ -16,7 +16,7 @@ Each tab is a PTY whose shell leads its own session. Closing the tab sends HUP, 
 
 ## Building
 
-Build on a Mac of the target architecture with Xcode command-line tools and the macOS SDK, Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.3. Then:
+Build on a Mac of the target architecture with Xcode command-line tools and the macOS SDK, Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.5. Then:
 
 ```sh
 node scripts/rust-package-prereqs.mjs

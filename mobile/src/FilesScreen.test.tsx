@@ -49,8 +49,8 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaProvider: ({ children }: NativeProps) => <div>{children}</div>,
   SafeAreaView: ({ children, testID }: NativeProps) => <div data-testid={testID}>{children}</div>, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('./ui', () => ({ useUi: () => ({ colors: {}, styles: {} }), Note: ({ children }: NativeProps) => <span>{children}</span> }));
-vi.mock('./FilePreview', () => ({ FilePreview: ({ text, kind, preparedMarkdown, wrapLines }: { text: string; kind: string; preparedMarkdown?: string; wrapLines?: boolean }) =>
-  <div data-testid="preview" data-kind={kind} data-prepared={preparedMarkdown} data-wrap={wrapLines}>{text}</div> }));
+vi.mock('./FilePreview', () => ({ FilePreview: ({ text, kind, preparedMarkdown, wrapLines, scripts }: { text: string; kind: string; preparedMarkdown?: string; wrapLines?: boolean; scripts?: boolean }) =>
+  <div data-testid="preview" data-kind={kind} data-prepared={preparedMarkdown} data-wrap={wrapLines} data-scripts={String(!!scripts)}>{text}</div> }));
 vi.mock('./FilePathSheet', () => ({ FilePathSheet: ({ value, change, submit, close }: { value: string; change: (value: string) => void; submit: (value: string) => void; close: () => void }) =>
   <div data-testid="files-path-sheet"><textarea aria-label="File path" value={value} onChange={event => change(event.target.value)} /><button onClick={() => submit(value)}>Go</button><button onClick={close}>Close path</button></div> }));
 vi.mock('./FileMoreMenu', () => ({ FileMoreMenu: ({ items, path, close }: { items: FileMenuItem[]; path: string; close: () => void }) =>
@@ -277,6 +277,10 @@ it('resolves Markdown sibling images and HTML scripts through the scoped host AP
   expect(f.api.readAsset).toHaveBeenCalledWith({ sessionId: 'session', tabId: 'tab', path: '/work/README.md', assetPath: 'image.png' });
   await press('Close file'); f.api.read.mockResolvedValueOnce(success({ ...textFile, path: '/work/index.html', mimeType: 'text/html', text: '<script src="local.js"></script>' }));
   await openFile(); await waitFor(() => expect(f.api.readAsset).toHaveBeenCalledWith({ sessionId: 'session', tabId: 'tab', path: '/work/index.html', assetPath: 'local.js' }));
+  await waitFor(() => expect(screen.getByTestId('preview')).toHaveAttribute('data-kind', 'html'));
+  expect(screen.getByTestId('preview')).toHaveAttribute('data-scripts', 'false');
+  await menu('Run scripts'); expect(screen.getByTestId('preview')).toHaveAttribute('data-scripts', 'true');
+  await menu('Stop scripts'); expect(screen.getByTestId('preview')).toHaveAttribute('data-scripts', 'false');
 });
 it('image edit owns the only toolbar; Path/More preserve canvas and Preview guards unsaved work', async () => {
   const f = setup(); const image: BrowserFile = { kind: 'image', path: '/work/image.png', revision, size: 1, mimeType: 'image/png', dataUrl: 'data:image/png;base64,YQ==' };

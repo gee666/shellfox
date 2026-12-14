@@ -1,9 +1,12 @@
-use super::{Transfer, TransferDirection};
+use super::{Transfer, download_name, origin};
 use crate::files::{DocumentBackend, pending::basename};
 use anyhow::{Context as _, Result, ensure};
 use shellfox_files::EditorSession;
 use shellfox_protocol as wire;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 pub(super) async fn upload(
     backend: DocumentBackend,
@@ -47,7 +50,8 @@ pub(super) async fn download_header(
     let cursor = peer.begin_read(&selected, None, &state.cancel).await?;
     let header = cursor.header().clone();
     peer.close_read(&cursor).await;
-    state.start(basename(&header.path).to_owned(), header.size);
+    download_name::check_reply(&selected, &header.path)?;
+    state.start(download_name::suggested(&selected), header.size);
     Ok(header)
 }
 
@@ -83,7 +87,11 @@ pub(super) async fn download(
             result.size == header.size,
             "The local download boundary changed."
         );
-        Ok(basename(&header.path).to_owned())
+        // The file is complete without the mark; losing it over a mark would be worse.
+        if let Err(error) = origin::mark(Path::new(picked)) {
+            eprintln!("Could not mark the download as coming from another computer: {error}");
+        }
+        Ok(basename(picked).to_owned())
     }
     .await;
     peer.close_read(&cursor).await;
@@ -110,38 +118,11 @@ pub(in crate::files) fn destination(folder: &str, name: &str) -> Result<String> 
     Ok(path)
 }
 
-pub(super) fn safe_name(direction: TransferDirection, name: &str) -> String {
-    debug_assert_eq!(direction, TransferDirection::Download);
-    let name: String = name
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_control() || "<>:\"/\\|?*".contains(ch) {
-                '_'
-            } else {
-                ch
-            }
-        })
-        .collect();
-    let name = name.trim_end_matches(['.', ' ']);
-    let first = name.split('.').next().unwrap_or("").to_ascii_lowercase();
-    let reserved = matches!(first.as_str(), "con" | "prn" | "aux" | "nul")
-        || first.len() == 4
-            && matches!(&first.as_bytes()[..3], b"com" | b"lpt")
-            && matches!(first.as_bytes()[3], b'1'..=b'9');
-    if reserved {
-        format!("download-{name}")
-    } else if name.is_empty() {
-        "download-file".into()
-    } else {
-        name.to_owned()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn upload_paths_use_the_remote_separator_and_download_names_are_safe() {
+    fn upload_paths_use_the_remote_separator() {
         assert_eq!(
             destination(r"P:\remote", "file.bin").unwrap(),
             r"P:\remote\file.bin"
@@ -151,9 +132,5 @@ mod tests {
             "/remote/file.bin"
         );
         assert!(destination("/remote/", "../escaped").is_err());
-        assert_eq!(
-            safe_name(TransferDirection::Download, "Con.txt"),
-            "download-Con.txt"
-        );
     }
 }

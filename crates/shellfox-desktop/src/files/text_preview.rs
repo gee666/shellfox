@@ -1,6 +1,10 @@
 use crate::{files::DocumentBackend, root::Root, theme::Palette};
-use gpui::{AnyElement, Context, Image, StyledImage, div, img, prelude::*, px};
-use std::{cell::RefCell, sync::Arc};
+use gpui::{AnyElement, Context, RenderImage, StyledImage, div, img, prelude::*, px};
+use std::{
+    cell::RefCell,
+    rc::{Rc, Weak},
+    sync::Arc,
+};
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod html;
 #[cfg(not(any(windows, target_os = "macos")))]
@@ -19,16 +23,27 @@ enum Kind {
 }
 
 enum Content {
+    Loading,
     Markdown(markdown::Markdown, markdown::Images),
-    Svg(Arc<Image>),
+    Svg(Arc<RenderImage>),
     Html(html::HtmlPreview),
     Error,
 }
 
+/// The work done off the UI thread for a Markdown or SVG preview.
+enum Parsed {
+    Markdown(markdown::Blocks),
+    Svg(Option<Arc<RenderImage>>),
+}
+
+type Cache = RefCell<Option<(Arc<str>, Content)>>;
+
 pub(crate) struct TextPreview {
     kind: Kind,
     pub showing: bool,
-    cached: RefCell<Option<(Arc<str>, Content)>>,
+    /// HTML only: the user turned on scripts for this open document.
+    pub scripts: bool,
+    cached: Rc<Cache>,
 }
 
 impl TextPreview {
@@ -43,8 +58,46 @@ impl TextPreview {
         Some(Self {
             kind,
             showing: true,
-            cached: RefCell::default(),
+            scripts: false,
+            cached: Rc::default(),
         })
+    }
+
+    /// Parses or rasterises `text` in the background, then repaints.
+    fn parse_in_background(&self, text: Arc<str>, cx: &mut Context<Root>) -> Content {
+        let kind = self.kind;
+        let source = text.clone();
+        let task = cx.background_executor().spawn(async move {
+            match kind {
+                Kind::Svg => Parsed::Svg(svg::rasterize(&source).ok()),
+                _ => Parsed::Markdown(markdown::Blocks::parse(&source)),
+            }
+        });
+        let cache: Weak<Cache> = Rc::downgrade(&self.cached);
+        cx.spawn(async move |root, cx| {
+            let parsed = task.await;
+            let Some(cache) = cache.upgrade() else {
+                return;
+            };
+            match cache.borrow_mut().as_mut() {
+                Some((current, content @ Content::Loading)) if Arc::ptr_eq(current, &text) => {
+                    *content = match parsed {
+                        Parsed::Markdown(blocks) => {
+                            Content::Markdown(markdown::Markdown::new(blocks), Default::default())
+                        }
+                        Parsed::Svg(image) => image.map_or(Content::Error, Content::Svg),
+                    };
+                }
+                _ => return,
+            }
+            let _ = root.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
+        Content::Loading
+    }
+
+    pub fn html(&self) -> bool {
+        matches!(self.kind, Kind::Html)
     }
 
     pub fn available(&self, surface: &html::Surface, window: &gpui::Window) -> bool {
@@ -69,10 +122,7 @@ impl TextPreview {
             .is_some_and(|(old, _)| Arc::ptr_eq(old, &text))
         {
             let parsed = match self.kind {
-                Kind::Markdown => {
-                    Content::Markdown(markdown::Markdown::parse(&text), Default::default())
-                }
-                Kind::Svg => svg::rasterize(&text).map_or(Content::Error, Content::Svg),
+                Kind::Markdown | Kind::Svg => self.parse_in_background(text.clone(), cx),
                 Kind::Html => Content::Html(html::HtmlPreview::load(
                     backend.clone(),
                     path.to_owned(),
@@ -89,9 +139,15 @@ impl TextPreview {
             Some(Content::Svg(image)) => render_image(image.clone()),
             Some(Content::Html(html)) => html.render(
                 &root.files.html_preview,
+                self.scripts,
                 palette,
                 &root.semantics.context.frame(),
             ),
+            Some(Content::Loading) => div()
+                .p(px(8.))
+                .text_color(palette.muted)
+                .child("Loading…")
+                .into_any_element(),
             _ => div()
                 .p(px(8.))
                 .text_color(palette.muted)
@@ -119,7 +175,7 @@ pub(crate) fn image_error() -> AnyElement {
         .into_any_element()
 }
 
-pub(crate) fn render_image(image: Arc<Image>) -> AnyElement {
+pub(crate) fn render_image(image: Arc<RenderImage>) -> AnyElement {
     div()
         .flex_1()
         .min_h_0()

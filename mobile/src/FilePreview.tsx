@@ -5,19 +5,22 @@ import { Button, Note, useUi } from './ui';
 import { allowFilePreviewNavigation, filePreviewDocument } from './file-preview-document';
 import { useRecoveringWebView } from './useRecoveringWebView';
 
-export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = true, onError }: {
+export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = true, scripts = false, onError }: {
   text: string;
   kind: 'markdown' | 'html' | 'svg' | 'code' | 'image';
   path?: string;
   preparedMarkdown?: string;
   wrapLines?: boolean;
+  /** HTML only: the user turned on the document's scripts. */
+  scripts?: boolean;
   onError: (message: string) => void;
 }) {
   const { colors, styles } = useUi();
   const web = useRef<WebView>(null);
+  const javaScript = kind === 'html' && scripts;
   const source = useMemo(() => ({
-    html: filePreviewDocument(text, kind, colors.bg, colors.text, preparedMarkdown, path, wrapLines), baseUrl: 'about:blank',
-  }), [text, kind, colors.bg, colors.text, preparedMarkdown, path, wrapLines]);
+    html: filePreviewDocument(text, kind, colors.bg, colors.text, preparedMarkdown, path, wrapLines, javaScript), baseUrl: 'about:blank',
+  }), [text, kind, colors.bg, colors.text, preparedMarkdown, path, wrapLines, javaScript]);
   // The page lives in a WebKit process whose accessibility can come up long
   // after the document. Report the load natively so a reader knows it is ready.
   const view = useRecoveringWebView(source, { crash: 'replace', onGiveUp: failure => onError(
@@ -32,7 +35,8 @@ export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = tr
   return (
     <View style={styles.grow}>
       <WebView
-        key={view.key}
+        // A new view, so the engine never runs a page with the previous script setting.
+        key={`${view.key}:${javaScript}`}
         ref={web}
         testID="file-preview"
         accessibilityLabel={kind === 'html' ? 'HTML preview' : kind === 'svg' ? 'SVG preview' : kind === 'code' ? 'Code preview' : kind === 'image' ? 'Image preview' : 'Markdown preview'}
@@ -48,7 +52,7 @@ export function FilePreview({ text, kind, path, preparedMarkdown, wrapLines = tr
         }}
         onOpenWindow={() => undefined}
         onFileDownload={() => undefined}
-        javaScriptEnabled={kind === 'html'}
+        javaScriptEnabled={javaScript}
         javaScriptCanOpenWindowsAutomatically={false}
         setSupportMultipleWindows={false}
         allowFileAccess={false}

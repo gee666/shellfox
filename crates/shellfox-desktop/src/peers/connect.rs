@@ -64,6 +64,7 @@ impl Root {
         cx.spawn_in(window, async move |root, cx| {
             // Taken first: a change during the read bumps it and reads again.
             let catalog = binding.state().catalog;
+            let started = std::time::Instant::now();
             let result = connect(&binding).await;
             let mut phase = match binding.state().status {
                 ConnectionStatus::AwaitingApproval => source::Phase::AwaitingApproval,
@@ -90,28 +91,20 @@ impl Root {
                         root.peers.phase(&cycle, source::Phase::Connected, None);
                         root.peer_ui.catalog_reads.insert(
                             cycle.peer.clone(),
-                            super::metadata_poll::CatalogRead::new(cycle.generation, catalog),
+                            super::metadata_poll::CatalogRead::new(
+                                cycle.generation,
+                                catalog,
+                                started,
+                            ),
                         );
                         if let Some(state) = root.peers.peers.get_mut(&cycle.peer) {
                             state.home = home;
                         }
-                        match root.peers.catalog(&cycle, snapshot) {
-                            Ok(true) => {
-                                root.reconcile_peer_file_catalog(&peer, cx);
-                                root.resume_peer_selection(&peer, window, cx);
-                            }
-                            Ok(false) => return,
-                            Err(error) => {
-                                root.notifications.error(error.to_string());
-                                root.peers.phase(
-                                    &cycle,
-                                    source::Phase::Reconnecting,
-                                    Some(connection_view::CONNECTION_FAILURE.into()),
-                                );
-                                cx.notify();
-                                return;
-                            }
+                        if !root.peers.catalog(&cycle, snapshot) {
+                            return;
                         }
+                        root.reconcile_peer_file_catalog(&peer, cx);
+                        root.resume_peer_selection(&peer, window, cx);
                         if root.peer_ui.pending_create.as_ref() == Some(&peer)
                             && root.peers.selected == source::Source::Peer(peer.clone())
                         {

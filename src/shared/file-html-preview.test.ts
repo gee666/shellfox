@@ -37,4 +37,17 @@ describe('project HTML asset embedding', () => {
     expect(html).toContain('src="data:,"');
     expect(html).not.toContain('default-src *');
   });
+  it('neutralises markup that reaches the network without script', async () => {
+    const load = vi.fn(async (_path: string) => data('text/css', 'p{}'));
+    const html = await prepareFileHtml(['dns-prefetch', 'preconnect', 'prefetch', 'prerender', 'preload', 'modulepreload', 'PreConnect stylesheet', '']
+      .map(rel => `<link rel="${rel}" href="https://leak.example/${rel || 'none'}">`).join('')
+      + '<link rel="preload" href="local.css" as="style"><link rel="stylesheet" href="site.css"><link rel="icon" href="https://icon.example/x">'
+      + '<a href="#top" ping="https://ping.example/a">a</a><area href="#x" PING="https://ping.example/b"><img src="x.png" attributionsrc="https://attr.example/">'
+      + '<meta http-equiv="x-dns-prefetch-control" content="on"><meta http-equiv="Refresh" content="0;url=https://leak.example/r"><meta http-equiv="content-type" content="text/html; charset=utf-8">', load);
+    for (const leak of ['leak.example', 'ping.example', 'attr.example', 'x-dns-prefetch-control']) expect(html).not.toContain(leak);
+    expect(html).toContain('<link rel="stylesheet" href="data:text/css');
+    expect(html).toContain('<link rel="icon" href="https://icon.example/x">');
+    expect(html).toContain('http-equiv="content-type"');
+    expect(load).not.toHaveBeenCalledWith('local.css');
+  });
 });

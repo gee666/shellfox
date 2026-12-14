@@ -2,7 +2,7 @@
 
 ## Release installers
 
-Run `node scripts/package-rust.mjs` on the target OS and architecture. It reads the version from `package.json`, builds `shellfox` and `shellfox-cli` in release mode, and writes to `tmp/rust-installers/`. Set `CARGO_TARGET_DIR` to give the build its own cache. Use the Ghostty, Go, and Windows SDK prerequisites below. Windows also needs `pnpm install --frozen-lockfile --ignore-scripts` for the existing Squirrel tooling.
+Run `node scripts/package-rust.mjs` on the target OS and architecture. It reads the version from `package.json`, builds `shellfox` and `shellfox-cli` in release mode, and writes to `tmp/rust-installers/`. It first runs the [advisory gate](#security-policy) for both binaries and stops on an unreviewed vulnerability; install cargo-audit and run `fetch-db` as shown below. The report goes to `tmp/rust-installers-audit/`. Set `CARGO_TARGET_DIR` to give the build its own cache. Use the Ghostty, Go, and Windows SDK prerequisites below. Windows also needs `pnpm install --frozen-lockfile --ignore-scripts` for the existing Squirrel tooling.
 
 - Windows x64: `ShellfoxSetup.exe`, the `shellfox` Squirrel package and `RELEASES`, and a portable ZIP. Windows ARM64 packages are ZIP-only.
 - Linux x64 and ARM64: `shellfox_<version>_<arch>.deb` and a portable `.tar.gz`. The DEB retains `/usr/lib/shellfox/shellfox` so Electron can hand off to it.
@@ -18,7 +18,7 @@ Installed desktop builds default to `Shellfox/rust-v1/host` beneath the per-user
 
 ## Commands and prerequisites
 
-Use Node 24.22.1. Rust comes from `rust-toolchain.toml`, currently 1.97.1. Go must be exactly 1.27.3 for these packages. `SHELLFOX_GO` may select that executable. Dependency versions come from `Cargo.lock`, the Go helper's `go.mod` and `go.sum`, and Ghostty's retained signed archive manifest.
+Use Node 24.22.1. Rust comes from `rust-toolchain.toml`, currently 1.97.1. Go must be exactly 1.27.5 for these packages. `SHELLFOX_GO` may select that executable. Dependency versions come from `Cargo.lock`, the Go helper's `go.mod` and `go.sum`, and Ghostty's retained signed archive manifest.
 
 ```sh
 node --test scripts/rust-package.test.mjs
@@ -143,16 +143,16 @@ Supplemental inputs are in `scripts/rust-package-license-inputs.json` and `scrip
 
 ### Security policy
 
-`rust-package-security.mjs` uses cargo-audit 0.22.2 and a project-local RustSec database pinned at commit `4ef2df8e806a65e2f1ecc14f56f51249062b23d6`. Acquisition is explicit through `fetch-db`; audits use `--no-fetch`, reject a database commit older than 90 days and do not edit global advisory configuration. Missing/error JSON reports, advisory-ignore lists and severity filters fail closed. Update the pin before a release; a fixed snapshot can't cover later advisories.
+`rust-package-security.mjs` uses cargo-audit 0.22.2 and a project-local RustSec database pinned at commit `6413a3611e3b8c6c8aadd8a7cfb732a0f32cdc77`. Acquisition is explicit through `fetch-db`; audits use `--no-fetch`, reject a database commit older than 90 days and do not edit global advisory configuration. Missing/error JSON reports, advisory-ignore lists and severity filters fail closed. The release workflow runs the gate through `package-rust.mjs` on every package runner. Update the pin before a release; a fixed snapshot can't cover later advisories.
 
 ```sh
 node scripts/rust-package-security.mjs audit headless tmp/rust-package-security-headless
 node scripts/rust-package-security.mjs audit desktop tmp/rust-package-security-linux x86_64-unknown-linux-gnu
 ```
 
-The raw full-lock report and a selected-tree report are retained. Policy denies active normal/build vulnerabilities. Inactive optional lockfile findings are still listed and are not an advisory waiver; maintenance warnings are reported for review. Reports record the actual compiler host and audit the union of target/build-host OS and architecture constraints because cross-target analysis on Windows is not a native Linux/macOS build. The offline check does not check yanked status, the OS sysroot, Go vulnerabilities or runtime reachability within a linked crate.
+The raw full-lock report and a selected-tree report are retained. Policy denies active normal/build vulnerabilities unless `reviewedAdvisories` in `rust-package-security.mjs` lists that advisory for the exact package version, with the reason. Such findings stay in the report with that reason. Inactive optional lockfile findings are still listed and are not an advisory waiver; maintenance warnings are reported for review. Reports record the actual compiler host and audit the union of target/build-host OS and architecture constraints because cross-target analysis on Windows is not a native Linux/macOS build. The offline check does not check yanked status, the OS sysroot, Go vulnerabilities or runtime reachability within a linked crate.
 
-RSA `RUSTSEC-2023-0071` and crypto-bigint `RUSTSEC-2026-0387` remain inactive full-lock findings, not ignored exceptions. Desktop maintenance warnings remain visible. Go retains the existing per-target compiled-module inventory and `missingModuleRootLicenses` report. Ghostty retains its own notices and provenance, including supplemental uucode texts. Windows runtime notices are fetched from the exact .NET 10.0.16 tag and checked against pinned SHA-256 values before inclusion. Review all three inventories and any missing-text reports before distribution.
+RSA 0.9.10 `RUSTSEC-2023-0071` is an inactive full-lock finding (an unused optional dependency of ssh-key 0.6.7), not an exception. crypto-bigint 0.5.5 `RUSTSEC-2026-0387` and curve25519-dalek 4.1.3 `RUSTSEC-2026-0620` are reviewed: both come from ssh-key 0.6.7 in `shellfox-ssh`, and their fixes need the ssh-key 0.7 stack. Desktop maintenance warnings remain visible. Go retains the existing per-target compiled-module inventory and `missingModuleRootLicenses` report. Ghostty retains its own notices and provenance, including supplemental uucode texts. Windows runtime notices are fetched from the exact .NET 10.0.16 tag and checked against pinned SHA-256 values before inclusion. Review all three inventories and any missing-text reports before distribution.
 
 ## CI
 

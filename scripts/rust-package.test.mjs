@@ -14,7 +14,7 @@ test('release notices use only a supported SPDX license declared by the dependen
   assert.equal(standardLicense('MIT AND Apache-2.0'), null);
   assert.equal(standardLicense(undefined), null);
 });
-import { assertAdvisoryReport, assertDatabaseAge, classifyAdvisories } from './rust-package-security.mjs';
+import { advisoriesPass, assertAdvisoryReport, assertDatabaseAge, classifyAdvisories, reviewedAdvisories } from './rust-package-security.mjs';
 import { assertHeadlessFiles, assertHeadlessNames, fileHash, filesUnder, root, selectedBinaries, targets } from './rust-package-common.mjs';
 import { writeManifest } from './rust-package.mjs';
 import { writeLaunchers } from './rust-package-resources.mjs';
@@ -59,6 +59,24 @@ test('advisory report separates inactive optional lockfile entries from selected
   assert.equal(result.vulnerabilities[0].activeInSelectedTree, false);
   assert.equal(result.vulnerabilities[1].activeInSelectedTree, true);
   assert.equal(result.warnings[0].activeInSelectedTree, false);
+});
+
+test('a reviewed advisory passes only for its exact package version', () => {
+  const item = version => ({ package: { name: 'crate', version }, advisory: { id: 'RUSTSEC-X', title: 'fixture', url: null } });
+  const reviewed = [{ id: 'RUSTSEC-X', package: 'crate', version: '1.0.0', reason: 'no fix; unreachable' }];
+  const check = version => advisoriesPass(classifyAdvisories({ vulnerabilities: { list: [item(version)] }, warnings: {} }, new Set([`crate@${version}`]), reviewed));
+  assert.equal(check('1.0.0'), true);
+  assert.equal(check('1.0.1'), false);
+  assert.equal(advisoriesPass(classifyAdvisories({ vulnerabilities: { list: [item('1.0.0')] }, warnings: {} }, new Set(['crate@1.0.0']), [])), false);
+});
+
+test('every reviewed advisory names a package version still in Cargo.lock, with a reason', () => {
+  const locked = new Set(lockPackages(readFileSync(path.join(root, 'Cargo.lock'), 'utf8')).map(pkg => `${pkg.name}@${pkg.version}`));
+  for (const entry of reviewedAdvisories) {
+    assert.match(entry.id, /^RUSTSEC-\d{4}-\d{4}$/);
+    assert.ok(entry.reason.length > 40, `${entry.id} needs a reason`);
+    assert.ok(locked.has(`${entry.package}@${entry.version}`), `Remove stale review of ${entry.package}@${entry.version}`);
+  }
 });
 
 test('unavailable or filtered advisory data cannot become a passing audit', () => {

@@ -92,6 +92,14 @@ func TestOwnershipAndReachabilityFailClosed(t *testing.T) {
 	if peers := ownPeers(nil); peers == nil || len(peers) != 0 {
 		t.Fatal("nil status must give empty array")
 	}
+	// A peer-chosen hostname is cleaned, never a reason to drop the peer.
+	f := testNetwork()
+	for _, p := range f.status.Peer {
+		p.HostName = "\u202e" + strings.Repeat("x", 300)
+	}
+	if peers := ownPeers(f.status); len(peers) != 1 || peers[0].Hostname != strings.Repeat("x", 63) {
+		t.Fatalf("unsafe hostname not cleaned: %+v", peers)
+	}
 	if _, err := request(context.Background(), testNetwork(), noDial(t), "127.0.0.1", "/v1/request", "{}"); err == nil {
 		t.Fatal("IP accepted as ID")
 	}

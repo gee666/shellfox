@@ -18,7 +18,7 @@ it('runs inline and sibling HTML scripts in an opaque frame without native, pare
       try { localStorage.setItem('x','x'); document.body.dataset.storage='allowed'; } catch { document.body.dataset.storage='blocked'; }
       fetch('https://example.invalid/leak').then(()=>document.body.dataset.network='allowed').catch(()=>document.body.dataset.network='blocked');
       </script>`, async asset => asset === 'sibling.js' ? `data:text/javascript;base64,${btoa('window.sibling=41;')}` : null);
-    await page.setContent(filePreviewDocument(html, 'html', '#121212', '#eeeeee'));
+    await page.setContent(filePreviewDocument(html, 'html', '#121212', '#eeeeee', undefined, '', true, true));
     const child = page.frames().find(frame => frame !== page.mainFrame());
     expect(child).toBeDefined();
     if (!child) throw new Error('Missing preview frame');
@@ -29,6 +29,20 @@ it('runs inline and sibling HTML scripts in an opaque frame without native, pare
     expect(await child.locator('body').getAttribute('data-storage')).toBe('blocked');
     expect(await child.locator('body').getAttribute('data-bridge')).toBe('undefined');
     expect(external).toEqual([]);
+    await page.close();
+  } finally { await browser.close(); }
+}, 20_000);
+
+it('runs no HTML script until the user turns scripts on', async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(filePreviewDocument('<p id="state">idle</p><button id="run" onclick="this.textContent=1">Run</button><script>document.getElementById("state").textContent="ran"</script>', 'html', '#121212', '#eeeeee'));
+    const child = page.frames().find(frame => frame !== page.mainFrame());
+    if (!child) throw new Error('Missing preview frame');
+    await child.locator('#run').click();
+    expect(await child.locator('#state').textContent()).toBe('idle');
+    expect(await child.locator('#run').textContent()).toBe('Run');
     await page.close();
   } finally { await browser.close(); }
 }, 20_000);

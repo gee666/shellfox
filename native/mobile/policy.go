@@ -5,6 +5,7 @@ import (
 	"sort"
 
 	"shellfox.local/tailscale-helper/nethealth"
+	"shellfox.local/tailscale-helper/peername"
 	"tailscale.com/ipn/ipnstate"
 )
 
@@ -54,7 +55,7 @@ func ownPeers(st *ipnstate.Status) []peer {
 			}
 		}
 		if len(addresses) > 0 {
-			result = append(result, peer{string(p.ID), p.HostName, addresses, p.Online})
+			result = append(result, peer{string(p.ID), peername.Label(p.HostName, p.DNSName, string(p.ID)), addresses, p.Online})
 		}
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })

@@ -11,6 +11,9 @@ use tokio::sync::watch;
 const MAX_ASSETS: usize = 100;
 const MAX_ASSET_BYTES: usize = 8 * 1024 * 1024;
 const LIMIT_WARNING: &str = "Preview asset limit reached.";
+/// Page script can request endless distinct URLs; the list stops growing here.
+pub(super) const MAX_WARNINGS: usize = 50;
+const MORE_WARNING: &str = "More preview assets are unavailable.";
 
 pub(super) struct Page {
     pub document: Arc<[u8]>,
@@ -154,7 +157,7 @@ impl Page {
             }
             Err(error) => {
                 self.warnings
-                    .send_modify(|warnings| warnings.push(format!("{path}: {error}")));
+                    .send_if_modified(|warnings| add_warning(warnings, format!("{path}: {error}")));
                 None
             }
         };
@@ -171,11 +174,36 @@ impl Page {
 
     fn warn_once(&self, warning: &str) {
         self.warnings.send_if_modified(|warnings| {
-            let new = !warnings.iter().any(|old| old == warning);
-            if new {
-                warnings.push(warning.to_owned());
-            }
-            new
+            !warnings.iter().any(|old| old == warning) && add_warning(warnings, warning.to_owned())
         });
+    }
+}
+
+/// Adds a warning unless the list is full. Returns whether the list changed.
+fn add_warning(warnings: &mut Vec<String>, warning: String) -> bool {
+    match warnings.len() {
+        count if count < MAX_WARNINGS => warnings.push(warning),
+        MAX_WARNINGS => warnings.push(MORE_WARNING.to_owned()),
+        _ => return false,
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stops_adding_warnings_at_the_cap() {
+        let mut warnings = Vec::new();
+        for index in 0..MAX_WARNINGS {
+            assert!(add_warning(&mut warnings, format!("../{index}")));
+        }
+        assert!(add_warning(&mut warnings, "../next".into()));
+        assert_eq!(warnings.last().map(String::as_str), Some(MORE_WARNING));
+        for index in 0..1000 {
+            assert!(!add_warning(&mut warnings, format!("../late{index}")));
+        }
+        assert_eq!(warnings.len(), MAX_WARNINGS + 1);
     }
 }

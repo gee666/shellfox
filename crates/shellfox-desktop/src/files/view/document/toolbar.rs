@@ -22,7 +22,11 @@ pub(super) fn file_toolbar(
             .is_some_and(crate::files::image_editor::ImageEditor::dirty);
     let saving = files.saving();
     let path = path.to_owned();
-    let label = format!("{}{}", basename(&path), if dirty { " *" } else { "" });
+    let label = format!(
+        "{}{}",
+        crate::files::names::visible(basename(&path)),
+        if dirty { " *" } else { "" }
+    );
     div()
         .h(px(35.))
         .flex_shrink_0()
@@ -64,7 +68,10 @@ pub(super) fn file_toolbar(
                 } else {
                     palette.foreground
                 })
-                .tooltip(crate::assets::tooltip(path.clone(), palette))
+                .tooltip(crate::assets::tooltip(
+                    crate::files::names::visible(&path).into_owned(),
+                    palette,
+                ))
                 .child(label),
         )
         .when(files.opened_path().is_some(), |bar| {
@@ -175,9 +182,33 @@ pub(super) fn file_toolbar(
             },
         )
         .when_some(preview, |bar, preview| {
-            bar.child(preview_button(root, false, preview.showing, palette, cx))
-                .child(preview_button(root, true, preview.showing, palette, cx))
+            bar.when(preview.html() && preview.showing, |bar| {
+                bar.child(scripts_button(root, preview.scripts, palette, cx))
+            })
+            .child(preview_button(root, false, preview.showing, palette, cx))
+            .child(preview_button(root, true, preview.showing, palette, cx))
         })
+}
+
+fn scripts_button(
+    root: &Root,
+    on: bool,
+    palette: Palette,
+    cx: &mut Context<Root>,
+) -> impl IntoElement {
+    let label = "Run scripts";
+    Control::Scripts.wrap(
+        root,
+        label,
+        true,
+        None,
+        control("file-scripts", "code", palette)
+            .when(on, |button| {
+                button.bg(palette.hover).text_color(palette.accent)
+            })
+            .tooltip(crate::assets::tooltip(label, palette))
+            .on_click(cx.listener(|root, _, _, cx| root.toggle_file_scripts(cx))),
+    )
 }
 
 fn preview_button(

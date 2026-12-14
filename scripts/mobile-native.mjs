@@ -9,7 +9,7 @@ const scratch = path.join(root, 'tmp');
 const source = path.join(root, 'native/mobile');
 const output = path.join(scratch, 'mobile-native');
 export const mobileVersion = 'v0.0.0-20261011034528-197770444867';
-export const goVersion = '1.27.3';
+export const goVersion = '1.27.5';
 const exe = process.platform === 'win32' ? '.exe' : '';
 const cachedGo = path.join(scratch, 'go-toolchain/go/bin/go' + exe);
 const go = process.env.SHELLFOX_GO || (existsSync(cachedGo) ? cachedGo : 'go');

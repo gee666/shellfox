@@ -1,12 +1,14 @@
 //! Remote file DTOs. A path names a file on the approved host, never on this client.
 use crate::{validation::*, SessionId, TabId, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 const FILE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 pub fn path(value: &str) -> Result<(), ValidationError> {
     text(value, crate::PATH_UNITS)?;
-    let scheme = regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]+:").expect("constant regex");
-    ensure(!value.is_empty() && !value.contains("://") && !scheme.is_match(value))
+    static SCHEME: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)^[a-z][a-z0-9+.-]+:").expect("constant regex"));
+    ensure(!value.is_empty() && !value.contains("://") && !SCHEME.is_match(value))
 }
 pub fn revision(value: &str) -> Result<(), ValidationError> {
     ensure(
@@ -143,15 +145,7 @@ impl Validate for FileRead {
                 revision,
                 data_url,
             } => {
-                ensure(matches!(
-                    mime_type.as_str(),
-                    "image/png"
-                        | "image/jpeg"
-                        | "image/gif"
-                        | "image/webp"
-                        | "image/x-icon"
-                        | "image/avif"
-                ))?;
+                ensure(crate::PREVIEW_IMAGE_MIME_TYPES.contains(&mime_type.as_str()))?;
                 validate_data_url(data_url, mime_type, *size)?;
                 (path, mime_type, size, revision)
             }

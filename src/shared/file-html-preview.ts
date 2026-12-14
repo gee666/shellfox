@@ -4,6 +4,15 @@ type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
 export type PreviewAssetLoader = (assetPath: string) => Promise<string | null>;
 const MAX_ASSETS = 100;
+// Markup that reaches the network without script and outside CSP's reach:
+// resource hints, hyperlink pings, attribution requests and http-equiv overrides.
+const INERT_LINK_RELS = new Set(['stylesheet', 'alternate', 'icon', 'shortcut', 'apple-touch-icon']);
+const NETWORK_ATTRIBUTES = new Set(['ping', 'attributionsrc']);
+/** Only listed rel values keep a link. Others, such as preconnect or preload, may contact a host. */
+function inertLink(rel: string | undefined): boolean {
+  const tokens = rel?.toLowerCase().split(/[\t\n\f\r ]+/).filter(Boolean) ?? [];
+  return tokens.length > 0 && tokens.every(token => INERT_LINK_RELS.has(token));
+}
 
 function localPath(value: string, base = ''): string | null {
   const clean = value.trim();
@@ -73,10 +82,13 @@ export async function prepareFileHtml(html: string, load: PreviewAssetLoader): P
       const element: Element = node;
       if (element.tagName === 'base') { element.attrs = []; return; }
       const get = (name: string) => element.attrs.find(attr => attr.name === name);
-      // Files must not weaken the sandbox's CSP or refresh to a new document.
-      if (element.tagName === 'meta' && /^(?:content-security-policy|refresh)$/i.test(get('http-equiv')?.value ?? '')) {
+      // Files must not weaken the sandbox's CSP, refresh to a new document or re-enable DNS prefetch.
+      const httpEquiv = get('http-equiv');
+      if (element.tagName === 'meta' && httpEquiv && httpEquiv.value.trim().toLowerCase() !== 'content-type') {
         element.attrs = []; return;
       }
+      if (element.tagName === 'link' && !inertLink(get('rel')?.value)) { element.attrs = []; return; }
+      element.attrs = element.attrs.filter(attr => !NETWORK_ATTRIBUTES.has(attr.name));
       const style = get('style');
       if (style) style.value = await css(style.value, '');
       if (element.tagName === 'style') {

@@ -1,5 +1,10 @@
 use crate::{validation::*, EnvVar, Validate, ValidationError};
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+
+static CUSTOM_RULE_ID: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"^custom-[a-z0-9][a-z0-9-]*-[a-z0-9]+$").expect("constant regex")
+});
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -38,10 +43,9 @@ pub struct ProcessRule {
 }
 impl Validate for ProcessRule {
     fn validate(&self) -> Result<(), ValidationError> {
-        let custom =
-            regex::Regex::new(r"^custom-[a-z0-9][a-z0-9-]*-[a-z0-9]+$").expect("constant regex");
         ensure(
-            crate::ids::is_wire_id(&self.id) || self.id.len() <= 120 && custom.is_match(&self.id),
+            crate::ids::is_wire_id(&self.id)
+                || self.id.len() <= 120 && CUSTOM_RULE_ID.is_match(&self.id),
         )?;
         title(&self.label)?;
         ensure(self.executable_basenames.len() + self.executable_paths.len() > 0)?;

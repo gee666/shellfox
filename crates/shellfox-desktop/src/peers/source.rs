@@ -1,6 +1,6 @@
 //! Window selection/cache identity. A peer catalog is never a local Snapshot.
 use anyhow::{Result, anyhow};
-use shellfox_protocol::{AuthenticatedPeerId, ManagerSnapshot, SessionId, TabDto, TabId, Validate};
+use shellfox_protocol::{AuthenticatedPeerId, ManagerSnapshot, SessionId, TabDto, TabId};
 use shellfox_service::remote::native::RemotePeer;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -181,18 +181,16 @@ impl PeerSources {
         self.phase(&cycle, Phase::Reconnecting, Some(error.into()));
         Some(cycle)
     }
-    pub fn catalog(
-        &mut self,
-        cycle: &PeerCycle,
-        snapshot: ManagerSnapshot,
-    ) -> anyhow::Result<bool> {
-        snapshot.validate()?;
+    /// Applies a catalog read. The reply decoder already validated it, off the
+    /// UI thread; validating again here would double the cost on this thread.
+    /// Returns whether the catalog was taken.
+    pub fn catalog(&mut self, cycle: &PeerCycle, snapshot: ManagerSnapshot) -> bool {
         let Some(state) = self
             .peers
             .get_mut(&cycle.peer)
             .filter(|state| state.cycle == cycle.generation && state.phase == Phase::Connected)
         else {
-            return Ok(false);
+            return false;
         };
         if state.catalog_cycle == Some(cycle.generation)
             && state
@@ -200,7 +198,7 @@ impl PeerSources {
                 .as_ref()
                 .is_some_and(|old| old.revision > snapshot.revision)
         {
-            return Ok(false);
+            return false;
         }
         let session = state
             .selected_session
@@ -225,7 +223,7 @@ impl PeerSources {
         }
         state.snapshot = Some(snapshot);
         state.catalog_cycle = Some(cycle.generation);
-        Ok(true)
+        true
     }
     pub fn select(
         &mut self,

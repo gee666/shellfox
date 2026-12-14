@@ -6,7 +6,7 @@ use shellfox_protocol::{
     OutboundTransport, PairResponse, PollResponse, Reply, Request, RequestLimits, TransportError,
     TransportFuture,
 };
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 #[cfg(test)]
 mod interop_tests;
@@ -37,7 +37,7 @@ impl OutboundTransport for Transport {
 }
 
 pub struct V1Binding {
-    client: Client<Transport>,
+    client: Arc<Client<Transport>>,
     port: super::attached::AttachedLocal,
     slots: super::peer_slots::PeerSlots,
     pairing: tokio::sync::Mutex<()>,
@@ -64,7 +64,8 @@ impl V1Binding {
                 || "Access declined or revoked.".into(),
                 |error| error.message,
             ))),
-            _ => value::<PairResponse>(self.client.pair().await?).map(|_| ()),
+            _ => value::<PairResponse>(self.offload(|c| async move { c.pair().await }).await??)
+                .map(|_| ()),
         }
     }
 
@@ -75,7 +76,7 @@ impl V1Binding {
     }
 
     pub(crate) async fn poll(&self) -> Result<PollResponse> {
-        value(self.client.poll().await?)
+        value(self.offload(|c| async move { c.poll().await }).await??)
     }
 
     pub async fn v1_snapshot(&self) -> Result<ManagerSnapshot> {
@@ -93,7 +94,10 @@ impl V1Binding {
 
     pub(crate) async fn v1_reply<R: Request>(&self, request: &R) -> Result<Reply<R::Response>> {
         let _slot = self.slots.acquire(self.port.reactor()).await?;
-        Ok(self.client.execute(request).await?)
+        let request = request.clone();
+        Ok(self
+            .offload(|c| async move { c.execute(&request).await })
+            .await??)
     }
 
     pub(crate) async fn v1_reply_with_connection<R: Request>(
@@ -102,10 +106,25 @@ impl V1Binding {
         request: &R,
     ) -> Result<Reply<R::Response>> {
         let _slot = self.slots.acquire(self.port.reactor()).await?;
+        let request = request.clone();
         Ok(self
-            .client
-            .execute_with_connection(connection, request)
-            .await?)
+            .offload(move |c| async move { c.execute_with_connection(connection, &request).await })
+            .await??)
+    }
+
+    /// Runs one client call, including the decode and validation of its reply,
+    /// on the peer runtime so only the finished value reaches the UI thread.
+    /// Dropping the returned future aborts the call, as dropping it inline did.
+    async fn offload<T, F>(&self, call: impl FnOnce(Arc<Client<Transport>>) -> F) -> Result<T>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let task = self.port.peer_work().spawn(call(self.client.clone()));
+        super::attached::RequestTask(task)
+            .wait()
+            .await
+            .map_err(|_| anyhow!("Peer request stopped."))
     }
 
     pub(crate) fn with_connection<T>(
@@ -118,7 +137,10 @@ impl V1Binding {
 
     pub async fn disconnect(&self) -> Result<()> {
         let _pairing = self.pairing.lock().await;
-        value::<Disconnected>(self.client.disconnect().await?)?;
+        value::<Disconnected>(
+            self.offload(|c| async move { c.disconnect().await })
+                .await??,
+        )?;
         Ok(())
     }
 }
@@ -154,7 +176,11 @@ impl super::HostClient {
     /// Creates an unpaired view. Keep it for subsequent calls to the same peer.
     pub fn peer_v1(&self, peer: AuthenticatedPeerId) -> V1Binding {
         let changes = Arc::new(tokio::sync::watch::channel(0u64).0);
-        let client = Client::new(peer, ClientId::new_v4(), Transport(self.port.clone()));
+        let client = Arc::new(Client::new(
+            peer,
+            ClientId::new_v4(),
+            Transport(self.port.clone()),
+        ));
         let wake = changes.clone();
         client.set_state_waker(Some(Arc::new(move || {
             wake.send_modify(|count| *count = count.wrapping_add(1));

@@ -147,7 +147,9 @@ pub(crate) fn validate_revision(value: &str) -> Result<()> {
 #[cfg(test)]
 mod snapshot_tests;
 
-pub(crate) fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+/// The previewable image type named by the file's magic bytes. Viewers use it to
+/// check a MIME type declared by an untrusted host against the content.
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
     } else if bytes.starts_with(&[255, 216, 255]) {

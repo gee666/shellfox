@@ -10,7 +10,7 @@ import { runGoTests } from './go-test.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 export const helperProtocolVersion = 2;
 export const tailscaleVersion = '1.104.2';
-export const goVersion = '1.27.3';
+export const goVersion = '1.27.5';
 const platforms = { win32: 'windows', darwin: 'darwin', linux: 'linux' };
 const architectures = { x64: 'amd64', arm64: 'arm64' };
 const source = path.join(root, 'native/tailscale');

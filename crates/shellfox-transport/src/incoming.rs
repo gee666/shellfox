@@ -54,15 +54,11 @@ pub fn verify_peer(
         body,
     );
     mac.verify_slice(&signature).ok()?;
-    let identity: PeerIdentity =
+    let mut identity: PeerIdentity =
         serde_json::from_slice(&URL_SAFE_NO_PAD.decode(headers.peer).ok()?).ok()?;
     crate::AuthenticatedPeerId::new(&identity.id).ok()?;
-    if identity.hostname.is_empty()
-        || identity.hostname.len() > 253
-        || identity.hostname.chars().any(char::is_control)
-    {
-        return None;
-    }
+    // The hostname is peer-chosen and shown in approval prompts.
+    identity.hostname = crate::peer_label::peer_label(&identity.hostname, &identity.id);
     Some(identity)
 }
 
@@ -99,6 +95,38 @@ mod tests {
             body,
             now,
         )
+    }
+    #[test]
+    fn peer_chosen_hostnames_are_cleaned_not_rejected() {
+        let long = "x".repeat(300);
+        for (hostname, want) in [
+            ("evil\u{202E}gnp.exe", "evilgnp.exe"),
+            ("", "device-n-peer"),
+            ("\t\u{200B}", "device-n-peer"),
+            (long.as_str(), &long[..63]),
+        ] {
+            let peer = URL_SAFE_NO_PAD.encode(
+                serde_json::to_vec(&serde_json::json!({"id":"n-peer","hostname":hostname}))
+                    .unwrap(),
+            );
+            let mut mac = Hmac::<Sha256>::new_from_slice(&[b'b'; 32]).unwrap();
+            update_message(&mut mac, "1700000000123", &peer, "POST", "/v1/pair", b"{}");
+            let signature = hex::encode(mac.finalize().into_bytes());
+            let identity = verify_peer(
+                &[b'b'; 32],
+                SignedHeaders {
+                    peer: &peer,
+                    timestamp: "1700000000123",
+                    signature: &signature,
+                },
+                "POST",
+                "/v1/pair",
+                b"{}",
+                1700000000123,
+            )
+            .unwrap();
+            assert_eq!(identity.hostname, want);
+        }
     }
     #[test]
     fn existing_go_and_node_hmac_vector() {

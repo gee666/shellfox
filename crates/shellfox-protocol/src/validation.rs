@@ -1,5 +1,11 @@
 use crate::ValidationError;
-use std::collections::HashSet;
+use std::{collections::HashSet, sync::LazyLock};
+
+// Peer replies can hold tens of thousands of paths, so patterns compile once.
+static WSL_UNC: LazyLock<regex::Regex> = LazyLock::new(|| {
+    regex::Regex::new(r"(?i)^\\\\(?:wsl\.localhost|wsl\$)\\[^\\/]+(?:\\.*)?$")
+        .expect("constant regex")
+});
 
 pub fn optional<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
 where
@@ -64,9 +70,7 @@ pub fn cwd(value: &str) -> Result<(), ValidationError> {
         && bytes[0].is_ascii_alphabetic()
         && bytes[1] == b':'
         && matches!(bytes[2], b'/' | b'\\');
-    let wsl = regex::Regex::new(r"(?i)^\\\\(?:wsl\.localhost|wsl\$)\\[^\\/]+(?:\\.*)?$")
-        .expect("constant regex")
-        .is_match(value);
+    let wsl = WSL_UNC.is_match(value);
     ensure(wsl || (unix || drive) && !value.starts_with("\\\\") && !value.contains("://"))
 }
 pub fn count(value: u64) -> Result<(), ValidationError> {

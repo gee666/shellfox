@@ -6,9 +6,21 @@ import { treePackages } from './rust-package-audit.mjs';
 import { compilerHost, fileHash, nativeTarget, root, run, scratchRoot, sha256, targets } from './rust-package-common.mjs';
 
 export const auditVersion = '0.22.2';
-export const advisoryDbCommit = '4ef2df8e806a65e2f1ecc14f56f51249062b23d6';
+export const advisoryDbCommit = '6413a3611e3b8c6c8aadd8a7cfb732a0f32cdc77';
 const database = path.join(scratchRoot, 'rust-package-advisory-db');
 const databaseUrl = 'https://github.com/RustSec/advisory-db.git';
+
+// Reviewed vulnerabilities in the shipped tree that have no compatible fix.
+// Each entry names one exact package version, so a lockfile change drops it
+// back into review. Never pass these to cargo audit's own ignore list.
+export const reviewedAdvisories = [
+  { id: 'RUSTSEC-2026-0387', package: 'crypto-bigint', version: '0.5.5',
+    reason: 'Fixed only in 0.7.6+, which the elliptic-curve 0.13 stack under ssh-key 0.6.7 (shellfox-ssh key import) cannot use. ' +
+      'shellfox-ssh uses it only to check a local key once on import; no remote peer can time it. Drop when shellfox-ssh moves to ssh-key 0.7.' },
+  { id: 'RUSTSEC-2026-0620', package: 'curve25519-dalek', version: '4.1.3',
+    reason: '4.x selects the affected AVX-512 backend only when built with a nightly compiler; releases use the stable toolchain in rust-toolchain.toml. ' +
+      'Fixed only in 5.1.0, which ed25519-dalek 2.2.0 (ssh-key 0.6.7, shellfox-ssh) cannot use.' },
+];
 
 export function fetchAdvisories() {
   mkdirSync(scratchRoot, { recursive: true });
@@ -44,17 +56,21 @@ export function assertDatabaseAge(timestamp, now = Date.now()) {
 const targetOs = triple => triple.includes('windows') ? 'windows' : triple.includes('darwin') ? 'macos' : 'linux';
 const targetArch = triple => triple.startsWith('aarch64') ? 'aarch64' : 'x86_64';
 
-export function classifyAdvisories(report, active) {
+export function classifyAdvisories(report, active, reviewed = reviewedAdvisories) {
   const classify = item => ({
     id: item.advisory.id, package: item.package.name, version: item.package.version,
     title: item.advisory.title, url: item.advisory.url,
     activeInSelectedTree: active.has(`${item.package.name}@${item.package.version}`),
+    reviewed: reviewed.find(entry => entry.id === item.advisory.id && entry.package === item.package.name &&
+      entry.version === item.package.version)?.reason ?? null,
   });
   return {
     vulnerabilities: (report.vulnerabilities?.list ?? []).map(classify),
     warnings: Object.entries(report.warnings ?? {}).flatMap(([kind, items]) => items.map(item => ({ kind, ...classify(item) }))),
   };
 }
+
+export const advisoriesPass = findings => !findings.vulnerabilities.some(item => item.activeInSelectedTree && !item.reviewed);
 
 export function auditSecurity({ packages, target, output }) {
   if (!new RegExp(`\\b${auditVersion.replaceAll('.', '\\.')}\\b`).test(run('cargo', ['audit', '--version']))) {
@@ -91,13 +107,13 @@ export function auditSecurity({ packages, target, output }) {
     format: 'shellfox-rust-security-audit-v1', tool: `cargo-audit ${auditVersion}`, advisoryDbCommit,
     cargoLockSha256: fileHash(path.join(root, 'Cargo.lock')), target, buildHost, packages, operatingSystems, architectures,
     edges: ['normal', 'build'], selectedTreeSha256: sha256([...active].sort().join('\n')),
-    policy: { activeVulnerabilities: 'deny', inactiveLockfileFindings: 'retain, not a waiver', maintenanceWarnings: 'report' },
+    policy: { activeVulnerabilities: 'deny unless reviewed for this exact version', inactiveLockfileFindings: 'retain, not a waiver', maintenanceWarnings: 'report' },
     yankedCheck: false, legalApproval: false,
     ...findings,
-    passed: !findings.vulnerabilities.some(item => item.activeInSelectedTree),
+    passed: advisoriesPass(findings),
   };
   writeFileSync(path.join(output, 'security-audit.json'), JSON.stringify(report, null, 2) + '\n');
-  if (!report.passed) throw new Error('Active selected dependency has a RustSec vulnerability. See security-audit.json; no advisory was ignored.');
+  if (!report.passed) throw new Error('Active selected dependency has an unreviewed RustSec vulnerability. See security-audit.json.');
   return report;
 }
 

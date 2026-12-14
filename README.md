@@ -90,7 +90,7 @@ Settings > SSH stores SSH profiles and imports PuTTY sessions. `shellfox ssh` op
 
 ## Development
 
-You need Rust 1.97.1 (from `rust-toolchain.toml`), Node 24.22.1, pnpm, and Go 1.27.3 or newer for the Tailscale helper. Windows also needs Visual Studio C++ tools and the Windows SDK. Run on the target OS; there is no cross-compilation.
+You need Rust 1.97.1 (from `rust-toolchain.toml`), Node 24.22.1, pnpm, and Go 1.27.5 or newer for the Tailscale helper. Windows also needs Visual Studio C++ tools and the Windows SDK. Run on the target OS; there is no cross-compilation.
 
 ```sh
 pnpm install --frozen-lockfile

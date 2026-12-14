@@ -32,7 +32,7 @@ impl HtmlPreview {
         Self
     }
 
-    pub fn render(&self, _: &Surface, _: Palette, _: &SemanticFrame) -> AnyElement {
+    pub fn render(&self, _: &Surface, _: bool, _: Palette, _: &SemanticFrame) -> AnyElement {
         div().into_any_element()
     }
 }

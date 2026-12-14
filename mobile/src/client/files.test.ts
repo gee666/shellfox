@@ -64,3 +64,26 @@ it('opens the host home without a running session', async () => {
   expect(await client.files.list({ path: '~' })).toMatchObject({ ok: true });
   expect(JSON.parse(transport.calls('/v1/request')[0]).payload).toEqual({ path: '~' });
 });
+it('refuses an image preview whose content is not the declared type or is too large', async () => {
+  const pngHeader = (side: number) => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]), Buffer.from('IHDR'), Buffer.from([side >>> 24, (side >>> 16) & 255, (side >>> 8) & 255, side & 255]), Buffer.from([0, 0, 0, 1, 8, 6, 0, 0, 0])]);
+  const replies: Array<{ mimeType: string; body: Buffer }> = [
+    { mimeType: 'image/png', body: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///etc/passwd"/></svg>') },
+    { mimeType: 'image/png', body: pngHeader(40000) },
+    { mimeType: 'image/png', body: pngHeader(16) },
+  ];
+  let reply = replies[0]!;
+  transport.operation = async body => {
+    const { method } = JSON.parse(body);
+    if (method === 'beginFileRead') return JSON.stringify(success({ transferId, path: '/work/a.png', size: reply.body.length, revision, kind: 'image', mimeType: reply.mimeType, chunkBytes: FILE_CHUNK_BYTES }));
+    if (method === 'readFileChunk') return JSON.stringify(success({ offset: reply.body.length, data: reply.body.toString('base64'), eof: true }));
+    return JSON.stringify(success({ cancelled: true }));
+  };
+  const image = { ...location, path: '/work/a.png' };
+  expect(await client.files.read(image)).toMatchObject({ ok: false, error: { code: 'UNSUPPORTED', message: expect.stringContaining('declared type') } });
+  reply = replies[1]!;
+  expect(await client.files.read(image)).toMatchObject({ ok: false, error: { message: expect.stringContaining('too large') } });
+  reply = replies[2]!;
+  expect(await client.files.read(image)).toMatchObject({ ok: true, value: { kind: 'image', mimeType: 'image/png' } });
+  reply = { mimeType: 'image/gif', body: pngHeader(16) };
+  expect(await client.files.readAsset({ ...image, assetPath: 'b.gif' })).toMatchObject({ ok: false });
+});

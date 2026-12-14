@@ -1,24 +1,24 @@
-use super::markdown_image::MarkdownImage;
+pub(super) use super::markdown_image::Images;
 use crate::{
     chrome::text_selection::Selection, files::DocumentBackend, root::Root, theme::Palette,
 };
-use gpui::{AnyElement, ClickEvent, Context, Entity, FontWeight, StyledText, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, StyledText, div, prelude::*, px};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 mod anchors;
 mod blocks;
 mod inline;
-use std::collections::HashMap;
-pub(super) type Images = HashMap<(String, String), Entity<MarkdownImage>>;
-
 #[derive(Default)]
 pub(super) struct Markdown(Vec<Node>, anchors::Anchors, Selection);
+
+/// Parsed blocks, built off the UI thread.
+pub(super) struct Blocks(Vec<Node>);
 
 enum Node {
     Group(Tag<'static>, Vec<Node>),
     Atom(Event<'static>),
 }
 
-impl Markdown {
+impl Blocks {
     pub fn parse(source: &str) -> Self {
         let mut root = Vec::new();
         let mut stack = Vec::new();
@@ -46,7 +46,13 @@ impl Markdown {
                 .map_or(&mut root, |(_, children)| children)
                 .push(node);
         }
-        Self(root, Default::default(), Default::default())
+        Self(root)
+    }
+}
+
+impl Markdown {
+    pub fn new(Blocks(nodes): Blocks) -> Self {
+        Self(nodes, Default::default(), Default::default())
     }
 
     pub fn render(
@@ -141,20 +147,9 @@ impl Renderer<'_, '_> {
     }
 
     fn inline_image(&mut self, source: String, alt: String, link: Option<String>) -> AnyElement {
-        let key = (source, alt);
         let asset = self
             .images
-            .entry(key.clone())
-            .or_insert_with(|| {
-                MarkdownImage::load(
-                    self.backend.clone(),
-                    self.document_path.to_owned(),
-                    key.0,
-                    key.1,
-                    self.cx,
-                )
-            })
-            .clone();
+            .get_or_load(self.backend, self.document_path, source, alt, self.cx);
         let image = div().min_w_0().max_w_full().child(asset);
         if let Some(link) = link {
             let activate = self.link_handler();

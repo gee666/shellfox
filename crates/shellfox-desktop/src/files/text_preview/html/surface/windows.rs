@@ -19,6 +19,14 @@ use ::windows::{
 use raw_window_handle::{HandleError, Win32WindowHandle, WindowHandle};
 use std::{num::NonZeroIsize, path::PathBuf, rc::Weak};
 
+/// wry's defaults (no mini menu, PDF UI or SmartScreen lookups), plus no egress
+/// for the previewed page: the resolver rule fails every host, IP literals
+/// included, and WebRTC gets no UDP. Preview content arrives through
+/// WebResourceRequested and needs neither. Tested in `egress_tests.rs`.
+pub(super) const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --host-resolver-rules=\"MAP * ~NOTFOUND\" \
+    --webrtc-ip-handling-policy=disable_non_proxied_udp";
+
 // GPUI draws above its child HWNDs in DirectComposition. This owned popup is
 // above the preview pane without changing the main window's rendering mode.
 pub(super) struct Popup {
@@ -227,7 +235,7 @@ pub(super) fn schedule(
     window: &Window,
     weak: Weak<RefCell<State>>,
     bounds: Bounds<Pixels>,
-    page: Arc<Page>,
+    page: Document,
     profile_parent: PathBuf,
     cx: &mut gpui::App,
 ) {

@@ -161,10 +161,12 @@ impl HelperTransport {
             if peers.peers.len() > 1000 {
                 return Err(HelperError::Protocol);
             }
-            for peer in &peers.peers {
-                peer.validate()?;
-            }
-            Ok(peers.peers)
+            // Peer-chosen field contents never stop the helper.
+            Ok(peers
+                .peers
+                .into_iter()
+                .filter_map(NetworkPeer::sanitized)
+                .collect())
         })();
         if parsed.is_err() {
             self.invalidate().await?;

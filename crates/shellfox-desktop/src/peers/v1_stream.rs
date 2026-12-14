@@ -2,10 +2,21 @@ use super::*;
 use crate::{host_client::peer_v1::V1Binding, terminal::TerminalView};
 use shellfox_client::ConnectionStatus;
 use shellfox_protocol::{HostEvent, TerminalEvent};
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 /// Bounds what a peer host can make the sidebar remember.
 const MAX_ACTIVITY: usize = 4096;
+/// Shortest time between two poll starts. A host that answers its long poll at
+/// once could otherwise keep this thread busy applying batches.
+const MIN_POLL_INTERVAL: Duration = Duration::from_millis(20);
+
+/// How long to wait before the next poll, given when the last one started.
+fn poll_pacing(started: Instant, now: Instant) -> Duration {
+    MIN_POLL_INTERVAL.saturating_sub(now.saturating_duration_since(started))
+}
 
 impl Root {
     pub(crate) fn peer_tab_busy(&self, peer: &AuthenticatedPeerId, tab: TabId) -> Option<bool> {
@@ -157,9 +168,11 @@ impl Root {
                         }
                         if binding.connect().await.is_ok() {
                             let connection = binding.state().connection_id;
+                            let started = Instant::now();
                             if let Ok(poll) = binding.poll().await {
-                                // The host long poll already waits for events,
-                                // so a successful batch re-polls immediately.
+                                // The host long poll already waits for events, so a
+                                // successful batch re-polls once the floor has passed.
+                                retry = poll_pacing(started, Instant::now());
                                 if binding.state().connection_id != connection {
                                     continue;
                                 }
@@ -290,5 +303,24 @@ impl Root {
         self.peer_ui.v1_streams.remove(peer);
         self.peer_ui.v1_views.retain(|(id, _), _| id != peer);
         self.peer_ui.v1_activity.retain(|(id, _), _| id != peer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_instant_reply_waits_out_the_poll_floor_and_a_long_poll_does_not() {
+        let start = Instant::now();
+        assert_eq!(poll_pacing(start, start), MIN_POLL_INTERVAL);
+        assert_eq!(
+            poll_pacing(start, start + Duration::from_millis(5)),
+            MIN_POLL_INTERVAL - Duration::from_millis(5)
+        );
+        assert_eq!(
+            poll_pacing(start, start + Duration::from_secs(25)),
+            Duration::ZERO
+        );
     }
 }

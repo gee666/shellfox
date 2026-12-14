@@ -20,6 +20,8 @@ pub use http_status::HttpResponse;
 #[cfg(feature = "host-auth")]
 pub mod incoming;
 #[cfg(feature = "host-auth")]
+mod peer_label;
+#[cfg(feature = "host-auth")]
 mod secret;
 #[cfg(feature = "host-auth")]
 pub use secret::Secret;

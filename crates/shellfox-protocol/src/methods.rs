@@ -1,9 +1,12 @@
 use crate::{validation::*, *};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
-/// Implementations are sealed to the verified remote allowlist.
-pub trait Request: private::Sealed + Serialize + DeserializeOwned + Validate {
-    type Response: DeserializeOwned + Serialize + Validate;
+/// Implementations are sealed to the verified remote allowlist. Requests and
+/// replies are plain owned values, so a caller can hand them to another thread.
+pub trait Request:
+    private::Sealed + Serialize + DeserializeOwned + Validate + Clone + Send + Sync + 'static
+{
+    type Response: DeserializeOwned + Serialize + Validate + Send + 'static;
     const METHOD: &'static str;
     const LEGACY_UPLOAD: bool = false;
     fn validate_wire(&self) -> Result<(), ValidationError> {

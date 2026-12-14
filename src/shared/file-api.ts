@@ -4,6 +4,7 @@ import type { FileTransferApi, FileTransferInput } from './file-transfer-contrac
 import { decodeFileUtf8, isWellFormedFileText } from './file-utf8';
 import { FILE_CHUNK_BYTES } from './file-transfer-schemas';
 import { FILE_IMAGE_BYTES, FILE_TEXT_BYTES, fileReadSchema, fileAssetSchema, fileLocationSchema, fileEditorWriteSchema, fileEditorImageWriteSchema, fileAssetRequestSchema } from './file-schemas';
+import { previewImageProblem } from './file-image-check';
 
 export interface FileWire extends FileTransferApi { list: FileApi['list'] }
 export function encodeFileChunk(bytes: Uint8Array): string {
@@ -67,6 +68,10 @@ export function createFileApi(wire: FileWire): FileApi & FileTransferApi {
         if (part.length > FILE_CHUNK_BYTES || part.length + offset !== chunk.value.offset || chunk.value.offset > size || chunk.value.eof !== (chunk.value.offset === size) || (!part.length && !chunk.value.eof)) return failure('INTERNAL', 'Invalid preview chunk.');
         bytes.set(part, offset); offset = chunk.value.offset; if (chunk.value.eof) break;
       } while (offset < size);
+      // SVG assets only reach an <img> in the sandboxed preview, where they load nothing.
+      const image = kind === 'image' && assetPath === undefined || assetPath !== undefined && mimeType.startsWith('image/') && mimeType !== 'image/svg+xml';
+      const problem = image ? previewImageProblem(mimeType, bytes) : null;
+      if (problem) return failure('UNSUPPORTED', problem);
       if (assetPath !== undefined) return success(fileAssetSchema.parse({ mimeType, size, dataUrl: `data:${mimeType};base64,${encodeFileChunk(bytes)}` }));
       if (kind === 'text') return success(fileReadSchema.parse({ kind, path, size, mimeType, revision, text: decodeFileUtf8(bytes) }));
       return success(fileReadSchema.parse({ kind, path, size, mimeType, revision, dataUrl: `data:${mimeType};base64,${encodeFileChunk(bytes)}` }));

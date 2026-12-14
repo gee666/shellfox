@@ -31,12 +31,7 @@ impl PeerDocumentBackend {
                 header.size <= shellfox_files::TRANSFER_IMAGE_BYTES,
                 "Image and asset preview is limited to 64 MiB. Use Download for larger files."
             );
-            let mut bytes = Vec::with_capacity(header.size as usize);
-            self.receive_chunks(&mut cursor, cancel, |data, _| {
-                bytes.extend_from_slice(data);
-                Ok(())
-            })
-            .await?;
+            let bytes = self.receive_all(&mut cursor, cancel).await?;
             ensure!(
                 bytes.len() as u64 == header.size,
                 "Peer asset length changed."
@@ -98,6 +93,21 @@ impl PeerDocumentBackend {
         self.check_cancel(cancel)
     }
 
+    /// The buffer grows with the data received, not with the size the host declared.
+    async fn receive_all(
+        &self,
+        cursor: &mut FileReadCursor,
+        cancel: &EditorCancellation,
+    ) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.receive_chunks(cursor, cancel, |data, _| {
+            bytes.extend_from_slice(data);
+            Ok(())
+        })
+        .await?;
+        Ok(bytes)
+    }
+
     async fn read_preview(
         &self,
         cursor: &mut FileReadCursor,
@@ -132,12 +142,7 @@ impl PeerDocumentBackend {
             ),
         };
         ensure!(size <= limit, "{error}");
-        let mut bytes = Vec::with_capacity(size as usize);
-        self.receive_chunks(cursor, cancel, |data, _| {
-            bytes.extend_from_slice(data);
-            Ok(())
-        })
-        .await?;
+        let bytes = self.receive_all(cursor, cancel).await?;
         ensure!(bytes.len() as u64 == size, "Peer document length changed.");
         if kind == wire::FileReadKind::Image {
             return Ok(ReadResult::Image {

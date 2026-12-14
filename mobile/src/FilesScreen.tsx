@@ -10,7 +10,7 @@ import { FilePathSheet } from './FilePathSheet';
 import { Prompt } from './Prompt';
 import { FileToolbar, FILE_MODAL_ORIENTATIONS } from './FileToolbar';
 import { FileTransferBar } from './FileTransferBar';
-import { remoteFileName } from './file-transfer';
+import { remoteFileName, visibleFileName } from './download-name';
 import { textPreviewKind } from './file-preview-document';
 import { useFileBrowser } from './useFileBrowser';
 import { Note, useUi } from './ui';
@@ -52,6 +52,8 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
   const [menuOpen, setMenuOpen] = useState(false);
   const [newFileOpen, setNewFileOpen] = useState(false);
   const [offlineDismissed, setOfflineDismissed] = useState(false);
+  // HTML previews run no scripts until the user turns them on for the open file.
+  const [scriptsFor, setScriptsFor] = useState<string | null>(null);
   useEffect(() => {
     if (props.visible === false) browser.restoreOffset.current = browser.scrollOffset.current;
   }, [props.visible, browser.restoreOffset, browser.scrollOffset]);
@@ -71,7 +73,10 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
   const editable = text || file?.kind === 'image' && /^(?:image\/png|image\/jpeg|image\/webp)$/.test(file.mimeType);
   const editing = !!editable && mode === 'edit';
   const imageEditing = file?.kind === 'image' && editing;
-  const title = remoteFileName(browser.canonicalPath);
+  const htmlPreview = text && mode === 'read' && textPreviewKind(file.path, file.mimeType) === 'html';
+  const scripts = htmlPreview && scriptsFor === file.path;
+  useEffect(() => { setScriptsFor(null); }, [file?.path]);
+  const title = visibleFileName(remoteFileName(browser.canonicalPath));
   const canTransfer = props.available && browser.transfer.supported && !!(fileOpen ? browser.target : browser.uploadFolder);
   const canCopy = !!browser.target && !browser.busy && !browser.clipboard.copying;
   const showPath = () => { Keyboard.dismiss(); browser.setPath(browser.canonicalPath); setPathOpen(true); };
@@ -96,6 +101,7 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
     ...(fileOpen && editable ? [{ label: mode === 'edit' ? file?.kind === 'image' ? 'Preview image' : 'Read file' : text ? 'Edit source' : 'Edit image',
       action: () => browser.changeMode(mode === 'edit' ? 'read' : 'edit'), disabled: blocked }] : []),
     ...(text && textPreviewKind(file.path, file.mimeType) !== 'code' ? [{ label: 'View code', action: () => browser.changeMode('code'), disabled: blocked }] : []),
+    ...(htmlPreview ? [{ label: scripts ? 'Stop scripts' : 'Run scripts', action: () => setScriptsFor(scripts ? null : file.path) }] : []),
     ...(text ? [{ label: browser.wrapLines ? 'Unwrap lines' : 'Wrap lines', action: () => browser.setWrapLines(!browser.wrapLines) }] : []),
     ...(fileOpen ? [{ label: 'Download selected file', action: download, disabled: !canTransfer || blocked }] : []),
     { label: fileOpen ? 'Reload' : 'Refresh', action: browser.reload, disabled: blocked || !props.available },
@@ -115,7 +121,7 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
       download={download} upload={upload} refresh={browser.reload} more={showMenu} save={() => { void browser.save(); }} />}
     {fileOpen ? file && !browser.busy ? <FileContent key={file.path} file={file} draft={browser.draft} setDraft={browser.setDraft}
       saving={browser.saving || browser.transfer.running} mode={mode === 'edit' && !editable ? 'read' : mode} wrapLines={browser.wrapLines} openRequest={browser.initialPosition}
-      previewHtml={browser.preview.html} previewLoading={browser.preview.loading} onPreviewError={browser.report}
+      previewHtml={browser.preview.html} previewLoading={browser.preview.loading} scripts={scripts} onPreviewError={browser.report}
       imageEditor={{ draftScope: browser.imageScope, onSave: browser.saveImage, onDirtyChange: browser.imageDirty,
         onSaved: browser.imageSaved, onFileAction: action => { if (action === 'close') browser.closeFile(); else showMenu(); } }} />
       : <View testID="files-content" collapsable={false} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -150,12 +156,12 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
           }}
           contentContainerStyle={!entries.length ? { flexGrow: 1 } : undefined}
           ListEmptyComponent={<View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>{browser.busy ? 'Loading…' : directory.truncated ? 'No matches in loaded entries' : directory.entries.length ? 'No matches' : 'Empty folder'}</Note></View>}
-          renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`${item.kind === 'directory' ? 'Open folder' : 'Open file'} ${item.name}`}
+          renderItem={({ item }) => <Pressable accessibilityRole="button" accessibilityLabel={`${item.kind === 'directory' ? 'Open folder' : 'Open file'} ${visibleFileName(item.name)}`}
             disabled={blocked || !props.available || item.kind === 'other'} onPress={() => browser.openEntry(item)}
             style={({ pressed }) => ({ width: '100%', height: 40, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 8,
               borderBottomWidth: 0.5, borderColor: colors.line, backgroundColor: pressed ? colors.surface : colors.bg })}>
             <FileIconGlyph icon={entryIcon(item)} color={item.kind === 'directory' ? colors.accent : colors.muted} />
-            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: item.kind === 'other' ? colors.muted : colors.text, fontWeight: item.kind === 'directory' ? '600' : '400', fontSize: 14 }}>{item.name}</Text>
+            <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, color: item.kind === 'other' ? colors.muted : colors.text, fontWeight: item.kind === 'directory' ? '600' : '400', fontSize: 14 }}>{visibleFileName(item.name)}</Text>
             {item.kind === 'directory' && <View style={{ width: 12, alignItems: 'center', transform: [{ scale: 0.6 }] }}><FileIconGlyph icon="go" color={colors.muted} /></View>}
           </Pressable>} /> : <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><Note>{browser.busy ? 'Loading…' : 'Folder unavailable.'}</Note></View>}
       </View>}
