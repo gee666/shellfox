@@ -1,7 +1,7 @@
-import type { Result } from '../../src/shared/contracts';
-import type { FileLocation } from '../../src/shared/file-contracts';
-import type { FileTransferApi } from '../../src/shared/file-transfer-contracts';
-import { FILE_TRANSFER_MAX_BYTES, fileTransferValueSchemas } from '../../src/shared/file-transfer-schemas';
+import type { Result } from './shared/contracts';
+import type { FileLocation } from './shared/file-contracts';
+import type { FileTransferApi } from './shared/file-transfer-contracts';
+import { FILE_TRANSFER_MAX_BYTES, fileTransferValueSchemas } from './shared/file-transfer-schemas';
 import type { PickedFiles } from './files';
 import type { Downloads, SavedDownload } from './downloads';
 import { checkDownloadReply, downloadFileName, downloadMimeType } from './download-name';

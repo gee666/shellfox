@@ -1,8 +1,8 @@
-import { failure, success } from '../../src/shared/contracts';
-import type { FileRead } from '../../src/shared/file-contracts';
-import type { FileTransferApi } from '../../src/shared/file-transfer-contracts';
-import { FILE_CHUNK_BYTES } from '../../src/shared/file-transfer-schemas';
-import { decodeFileChunk, encodeFileChunk } from '../../src/shared/file-api';
+import { failure, success } from '../src/shared/contracts';
+import type { FileRead } from '../src/shared/file-contracts';
+import type { FileTransferApi } from '../src/shared/file-transfer-contracts';
+import { FILE_CHUNK_BYTES } from '../src/shared/file-transfer-schemas';
+import { decodeFileChunk, encodeFileChunk } from '../src/shared/file-api';
 
 export const nativeDownloadSize = FILE_CHUNK_BYTES * 2 + 19;
 export const nativeLargeSize = 64 * 1024 * 1024 + 17;

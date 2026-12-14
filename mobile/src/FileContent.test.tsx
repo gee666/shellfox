@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TextInputProps } from 'react-native';
-import { success } from '../../src/shared/contracts';
+import { success } from './shared/contracts';
 import type { BrowserFile } from './file-browser-types';
 import { FileContent } from './FileContent';
 

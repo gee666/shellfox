@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { z } from 'zod';
-import { remoteHostnameSchema, remotePeerIdSchema } from '../../src/shared/remote-schemas';
+import { remoteHostnameSchema, remotePeerIdSchema } from './shared/remote-schemas';
 import { colorSchema, customColors } from './color-settings';
 
 export const preferencesSchema = z

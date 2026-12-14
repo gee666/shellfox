@@ -1,6 +1,6 @@
 import { chromium } from '@playwright/test';
 import { expect, it } from 'vitest';
-import { prepareFileHtml } from '../../src/shared/file-html-preview';
+import { prepareFileHtml } from './shared/file-html-preview';
 import { filePreviewDocument, renderFileMarkdown } from './file-preview-document';
 
 it('runs inline and sibling HTML scripts in an opaque frame without native, parent, storage or network access', async () => {

@@ -3,11 +3,11 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NetworkPeer, NetworkStatus } from './network';
 import type { Preferences } from './preferences';
-import { snapshotSchema } from '../../src/shared/schemas';
-import type { RemoteResponse } from '../../src/shared/remote-contracts';
+import { snapshotSchema } from './shared/schemas';
+import type { RemoteResponse } from './shared/remote-contracts';
 import { attachment, deferred, flush, ids, session as testSession, TestTransport } from './client/test-fixtures';
 import { withAttachmentPicker } from './attachment-picker-lifecycle';
-import { sessionDot, tabDot } from '../../src/shared/terminal-status';
+import { sessionDot, tabDot } from './shared/terminal-status';
 
 const mocks = vi.hoisted(() => ({
   appState: { currentState: 'active', addEventListener: vi.fn() }, discovering: false,

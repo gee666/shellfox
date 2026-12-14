@@ -98,39 +98,28 @@ describe('mobile release contract', () => {
     assert.deepEqual(names, [expected.marketing, expected.marketing]);
     assert.deepEqual(codes, [expected.code, expected.code]);
   });
-  it('installs browser prerequisites before the mobile and Electron unit suites', () => {
+  it('installs browser prerequisites before the mobile unit suite', () => {
     const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
     const mobile = workflow.slice(workflow.indexOf('  mobile:'), workflow.indexOf('  package:'));
     assert.ok(mobile.indexOf('- name: Install browser test prerequisites') >= 0);
     assert.ok(mobile.indexOf('- name: Install browser test prerequisites') < mobile.indexOf('- name: Mobile updater and build contracts'));
-    const embedded = readFileSync('.github/workflows/embedded-packages.yml', 'utf8');
-    assert.ok(embedded.indexOf('- name: Browser unit-test prerequisites') >= 0);
-    assert.ok(embedded.indexOf('- name: Browser unit-test prerequisites') < embedded.indexOf('run: pnpm test:unit'));
-    assert.match(embedded, /pnpm test:unit && pnpm test:packaging\s+timeout-minutes: 10/);
   });
   it('gives cold browser dependencies time and shares archive setup with other apt consumers', () => {
     const install = readFileSync('.github/scripts/install-browser-tests.sh', 'utf8');
     assert.match(install, /setup-ubuntu-apt\.sh/);
     assert.ok(install.indexOf('setup-ubuntu-apt.sh') < install.indexOf('pnpm exec playwright'));
     assert.match(install, /pnpm exec playwright install --with-deps chromium/);
-    for (const workflow of ['release.yml', 'embedded-packages.yml']) {
-      const source = readFileSync('.github/workflows/' + workflow, 'utf8');
-      assert.match(source, /run: bash \.github\/scripts\/install-browser-tests\.sh\s+timeout-minutes: 15/);
-    }
+    const release = readFileSync('.github/workflows/release.yml', 'utf8');
+    assert.match(release, /run: bash \.github\/scripts\/install-browser-tests\.sh\s+timeout-minutes: 15/);
   });
   it('configures Ubuntu archives before any Linux apt consumers in every packaging job', () => {
     const release = readFileSync('.github/workflows/release.yml', 'utf8');
-    const workflows = ['release.yml', 'embedded-packages.yml', 'headless-packages.yml'];
-    for (const name of workflows) {
-      const workflow = readFileSync('.github/workflows/' + name, 'utf8');
-      for (const variable of ['SHELLFOX_UBUNTU_MIRROR', 'SHELLFOX_UBUNTU_PORTS_MIRROR']) {
-        assert.ok(workflow.includes(variable + ': ${{ vars.' + variable + ' }}'));
-      }
+    for (const variable of ['SHELLFOX_UBUNTU_MIRROR', 'SHELLFOX_UBUNTU_PORTS_MIRROR']) {
+      assert.ok(release.includes(variable + ': ${{ vars.' + variable + ' }}'));
     }
     const jobs = [
       release.slice(release.indexOf('  mobile:'), release.indexOf('  package:')),
       release.slice(release.indexOf('  package:'), release.indexOf('  release:')),
-      ...workflows.slice(1).map(name => readFileSync('.github/workflows/' + name, 'utf8')),
     ];
     for (const job of jobs) {
       const setup = job.indexOf('bash .github/scripts/setup-ubuntu-apt.sh');

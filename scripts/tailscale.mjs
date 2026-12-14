@@ -148,7 +148,10 @@ export function buildHelper(platform = process.platform, arch = process.arch) {
 function testHelper() {
   const target = helperTarget();
   runGoTests({ go: process.env.SHELLFOX_GO || 'go', cwd: source, env: goEnvironment(target), packages: ['./...'] });
-  const { executable } = ensureDevelopmentHelper();
+  // A running desktop may hold the development helper open on Windows.
+  const { executable } = buildHelperWithAnchor(process.platform, process.arch, {
+    directory: path.join(root, 'tmp/dev-helper/gotest'),
+  });
   // Exercise framing with an invalid startup configuration, never a real enrollment.
   // Build only synthetic marker values; never put live or revoked credentials in fixtures.
   const input = [

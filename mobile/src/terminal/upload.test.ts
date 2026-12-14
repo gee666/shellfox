@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { failure, success } from '../../../src/shared/contracts';
+import { failure, success } from '../shared/contracts';
 import type { PickedFile, PickedFiles } from '../files';
 import { TerminalUpload, UploadCancelled, type TerminalUploadApi, type UploadProgress } from './upload';
 const identity = { tabId: '10000000-0000-4000-8000-000000000001', generation: '20000000-0000-4000-8000-000000000001', controlEpoch: 3 };

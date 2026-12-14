@@ -88,7 +88,7 @@ export async function stageResources({ directory, work, kind, nugetSnapshot = nu
       const file = path.join(output, helper.basename);
       run('xcrun', ['--sdk', 'macosx', 'clang', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
         '-arch', process.arch === 'x64' ? 'x86_64' : 'arm64', '-mmacosx-version-min=13.0',
-        path.join(root, 'src/main/terminal/native', helper.sourceFile), '-lproc', '-o', file]);
+        path.join(root, 'native/darwin', helper.sourceFile), '-lproc', '-o', file]);
       chmodSync(file, 0o755);
       signDarwin?.(file);
       records.push({ name: helper.basename, path: `resources/terminal-native/${helper.basename}`, use: 'macOS process helper' });

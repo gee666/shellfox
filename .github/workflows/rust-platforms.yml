@@ -115,7 +115,7 @@ jobs:
           name: rust-audit-failure-${{ matrix.platform }}-${{ matrix.arch }}
           path: tmp/rust-package-reports/
           if-no-files-found: ignore
-      - name: Retain only successful experimental archives and evidence
+      - name: Retain only successful portable archives and evidence
         if: inputs.build_native_packages && success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

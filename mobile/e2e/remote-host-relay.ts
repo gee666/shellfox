@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import path from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { z } from 'zod';
-import { REMOTE_REQUEST_BYTES } from '../../src/shared/remote-schemas';
+import { REMOTE_REQUEST_BYTES } from '../src/shared/remote-schemas';
 
 export interface QaRequest { at: string; route: string; method?: string; path?: string; bytes: number; result?: string }
 export interface QaRemoteConfiguration {

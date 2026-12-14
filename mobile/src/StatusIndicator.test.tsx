@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { derivePalette } from '../../src/renderer/theme';
+import { derivePalette } from './shared/palette';
 import { StatusIndicator } from './StatusIndicator';
 import { ThemeProvider } from './theme';
 

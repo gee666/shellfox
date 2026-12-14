@@ -2,7 +2,7 @@
 
 Shellfox is a terminal manager. Saved sessions sit in the left sidebar, and each session holds real terminal tabs on the right. Shells run in a separate host process, so closing or crashing the window doesn't kill them. The same host serves the `shellfox` CLI, other Shellfox desktops and the phone app over an embedded Tailscale node.
 
-Since 0.10.0 Shellfox is written in Rust. The desktop UI uses GPUI, and terminals use the official libghostty-vt from Ghostty. It replaces the Electron app of 0.9 and updates from it in place.
+The desktop, CLI and host are written in Rust. The desktop uses GPUI. Android and iOS use React Native. All clients use libghostty-vt for terminals.
 
 ## Install
 
@@ -17,7 +17,7 @@ Download from [GitHub releases](https://github.com/gee666/shellfox/releases).
 
 Linux packages need glibc 2.31 or newer (Ubuntu 20.04, Debian 11). Install the `.deb` as your normal user with `sudo apt install ./shellfox_*.deb`, and don't run Shellfox itself with sudo. See [Ubuntu and Debian](docs/ubuntu.md).
 
-iOS builds come from CI and aren't in the release yet. Windows ARM64 has no build in 0.10.0.
+iOS builds come from CI and aren't in the release yet. The release workflow builds Windows x64 only.
 
 The phone app is a remote client. It connects to a desktop or headless host and can't run shells of its own. See [Mobile](docs/mobile.md).
 
@@ -26,7 +26,7 @@ The phone app is a remote client. It connects to a desktop or headless host and 
 - Click + to create a session in a folder, on this machine or a connected one. Selecting a session shows its tabs. A session with no open terminal (after a restart, say) opens a fresh shell; commands are never restored.
 - The + in the tab strip adds another shell. Right-click it to pick a profile, such as PowerShell, Command Prompt, a WSL distribution or Administrator PowerShell on Windows.
 - Settle marks a session as done without stopping anything. Delete closes its terminals and removes it. By default an inactive session settles after 24 hours and is deleted 30 days later. Pinned sessions are never settled or deleted automatically ([details](docs/database-retention.md#automatic-settling-and-deletion)).
-- The folder icon opens Files beside the terminal: browse, edit, preview Markdown, SVG, HTML and images, upload and download. Clicking a file path printed in a terminal opens it there. See [Files](docs/files-api.md).
+- The folder icon opens Files beside the terminal: browse, edit, preview Markdown, SVG, HTML and images, upload and download. Linux shows HTML source instead of running the page. Clicking a file path printed in a terminal opens it in Files. See [Files](docs/files-api.md).
 - The eye button keeps the computer awake while Shellfox runs.
 - Settings has General, Terminals, Agents, Remote access and SSH pages.
 - Right-click a folder and choose Open in Shellfox to start a session there: Explorer on Windows (Show more options on Windows 11), and Files, Nemo, Dolphin, Thunar or Caja with the `.deb` or the portable `.tar.gz`. As in 0.9, every launch adds or repairs this entry and the `shellfox` command; there is no toggle. Uninstalling removes them. macOS has no Finder entry.
@@ -47,9 +47,9 @@ Use `--user-data <dir>` (CLI) or `--data-dir <dir>` (desktop) to run a separate 
 
 ## Updating from 0.9
 
-Shellfox 0.9.15 offers 0.10.0 through its normal in-app update, and the headless `shellfox update` installs it like any other release. Installer names and package IDs are the same as 0.9, so the update replaces the Electron app in place.
+Use the in-app updater in 0.9.15 or `shellfox update` on a headless host. Installer names and package IDs are the same as 0.9, so the update replaces the Electron app in place.
 
-On the first start, 0.10 imports from the 0.9 files in the parent `Shellfox` directory:
+On the first start, the Rust host imports from the 0.9 files in the parent `Shellfox` directory:
 
 - settings and window position;
 - saved sessions (without their shells, as after any 0.9 restart);
@@ -57,7 +57,7 @@ On the first start, 0.10 imports from the 0.9 files in the parent `Shellfox` dir
 - device approvals and remote access preferences;
 - the Tailscale node identity, copied, so paired machines and phones keep working without a new login.
 
-Running terminals aren't carried over. Chromium's caches are deleted right after the import. The rest of the 0.9 data stays for 30 days, so you can go back to 0.9, and is then deleted. If 0.9 runs again within those 30 days, its data is kept, and its later session and settings changes are merged on the next 0.10 start.
+Running terminals aren't carried over. Chromium's caches are deleted right after the import. The rest of the 0.9 data stays for 30 days, so you can go back to 0.9, and is then deleted. If 0.9 runs again within those 30 days, its data is kept, and its later session and settings changes are merged on the next Rust host start.
 
 Headless details, including rollback, are in [headless deployment](docs/headless.md#updating-from-09).
 
@@ -90,11 +90,11 @@ Settings > SSH stores SSH profiles and imports PuTTY sessions. `shellfox ssh` op
 
 ## Development
 
-You need Rust 1.97.1 (from `rust-toolchain.toml`), Node 24.22.1, pnpm, and Go 1.27.5 or newer for the Tailscale helper. Windows also needs Visual Studio C++ tools and the Windows SDK. Run on the target OS; there is no cross-compilation.
+You need Rust 1.97.1 (from `rust-toolchain.toml`), Node 24.22.1, pnpm, and Go 1.27.5 for the Tailscale helper. Windows also needs Visual Studio C++ tools and the Windows SDK. Build on the target OS. See [native prerequisites](docs/rust-packaging.md#commands-and-prerequisites). If the preparation script prints a Ghostty installation path, set `GHOSTTY_VT_DIR` to it before building.
 
 ```sh
-pnpm install --frozen-lockfile
-node crates/ghostty-vt-sys/build-support/prepare.mjs verify
+pnpm install --frozen-lockfile --ignore-scripts
+node scripts/rust-package-prereqs.mjs
 node scripts/gpui-experiment.mjs      # build and open the desktop on tmp/gpui-experiment
 cargo test -p shellfox-cli
 pnpm typecheck
@@ -108,4 +108,4 @@ Installers come from `node scripts/package-rust.mjs`, written to `tmp/rust-insta
 
 Never commit credentials, even revoked ones or test fixtures. Run `pnpm test:secrets` before committing.
 
-The Electron sources under `src/` stay until 0.10.0 is accepted, as the reference for look and behavior. Project decisions are in [SHIP_DECISIONS.md](docs/SHIP_DECISIONS.md).
+See [shipping decisions](docs/SHIP_DECISIONS.md) and [platform support](docs/platform-support.md).

@@ -2,9 +2,9 @@
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SessionDto } from '../../src/shared/contracts';
-import { failure, success } from '../../src/shared/contracts';
-import { session, snapshot } from '../../src/renderer/test-fixtures';
+import type { SessionDto } from './shared/contracts';
+import { failure, success } from './shared/contracts';
+import { session, snapshot } from './session-fixtures';
 import { RemoteClient } from './client/client';
 import { TestTransport } from './client/test-fixtures';
 import type { MachineView, ShellfoxModel } from './useShellfox';

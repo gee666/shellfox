@@ -2,8 +2,8 @@
 import React, { StrictMode, type ReactNode, type Ref } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ManagerApi, Result } from '../../src/shared/contracts';
-import { failure, success } from '../../src/shared/contracts';
+import type { ManagerApi, Result } from './shared/contracts';
+import { failure, success } from './shared/contracts';
 import { DirectoryPrompt, type DirectoryPromptConfig } from './DirectoryPrompt';
 import { DirectoryPathInput, type DirectoryPathInputHandle } from './DirectoryPathInput';
 import { createDirectoryFixtureApi } from '../e2e/DirectoryHarness';

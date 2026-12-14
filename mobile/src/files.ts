@@ -1,7 +1,7 @@
 import { NativeModules } from 'react-native';
 import { z } from 'zod';
 import { withAttachmentPicker } from './attachment-picker-lifecycle';
-import { FILE_TRANSFER_MAX_BYTES } from '../../src/shared/file-transfer-schemas';
+import { FILE_TRANSFER_MAX_BYTES } from './shared/file-transfer-schemas';
 
 export const MAX_PICKED_FILE_BYTES = FILE_TRANSFER_MAX_BYTES;
 export const TERMINAL_PICKED_FILE_BYTES = 64 * 1024 * 1024;

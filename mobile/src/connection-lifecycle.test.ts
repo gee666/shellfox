@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RemoteClientError } from './client/protocol';
 import { deferred, flush, TestTransport } from './client/test-fixtures';
 import type { NetworkPeer } from './network';
-import { failure, success } from '../../src/shared/contracts';
-import { snapshot } from '../../src/renderer/test-fixtures';
+import { failure, success } from './shared/contracts';
+import { snapshot } from './session-fixtures';
 const mocks = vi.hoisted(() => ({
   status: vi.fn(), start: vi.fn(), request: vi.fn(), save: vi.fn<() => Promise<void>>(), peers: vi.fn<() => Promise<NetworkPeer[]>>(),
   appState: { currentState: 'active', addEventListener: vi.fn() },

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { prepareFileHtml } from '../../src/shared/file-html-preview';
-import type { FileLocation } from '../../src/shared/file-contracts';
+import { prepareFileHtml } from './shared/file-html-preview';
+import type { FileLocation } from './shared/file-contracts';
 import type { BrowserFile, FileApi } from './file-browser-types';
 import { renderFileMarkdown, textPreviewKind } from './file-preview-document';
 

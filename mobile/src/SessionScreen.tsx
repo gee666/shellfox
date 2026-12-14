@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
-import type { TabDto } from '../../src/shared/contracts';
-import { isAutomationView, isViewableTab } from '../../src/shared/terminal-view';
+import type { TabDto } from './shared/contracts';
+import { isAutomationView, isViewableTab } from './shared/terminal-view';
 import type { MachineView, ShellfoxModel } from './useShellfox';
 import { Button, Note, useUi } from './ui';
 import type { PromptConfig } from './Prompt';
 import { TerminalView } from './terminal/TerminalView';
 import { ActionMenu, type MenuConfig } from './ActionMenu';
-import { tabDot } from '../../src/shared/terminal-status';
+import { tabDot } from './shared/terminal-status';
 import { StatusIndicator } from './StatusIndicator';
 import { ConnectionStatus } from './ConnectionStatus';
 import { TerminalOperationError } from './terminal/errors';

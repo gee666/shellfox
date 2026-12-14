@@ -1,6 +1,6 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
 import Clipboard from '@react-native-clipboard/clipboard';
-import type { FileLocation } from '../../src/shared/file-contracts';
+import type { FileLocation } from './shared/file-contracts';
 import type { BrowserFile, FileApi } from './file-browser-types';
 
 export function useFilePathCopy({ api, context, file, target, resolved, operation, mounted, report }: {

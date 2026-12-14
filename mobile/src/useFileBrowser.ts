@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, type FlatList } from 'react-native';
-import { failure } from '../../src/shared/contracts';
-import type { FileLocation, FileWriteResult } from '../../src/shared/file-contracts';
-import { createTextFile, openFileTarget } from '../../src/shared/file-actions';
-import { discardImageEditorDraft, getImageDraftScope } from '../../src/shared/image-editor-drafts';
+import { failure } from './shared/contracts';
+import type { FileLocation, FileWriteResult } from './shared/file-contracts';
+import { createTextFile, openFileTarget } from './shared/file-actions';
+import { discardImageEditorDraft, getImageDraftScope } from './shared/image-editor-drafts';
 import type { BrowserDirectory, BrowserFile, FileApi, FileOpenRequest, FileViewMode } from './file-browser-types';
 import { fileParentPath } from './file-preview-document';
 import { useFileTransfers } from './useFileTransfers';

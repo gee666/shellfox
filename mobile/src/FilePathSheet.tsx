@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { Keyboard, Modal, Pressable, TextInput, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ManagerApi } from '../../src/shared/contracts';
+import type { ManagerApi } from './shared/contracts';
 import { DirectoryPathInput, type DirectoryPathInputHandle } from './DirectoryPathInput';
 import { FileIconButton } from './FileIconButton';
 import { FILE_MODAL_ORIENTATIONS, FILE_TOOLBAR_HEIGHT } from './FileToolbar';

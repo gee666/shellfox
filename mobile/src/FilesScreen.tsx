@@ -1,7 +1,7 @@
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { FlatList, Keyboard, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import type { ManagerApi } from '../../src/shared/contracts';
+import type { ManagerApi } from './shared/contracts';
 import type { BrowserDirectory, FileApi, FileOpenRequest } from './file-browser-types';
 import { FileContent } from './FileContent';
 import { FileIconButton, FileIconGlyph, type FileIcon } from './FileIconButton';

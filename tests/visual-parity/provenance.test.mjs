@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import path from 'node:path';
-import { execFileSync } from '../../scripts/child-process.mjs';
+import {decodePng} from './png.mjs';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 const root=fileURLToPath(new URL('../../',import.meta.url));
@@ -34,14 +34,14 @@ test('historical TypeScript snapshots are inert bytes with original path/SHA, no
 });
 
 test('independent real Electron repeatability requires every client AND native pixel',async()=>{
-  const report=JSON.parse(await readFile(path.join(root,'tests/visual-parity/reports/final-repeatability-hash-checked/comparison.json'),'utf8'));
-  assert.equal(report.pass,true);assert.equal(report.results.length,50);
-  for(const result of report.results){assert.equal(result.equal,true);assert.equal(result.changedPixels,0);assert.equal(result.dimensionsEqual,true);}
-});
-
-test('protected user PIDs are rejected before any native window/process access',{skip:process.platform!=='win32'},()=>{
-  const helper=path.join(root,'scripts/electron-parity-window.ps1');
-  for(const pid of [9484,25904]){
-    assert.throws(()=>execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-File',helper,'-Action','identity','-ProcessId',String(pid),'-WindowHandle','0'],{timeout:10000,windowsHide:true,stdio:['ignore','pipe','pipe']}),error=>String(error.stderr).includes('Protected user process'));
+  const manifest=JSON.parse(await readFile(path.join(baseline,'manifest.json'),'utf8'));
+  const repeat=path.join(path.dirname(baseline),'electron-reference-repeat');
+  for(const state of manifest.states)for(const kind of ['client','window']){
+    const name=state.name+'.'+kind+'.png';
+    const expected=decodePng(await readFile(path.join(baseline,name)));
+    const actual=decodePng(await readFile(path.join(repeat,name)));
+    assert.equal(actual.width,expected.width,name);
+    assert.equal(actual.height,expected.height,name);
+    assert.ok(actual.pixels.equals(expected.pixels),name);
   }
 });

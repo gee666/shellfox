@@ -1,6 +1,6 @@
 # Sources and dependency review
 
-The profile/endpoint/PuTTY/known-host/PTY conversion logic was translated from this repository's active MIT-licensed files:
+The profile/endpoint/PuTTY/known-host/PTY conversion logic was translated from these MIT-licensed files in Shellfox 0.9:
 
 - `src/main/ssh/{storage,keys,known-hosts,pty,client,presentation}.ts`
 - `src/shared/ssh-{schemas,endpoint}.ts`

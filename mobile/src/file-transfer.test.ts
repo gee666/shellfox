@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
-import { failure, success } from '../../src/shared/contracts';
-import { FILE_CHUNK_BYTES } from '../../src/shared/file-transfer-schemas';
-import type { FileTransferApi } from '../../src/shared/file-transfer-contracts';
+import { failure, success } from './shared/contracts';
+import { FILE_CHUNK_BYTES } from './shared/file-transfer-schemas';
+import type { FileTransferApi } from './shared/file-transfer-contracts';
 import { FileTransferCancelled, MobileFileTransfer } from './file-transfer';
 import type { PickedFiles } from './files';
 import type { Downloads } from './downloads';

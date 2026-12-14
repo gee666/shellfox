@@ -8,9 +8,6 @@ use shellfox_protocol::{
 };
 use std::{future::Future, sync::Arc};
 
-#[cfg(test)]
-mod interop_tests;
-
 struct Transport(super::attached::AttachedLocal);
 
 impl OutboundTransport for Transport {

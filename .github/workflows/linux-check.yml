@@ -6,7 +6,7 @@ name: Linux workspace checks
 on:
   workflow_dispatch:
   push:
-    branches: [experiment/ghostty-rust]
+    branches: [main]
     paths:
       - .github/workflows/linux-check.yml
       - .github/actions/pinned-ghostty/**

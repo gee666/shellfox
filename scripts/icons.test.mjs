@@ -1,16 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import vm from 'node:vm';
-import path from 'node:path';
-const require = createRequire(import.meta.url);
-const source = readFileSync('forge.config.cjs', 'utf8');
-function config(platform) {
-  const module = { exports: {} };
-  vm.runInNewContext(source, { require, process: { platform, arch: 'x64', env: {} }, module, __dirname: path.resolve('.') });
-  return module.exports;
-}
+import { readFileSync } from 'node:fs';
 test('icons exist with the expected PNG dimensions and container formats', () => {
   for (const size of [16, 24, 32, 48, 64, 128, 256, 512, 1024]) {
     const png = readFileSync(`resources/icon/${size === 1024 ? 'icon' : `icon-${size}`}.png`);
@@ -38,20 +28,4 @@ test('icons exist with the expected PNG dimensions and container formats', () =>
     assert.equal(icns.subarray(offset + 9, offset + 12).toString(), 'PNG');
     offset += length;
   }
-});
-test('all native makers share the app icon and zip inherits the packaged icon', () => {
-  for (const platform of ['win32', 'linux', 'darwin']) {
-    const c = config(platform);
-    assert.equal(c.packagerConfig.icon, path.resolve('resources/icon/icon'));
-    assert.ok(c.makers.some(m => m.name === '@electron-forge/maker-zip'));
-    assert.ok(!c.packagerConfig.ignore('/tmp/build/icon/icon.ico'));
-  }
-  const squirrel = config('win32').makers.find(m => m.name.endsWith('maker-squirrel')).config;
-  assert.ok(existsSync(squirrel.setupIcon));
-  assert.ok(squirrel.iconUrl.endsWith('/resources/icon/icon.ico'));
-  const deb = config('linux').makers.find(m => m.name.endsWith('maker-deb')).config.options;
-  assert.ok(existsSync(deb.icon));
-  assert.match(readFileSync(deb.desktopTemplate, 'utf8'), /^Icon=shellfox$/m);
-  assert.match(readFileSync('scripts/build.mjs', 'utf8'), /copyFileSync.*resources\/icon/);
-  assert.match(readFileSync('src/main/index.ts', 'utf8'), /icon: path.resolve\(__dirname, '\.\.\/icon'/);
 });

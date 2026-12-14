@@ -8,6 +8,13 @@ const workflowFiles = [
   ...readdirSync('.github/actions').map(name => path.join('.github/actions', name, 'action.yml')),
 ];
 
+test('release jobs pin Node with the Windows libuv fix', () => {
+  const release = readFileSync('.github/workflows/release.yml', 'utf8');
+  const versions = [...release.matchAll(/^\s+node-version:\s*([^\s]+)/gm)];
+  assert.ok(versions.length > 0);
+  for (const [, version] of versions) assert.equal(version, '24.22.1');
+});
+
 test('third-party actions are pinned to a commit with the release tag beside it', () => {
   for (const file of workflowFiles) {
     for (const [, reference] of readFileSync(file, 'utf8').matchAll(/^\s*(?:- )?uses: (\S+.*)$/gm)) {

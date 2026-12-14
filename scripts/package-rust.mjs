@@ -98,16 +98,13 @@ async function windows(app, artifacts, testId) {
   const archive = path.join(artifacts, `${stem}.zip`);
   run(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-a', '-cf', archive, '-C', path.dirname(app), path.basename(app)]);
   if (arch !== 'x64') return;
-  // Forge uses electron-winstaller. Its NuGet packer accepts arbitrary files once
-  // app.asar metadata discovery is disabled.
   const require = createRequire(import.meta.url);
-  const forgeRequire = createRequire(require.resolve('@electron-forge/maker-squirrel'));
-  const { createWindowsInstaller } = forgeRequire('electron-winstaller');
+  const { createWindowsInstaller } = require('electron-winstaller');
   // Update.exe runs --squirrel-* hooks only for SquirrelAware executables.
   // Without them the Electron shims, Explorer verbs and shortcuts go stale.
   // Squirrel derives Desktop/Start Menu links from ProductName, not just the NuGet ID.
   const exe = path.join(app, 'Shellfox.exe');
-  const vendor = path.resolve(path.dirname(forgeRequire.resolve('electron-winstaller')), '../vendor');
+  const vendor = path.resolve(path.dirname(require.resolve('electron-winstaller')), '../vendor');
   // electron-winstaller's install script picks the host 7-Zip; CI installs with --ignore-scripts.
   for (const ext of ['exe', 'dll']) {
     const selected = path.join(vendor, `7z.${ext}`);
@@ -116,15 +113,15 @@ async function windows(app, artifacts, testId) {
   run(path.join(vendor, 'rcedit.exe'), [exe, '--set-version-string', 'SquirrelAwareVersion', '1',
     ...(testId ? ['--set-version-string', 'ProductName', testId, '--set-version-string', 'FileDescription', testId] : [])]);
   if (!readFileSync(exe).includes(Buffer.from('SquirrelAwareVersion\0', 'utf16le'))) throw new Error('Shellfox.exe is not SquirrelAware');
-  const config = require('../forge.config.cjs').makers.find(maker => maker.name === '@electron-forge/maker-squirrel').config;
   // Squirrel's internal NuGet and ZIP scratch must stay under this package build.
   const tempKeys = ['TMP', 'TEMP', 'TMPDIR'];
   const priorTemp = tempKeys.map(key => process.env[key]);
   tempKeys.forEach(key => { process.env[key] = path.dirname(app); });
   try {
     await createWindowsInstaller({
-      ...config,
-      ...(testId ? { name: testId, title: testId } : { title: pkg.productName }),
+      name: testId ?? pkg.name, title: testId ?? pkg.productName,
+      setupExe: 'ShellfoxSetup.exe', setupIcon: icon('ico'),
+      iconUrl: process.env.SHELLFOX_ICON_URL || 'https://raw.githubusercontent.com/gee666/shellfox/main/resources/icon/icon.ico',
       appDirectory: app, outputDirectory: artifacts, exe: 'Shellfox.exe',
       version: release.nuget, description: pkg.description, authors: testId ?? pkg.author, usePackageJson: false, noMsi: true, noDelta: true,
       nuspecTemplate: path.join(root, 'resources/windows/rust.nuspectemplate'),

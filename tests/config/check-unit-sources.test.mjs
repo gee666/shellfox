@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inspectUnitSource } from './check-unit-sources.mjs';
 
-const file = 'src/sample.test.ts';
+const file = 'mobile/src/sample.test.ts';
 test('rejects live application launch routes and partial process mocks at parse time', () => {
   for (const snippet of [
     `import { spawn } from 'node:child_process';`,
@@ -14,13 +14,19 @@ test('rejects live application launch routes and partial process mocks at parse 
     `import { createRequire as load } from 'module';`,
     `process['kill'](42, 0);`,
     `globalThis.process.getBuiltinModule('child_process');`,
-    `new PtyBackend().launch(input);`,
+    `import { spawn } from 'node-pty';`,
     `import { chromium } from '@playwright/test';`,
-    `await startHandoff(process.execPath, ['helper.cjs'], root);`,
+    `import './sample.e2e.test';`,
     `import './sample.os.test';`,
-    `import '../tests/fixtures/ssh-e2e-driver';`,
-    `import './old-integration.test';`,
-  ]) assert.ok(inspectUnitSource(file, snippet, ['src/old-integration.test.ts']).problems.length, snippet);
+    `import './sample.native-fixture';`,
+    `import './file-preview.browser.test';`,
+  ]) assert.ok(inspectUnitSource(file, snippet).problems.length, snippet);
+});
+
+test('reviewed browser tests may import Playwright but not launch processes directly', () => {
+  const browser = 'mobile/src/file-preview.browser.test.ts';
+  assert.deepEqual(inspectUnitSource(browser, "import { chromium } from '@playwright/test';").problems, []);
+  assert.ok(inspectUnitSource(browser, "import { spawn } from 'node:child_process';").problems.length);
 });
 
 test('admits a local process double, type-only bindings and in-process fixture children', () => {

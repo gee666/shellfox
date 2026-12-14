@@ -27,7 +27,7 @@ for (const leaf of ['shellfox-terminal-supervisor', 'supervisor-manifest.json'])
     if (!info.isFile() || info.isSymbolicLink()) throw new Error('Native output must not replace a symlink or special file.');
   } catch (error) { if (error.code !== 'ENOENT') throw error; }
 }
-const source = path.join(root, 'src/main/terminal/native/darwin-terminal-supervisor.c');
+const source = path.join(root, 'native/darwin/darwin-terminal-supervisor.c');
 const binary = path.join(out, 'shellfox-terminal-supervisor');
 function run(file, args) {
   const result = spawnSync(file, args, { encoding: 'utf8', timeout: 60000, maxBuffer: 4096 });

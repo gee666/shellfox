@@ -58,7 +58,6 @@ const directStart = /\bCommand::new\((?!"\/)/g;
 const nodeAllowed: Record<string, string> = {
   'scripts/child-process.mjs': 'the helper',
   'scripts/pipe-run.test.mjs': 'the require is inside a fixture script string',
-  'forge.config.cjs': 'Linux-only dpkg-deb in Electron packaging',
 };
 // Unit tests run against a child_process model (tests/unit/setup-app-boundary.ts).
 // iOS scripts run only on macOS.
@@ -80,7 +79,7 @@ it('starts Rust console processes through hidden_command', () => {
 
 it('starts Node processes through scripts/child-process.mjs', () => {
   const sources = ['scripts', 'tests', 'mobile/e2e'].flatMap(directory => files(directory, /\.(?:[cm]?js|ts)$/, nodeSkip));
-  const found = ['forge.config.cjs', ...sources]
+  const found = sources
     .filter(file => childProcess.test(readFileSync(path.join(root, file), 'utf8')))
     .sort();
   expect(found).toEqual(Object.keys(nodeAllowed).sort());

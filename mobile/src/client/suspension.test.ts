@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { failure, success } from '../../../src/shared/contracts';
-import { REMOTE_APPROVAL_TTL_MS, RemoteApprovals } from '../../../src/main/remote/approvals';
+import { failure, success } from '../shared/contracts';
+import { REMOTE_APPROVAL_TTL_MS, RemoteApprovals } from './approval-fixture';
 import { RemoteClient } from './client';
 import { attachment, deferred, flush, ids, TestTransport } from './test-fixtures';
 

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { changedEventSchema, terminalEventSchema, requestSchemas, errorSchema } from '../../../src/shared/schemas';
+import { changedEventSchema, terminalEventSchema, requestSchemas, errorSchema } from '../shared/schemas';
 
 import { positiveDecimalSchema, unsignedDecimalSchema } from './identifiers';
 

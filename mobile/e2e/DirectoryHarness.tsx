@@ -1,7 +1,7 @@
 // Explicit native-only Modal/IME fixture. No production entry imports this file.
 import React, { useState } from 'react';
 import { Text, View } from 'react-native';
-import { failure, success } from '../../src/shared/contracts';
+import { failure, success } from '../src/shared/contracts';
 import { DirectoryPrompt, type DirectoryPromptConfig } from '../src/DirectoryPrompt';
 import { ThemeProvider } from '../src/theme';
 import { Button } from '../src/ui';

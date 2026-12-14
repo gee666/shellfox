@@ -2,10 +2,8 @@ packages:
   - '.'
   - 'mobile'
 allowBuilds:
-  electron: true
   esbuild: true
-  better-sqlite3: false
-  node-pty: false # Rebuilt explicitly for Electron by scripts/rebuild.mjs.
+  node-pty: false # SSH transcript test uses the prebuilt PTY on Windows and macOS.
   electron-winstaller: true
   ssh2: false # Pure JS crypto; native acceleration is optional.
   cpu-features: false

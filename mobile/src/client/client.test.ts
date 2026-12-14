@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { failure, success } from '../../../src/shared/contracts';
+import { failure, success } from '../shared/contracts';
 import { RemoteClient } from './client';
 import { deferred, flush, ids, TestTransport } from './test-fixtures';
 

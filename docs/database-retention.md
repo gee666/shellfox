@@ -36,4 +36,4 @@ The host works out when the next session is due and wakes at that time. The firs
 
 ## Data from 0.9
 
-The Electron database `manager.sqlite3` sits one level up, in `<Shellfox>`. The first Rust start imports settings and sessions, with their activity, settled and pinned times, from a private copy of it. Tabs aren't imported: opening an imported session starts a new shell. The host deletes the original 30 days later. See [updating from Electron](self-update.md#updating-from-electron-0915).
+The Electron database `manager.sqlite3` sits one level up, in `<Shellfox>`. The first Rust start imports settings and sessions, with their activity, settled and pinned times, from a private copy of it. Tabs aren't imported: opening an imported session starts a new shell. After 30 days the host deletes the original unless the 0.9 data changed after import. See [updating from Electron](self-update.md#updating-from-electron-0915).

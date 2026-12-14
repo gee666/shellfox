@@ -10,9 +10,13 @@ scripts/run-unfocused.sh -- cargo test -p shellfox-desktop   # Linux, macOS
 
 On Windows the command runs on a separate hidden desktop (`CreateDesktop`), so nothing it or its children open can take focus on yours. Its stdout and stderr come back to your console, stdin is empty, and the exit code is the command's. A `.cmd` command such as `pnpm` goes through `cmd /c`, so its arguments must not contain `&`, `|`, `<`, `>` or `^`. The child gets `SHELLFOX_TEST_NO_FOCUS=1`.
 
-GPU desktop windows work there: `cargo test -p shellfox-desktop --test launch_smoke` opens and drives real GPUI windows on the hidden desktop. Nothing on it is visible, so use the plain command for anything you need to watch, such as `scripts/gpui-ui-acceptance.ps1`. UAC prompts from `pnpm test:administrator` always appear on the secure desktop.
+GPU desktop windows work there: `cargo test -p shellfox-desktop --test launch_smoke` opens and drives real GPUI windows on the hidden desktop. Nothing on it is visible, so use the plain command for anything you need to watch, such as `scripts/gpui-ui-acceptance.ps1`. Live UAC prompts still appear on the secure desktop.
 
 On Linux the script runs the command under `xvfb-run` when that is installed, otherwise as is. macOS has no hidden desktop, so the command runs as is.
+
+## Choosing checks
+
+Use `cargo test --locked -p shellfox-cli` for CLI and host integration, and `cargo test --locked -p shellfox-terminal --features test-support` for PTYs. See [native prerequisites](rust-packaging.md#commands-and-prerequisites). On Windows, `pnpm test:native` covers the ElevatedTerminal helper only. For Android and iOS, see [mobile tests](mobile.md#local-android-build).
 
 ## No focus in test runs
 

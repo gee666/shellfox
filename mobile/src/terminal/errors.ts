@@ -1,4 +1,4 @@
-import type { AppError } from '../../../src/shared/contracts';
+import type { AppError } from '../shared/contracts';
 
 export class TerminalOperationError extends Error {
   constructor(readonly detail: AppError) {

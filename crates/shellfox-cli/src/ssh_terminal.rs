@@ -13,7 +13,7 @@ use std::{
         Arc,
     },
 };
-use tokio::sync::{watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex};
 use zeroize::Zeroizing;
 
 #[derive(Debug, thiserror::Error)]
@@ -27,7 +27,7 @@ pub(super) struct Terminal {
     raw: Arc<AtomicBool>,
     // One reader for terminal input, created on first use. `prompting` hands it
     // to an active prompt so the pre-login cancel waiter never eats its keys.
-    events: Arc<Mutex<Option<EventStream>>>,
+    events: Arc<Mutex<Option<Input>>>,
     prompting: Arc<watch::Sender<bool>>,
 }
 impl Terminal {
@@ -219,10 +219,33 @@ impl Terminal {
         }
     }
 }
-async fn read(events: &mut Option<EventStream>) -> io::Result<Event> {
+type Input = mpsc::Receiver<io::Result<Event>>;
+
+// EventStream keeps the waker of its first pending read. Poll it from one task
+// even when ownership moves from the cancel waiter to a russh host-key prompt.
+fn input() -> Input {
+    let (send, receive) = mpsc::channel(1);
+    tokio::spawn(async move {
+        let mut stream = EventStream::new();
+        loop {
+            tokio::select! {
+                _ = send.closed() => break,
+                event = stream.next() => {
+                    let Some(event) = event else { break };
+                    if send.send(event).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    receive
+}
+
+async fn read(events: &mut Option<Input>) -> io::Result<Event> {
     events
-        .get_or_insert_with(EventStream::new)
-        .next()
+        .get_or_insert_with(input)
+        .recv()
         .await
         .unwrap_or_else(|| Err(io::ErrorKind::UnexpectedEof.into()))
 }

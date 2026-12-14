@@ -10,6 +10,6 @@ export function darwinCompilerArgs(root, arch, helper) {
   if (!['x64', 'arm64'].includes(arch)) throw new Error('Unsupported native Darwin architecture.');
   return ['--sdk', 'macosx', 'clang', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
     '-arch', arch === 'x64' ? 'x86_64' : 'arm64', '-mmacosx-version-min=13.0',
-    path.join(root, 'src/main/terminal/native', helper.sourceFile), '-lproc', '-o',
+    path.join(root, 'native/darwin', helper.sourceFile), '-lproc', '-o',
     path.join(root, 'tmp/terminal-native', 'darwin-' + arch, helper.basename)];
 }

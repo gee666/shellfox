@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { ManagerApi } from '../../src/shared/contracts';
+import type { ManagerApi } from './shared/contracts';
 import { DirectoryPathInput, type DirectoryPathInputHandle } from './DirectoryPathInput';
 import { useKeyboardOverlap } from './terminal/useKeyboardOverlap';
 import { Button, Note, useUi } from './ui';

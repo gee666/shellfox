@@ -26,7 +26,6 @@ jobs:
       TEMP: ${{ github.workspace }}/tmp
       TMPDIR: ${{ github.workspace }}/tmp
       GRADLE_USER_HOME: ${{ github.workspace }}/tmp/gradle-home
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Scratch directory
@@ -56,14 +55,14 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
         timeout-minutes: 5
-      - name: Typecheck desktop and mobile
+      - name: Typecheck mobile
         run: pnpm typecheck
         timeout-minutes: 5
       - name: Install browser test prerequisites
         run: bash .github/scripts/install-browser-tests.sh
         timeout-minutes: 15
       - name: Mobile updater and build contracts
-        run: pnpm test:unit mobile/src && node --test scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs
+        run: pnpm test:unit && node --test scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs
         timeout-minutes: 5
       - name: Native mobile tests
         run: pnpm test:mobile:native
@@ -157,7 +156,6 @@ jobs:
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/tmp/release/target
       MACOSX_DEPLOYMENT_TARGET: '13.0'
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     defaults:
       run:
         shell: bash

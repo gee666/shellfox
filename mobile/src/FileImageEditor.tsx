@@ -3,12 +3,12 @@ import { Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { Note, useUi } from './ui';
 import { FileIconButton } from './FileIconButton';
-import { allowImageEditorNavigation, type FileImageEditorProps, type ImageEditorCommand } from '../../src/shared/image-editor-protocol';
-import { useImageEditor } from '../../src/shared/use-image-editor';
+import { allowImageEditorNavigation, type FileImageEditorProps, type ImageEditorCommand } from './shared/image-editor-protocol';
+import { useImageEditor } from './shared/use-image-editor';
 import { useRecoveringWebView } from './useRecoveringWebView';
 
-export type { FileImageEditorProps, ImageEditorFileAction } from '../../src/shared/image-editor-protocol';
-export { discardImageEditorDraft, getImageDraftScope } from '../../src/shared/image-editor-drafts';
+export type { FileImageEditorProps, ImageEditorFileAction } from './shared/image-editor-protocol';
+export { discardImageEditorDraft, getImageDraftScope } from './shared/image-editor-drafts';
 
 export function FileImageEditor(props: FileImageEditorProps) {
   const [recoveryKey, setRecoveryKey] = useState(0);

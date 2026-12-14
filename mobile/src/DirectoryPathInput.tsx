@@ -1,7 +1,7 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import type { ManagerApi } from '../../src/shared/contracts';
-import { visibleDirectoryCompletions } from '../../src/shared/directory-completion';
+import type { ManagerApi } from './shared/contracts';
+import { visibleDirectoryCompletions } from './shared/directory-completion';
 import { AccessoryButton, KeyboardAccessory, KeyboardAccessoryScroll } from './terminal/KeyboardAccessory';
 import { useUi } from './ui';
 

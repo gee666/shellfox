@@ -22,7 +22,7 @@ The UI writes a quit byte to the host's stdin before it stops the host and on an
 
 If the host ends without the UI asking (host_lost.rs), the UI quits when its own host was stopped, offers Restart when it died, and waits to reconnect to a `host run` host.
 
-On macOS, Dock Quit, Cmd+Q sent from outside the app and AppleScript quit go through the same confirmation, as Electron's `before-quit` did. GPUI 0.2.2's app delegate cannot refuse a terminate, so macos_terminate.rs adds `applicationShouldTerminate:` to it. That method cancels any terminate Shellfox or a logout did not ask for, and runs the menu's Quit instead.
+On macOS, Dock Quit, Cmd+Q sent from outside the app and AppleScript quit go through the same confirmation. GPUI 0.2.2's app delegate cannot refuse a terminate, so macos_terminate.rs adds `applicationShouldTerminate:` to it. That method cancels any terminate Shellfox or a logout did not ask for, and runs the menu's Quit instead.
 
 The end-of-app work runs once on every OS (app_exit.rs): stop or leave the host, then install a downloaded update once the host is gone. macOS exits inside GPUI's quit hook, so the hook runs it.
 

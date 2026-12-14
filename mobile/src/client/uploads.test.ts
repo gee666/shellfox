@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { failure, success } from '../../../src/shared/contracts';
-import { uploadRequestSchemas } from '../../../src/shared/terminal-upload-schemas';
+import { failure, success } from '../shared/contracts';
+import { uploadRequestSchemas } from '../shared/terminal-upload-schemas';
 import { TerminalUpload } from '../terminal/upload';
 import { RemoteClient } from './client';
 import { flush, ids, TestTransport } from './test-fixtures';

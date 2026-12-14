@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { failure, success, type TerminalEvent } from '../../../src/shared/contracts';
-import type { RemoteHostEvent } from '../../../src/shared/remote-contracts';
+import { failure, success, type TerminalEvent } from '../shared/contracts';
+import type { RemoteHostEvent } from '../shared/remote-contracts';
 import { RemoteClient } from './client';
 import { attachment, deferred, flush, ids, session, TestTransport } from './test-fixtures';
-import { defaultSettings } from '../../../src/main/defaults';
+import { settings as defaultSettings } from '../session-fixtures';
 
 let transport: TestTransport;
 let client: RemoteClient;

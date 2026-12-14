@@ -3,19 +3,19 @@ name: Unix terminal ownership
 on:
   workflow_dispatch:
   push:
-    branches: [experiment/ghostty-rust]
+    branches: [main]
     paths:
       - 'crates/shellfox-terminal/**'
       - 'crates/shellfox-service/**'
       - 'crates/shellfox-cli/**'
       - 'crates/shellfox-desktop/src/smoke.rs'
       - 'scripts/rust-root-smoke.mjs'
-      - 'src/main/terminal/native/darwin-terminal-supervisor.c'
+      - 'native/darwin/darwin-terminal-supervisor.c'
       - 'Cargo.lock'
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
       - 'scripts/darwin-supervisor-model-test.mjs'
-      - 'src/main/terminal/native/tests/darwin-supervisor-model.c'
+      - 'native/darwin/tests/darwin-supervisor-model.c'
       - '.github/workflows/unix-terminal-native.yml'
       - '.github/actions/pinned-ghostty/**'
   pull_request:
@@ -25,12 +25,12 @@ on:
       - 'crates/shellfox-cli/**'
       - 'crates/shellfox-desktop/src/smoke.rs'
       - 'scripts/rust-root-smoke.mjs'
-      - 'src/main/terminal/native/darwin-terminal-supervisor.c'
+      - 'native/darwin/darwin-terminal-supervisor.c'
       - 'Cargo.lock'
       - 'Cargo.toml'
       - 'rust-toolchain.toml'
       - 'scripts/darwin-supervisor-model-test.mjs'
-      - 'src/main/terminal/native/tests/darwin-supervisor-model.c'
+      - 'native/darwin/tests/darwin-supervisor-model.c'
       - '.github/workflows/unix-terminal-native.yml'
       - '.github/actions/pinned-ghostty/**'
 

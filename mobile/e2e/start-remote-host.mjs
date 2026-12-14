@@ -1,6 +1,6 @@
-// QA-only Windows process launcher. Does not rebuild native files or touch an enrolled tailnet.
+// Runs an isolated Rust owner without touching an enrolled tailnet.
 import { build } from 'esbuild';
-import { spawn } from '../../scripts/child-process.mjs';
+import { execFileSync, spawn } from '../../scripts/child-process.mjs';
 import { mkdir, readFile, open } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,11 +10,24 @@ export async function startRemoteHost() {
   const runDirectory = path.join(project, 'tmp', 'mobile-real-remote-host', `${Date.now()}-${process.pid}`);
   await mkdir(runDirectory, { recursive: true });
   const bundle = path.join(runDirectory, 'remote-host.cjs');
-  await build({ entryPoints: [path.join(project, 'mobile/e2e/remote-host-driver.ts')], outfile: bundle, bundle: true, platform: 'node', format: 'cjs', target: 'node24', external: ['electron', 'node-pty', 'better-sqlite3'] });
-  const environment = { ...process.env, SHELLFOX_REAL_FILES_QA: '1', TMP: path.join(project, 'tmp'), TEMP: path.join(project, 'tmp'), TMPDIR: path.join(project, 'tmp') };
-  for (const key of ['ELECTRON_RUN_AS_NODE', 'TS_AUTH_KEY', 'TS_AUTHKEY', 'TS_CLIENT_SECRET', 'TS_CLIENT_ID', 'TS_ID_TOKEN']) delete environment[key];
+  await build({ entryPoints: [path.join(project, 'mobile/e2e/remote-host-driver.ts')], outfile: bundle, bundle: true, platform: 'node', format: 'cjs', target: 'node24' });
+  const environment = { ...process.env, SHELLFOX_QA_RUN_DIR: runDirectory, SHELLFOX_TEST_MOBILE_CLIENT: bundle };
+  for (const key of ['TS_AUTH_KEY', 'TS_AUTHKEY', 'TS_CLIENT_SECRET', 'TS_CLIENT_ID', 'TS_ID_TOKEN']) delete environment[key];
+  // Run the test binary directly so shutdown and timeout handling own the host, not Cargo.
+  function executable(args, name) {
+    const output = execFileSync('cargo', [...args, '--message-format=json'], {
+      cwd: project, env: environment, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 1800000,
+    });
+    for (const line of output.trim().split('\n')) {
+      const artifact = JSON.parse(line);
+      if (artifact.target?.name === name && artifact.executable) return artifact.executable;
+    }
+    throw new Error('Cargo did not build ' + name);
+  }
+  environment.SHELLFOX_TEST_SUPERVISOR ??= executable(['build', '-p', 'shellfox-cli', '--bin', 'shellfox-cli'], 'shellfox-cli');
+  const test = executable(['test', '-p', 'shellfox-service', '--lib', '--no-run'], 'shellfox_service');
   const output = await open(path.join(runDirectory, 'host-process.log'), 'a');
-  const child = spawn(path.join(project, 'node_modules/electron/dist/electron.exe'), [bundle, '--run-dir', runDirectory], { cwd: project, env: environment, stdio: ['ignore', output.fd, output.fd], windowsHide: true });
+  const child = spawn(test, ['--ignored', '--exact', 'remote::v1_loopback_tests::mobile_files_qa'], { cwd: project, env: environment, stdio: ['ignore', output.fd, output.fd], windowsHide: true });
   const exit = new Promise(resolve => { child.once('exit', (code, signal) => resolve({ code, signal })); child.once('error', error => resolve({ error })); });
   let ready;
   const deadline = Date.now() + 30000;
@@ -37,8 +50,10 @@ export async function startRemoteHost() {
   return { runDirectory, ready, child, control, status, stop: async () => {
     if (stopped) return; stopped = true;
     await control('shutdown').catch(() => {});
-    const finished = await Promise.race([exit.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 10000))]);
-    if (!finished) child.kill(); await output.close();
+    const finished = await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 10000).unref())]);
+    if (!finished) child.kill();
+    await output.close();
+    if (finished?.code !== 0) throw new Error('Rust QA host failed; inspect ' + path.join(runDirectory, 'host-process.log'));
   } };
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

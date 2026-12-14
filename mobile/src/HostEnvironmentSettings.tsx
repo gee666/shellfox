@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import type { EnvVar } from '../../src/shared/contracts';
+import type { EnvVar } from './shared/contracts';
 import type { MachineView, ShellfoxModel } from './useShellfox';
 import { EnvironmentEditor } from './EnvironmentEditor';
 import { Button } from './ui';

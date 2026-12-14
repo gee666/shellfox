@@ -40,7 +40,7 @@ test('Windows private link and explicit unit tests leave a locked regular execut
     const script = '$guard=[IO.File]::Open($env:SHELLFOX_TEST_REGULAR,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read);try{$arguments=ConvertFrom-Json $env:SHELLFOX_TEST_ARGUMENTS;& cargo @arguments;if($LASTEXITCODE -ne 0){exit $LASTEXITCODE};& cargo test --offline --locked --bin shellfox-output-check;exit $LASTEXITCODE}finally{$guard.Dispose()}';
     // The exact production plan's output is checked. No user process or executable is opened.
     assert.equal(plan.args.at(-1), plan.executable);
-    invoke('pwsh', ['-NoProfile', '-Command', script], { env: { ...process.env, SHELLFOX_TEST_REGULAR: regular, SHELLFOX_TEST_ARGUMENTS: JSON.stringify(plan.args) } });
+    invoke('pwsh', ['-NoProfile', '-Command', script], { env: { SHELLFOX_TEST_REGULAR: regular, SHELLFOX_TEST_ARGUMENTS: JSON.stringify(plan.args) } });
     assert.ok(readFileSync(plan.executable).length > 0);
     assert.equal(hash(), before);
   } finally { rmSync(fixture, { recursive: true, force: true }); }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { isAttachmentPickerOpen } from './attachment-picker-lifecycle';
 import { v4 as uuid } from 'uuid';
-import type { ManagerSnapshot } from '../../src/shared/contracts';
+import type { ManagerSnapshot } from './shared/contracts';
 import type { HostClient, ClientState } from './client/host-client';
 import { createNativeClient } from './rust-client/create-client';
 import { isHostBusy, RemoteClientError } from './client/protocol';

@@ -3,7 +3,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { readFile, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Result } from '../../../src/shared/contracts';
+import type { Result } from '../shared/contracts';
 import { RemoteClient } from './client';
 
 function unwrap<T>(reply: Result<T>): T {
@@ -143,11 +143,21 @@ async function main() {
       if (!echoed) await delay(250);
     }
     assert(echoed, 'one-shot write output missing');
-    oneShot.stop();
+    // Opening the same terminal must not steal it. Explicit takeover fences the old writer.
+    const owner = unwrap(await client.attachTerminal({ tabId }));
+    assert(owner.control === 'owned');
+    const target = { tabId, generation: owner.generation };
+    assert.equal(unwrap(await oneShot.attachTerminal({ tabId })).control, 'blocked');
+    unwrap(await oneShot.takeTerminalControl(target));
+    assert.equal(unwrap(await oneShot.attachTerminal({ tabId })).control, 'owned');
+    const stale = await client.writeTerminal({ ...target, controlEpoch: owner.controlEpoch, data: 'echo stale\r' });
+    assert(!stale.ok && ['TERMINAL_CONTROL_REQUIRED', 'TARGET_LOST'].includes(stale.error.code));
+    unwrap(await oneShot.detachTerminal(target));
     await writeFile(join(cwd, 'revoke-device'), '');
     await until(() => client.getState().status !== 'connected');
     assert.equal((await client.getSnapshot()).ok, false);
   } finally {
+    oneShot.stop();
     removeChanges();
     remove();
     client.stop();

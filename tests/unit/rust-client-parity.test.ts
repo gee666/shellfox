@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { remoteMethods, remoteMethodSchema, remotePayloadSchemas, responseSchemas } from '../../src/shared/remote-schemas';
+import { remoteMethods, remoteMethodSchema, remotePayloadSchemas, responseSchemas } from '../../mobile/src/shared/remote-schemas';
 
 const fixtureSchema = z.array(z.object({ method: remoteMethodSchema, payload: z.unknown(), response: z.unknown() }).strict());
 const cases = fixtureSchema.parse(JSON.parse(readFileSync(new URL('../../crates/shellfox-client/tests/fixtures/remote-parity.json', import.meta.url), 'utf8')));

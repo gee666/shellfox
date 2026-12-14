@@ -1,6 +1,6 @@
 # SSH host domain
 
-This crate ports the active `src/main/ssh` profile, endpoint, key-import, known-host and PTY contracts. It belongs to the desktop/headless host. Do not add it to a remote-only Android/iOS client. Mobile RPC responses must use `RemoteProfileDto`, not `StoredProfile`, `ProfileInput` or local host capabilities.
+This crate implements the SSH profile, endpoint, key-import, known-host and PTY contracts. It belongs to the desktop/headless host. Do not add it to a remote-only Android/iOS client. Mobile RPC responses must use `RemoteProfileDto`, not `StoredProfile`, `ProfileInput` or local host capabilities.
 
 ## Host integration
 
@@ -79,6 +79,6 @@ cargo fmt -p shellfox-ssh -- --check
 
 Windows tests require the real project helper at `tmp/tailscale/win32-x64/shellfox-tailscale.exe`, or an absolute `SHELLFOX_SSH_TEST_PERMISSIONS_HELPER` override. Key fixture generation additionally requires repository Node dependencies. It evaluates only the repository's independent test encoder and writes generated keys inside a new ACL-protected `tmp/ssh-rust-*` fixture, removed afterward. It never prints private keys.
 
-Local evidence covers Windows storage ACLs, atomic failure behavior, cross-handle concurrency, corrupt-store preservation, hostile limits, trust races and 62 independently generated key fixtures. The CLI transcript test in `crates/shellfox-cli/tests/ssh-transcript.test.cjs` uses the same loopback server for the Electron and Rust commands.
+Local evidence covers Windows storage ACLs, atomic failure behavior, cross-handle concurrency, corrupt-store preservation, hostile limits, trust races and 62 independently generated key fixtures. The CLI transcript test uses an isolated SSH server to check host trust, password masking, encrypted keys and exit codes. Run `pnpm test:ssh` after building `shellfox-cli` and, on Windows, running `pnpm test:tailscale`. Linux also needs `pnpm rebuild node-pty` for the test PTY.
 
 See [UPSTREAM.md](UPSTREAM.md) for attribution, exact crypto pins and audit limits.

@@ -1,6 +1,6 @@
-import { failure, type AppError, type TerminalApi, type TerminalEvent } from '../../../src/shared/contracts';
-import type { RemoteHostEvent, RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../../../src/shared/remote-contracts';
-import { remotePairResponseSchema, remotePayloadSchemas, remotePeerIdSchema } from '../../../src/shared/remote-schemas';
+import { failure, type AppError, type TerminalApi, type TerminalEvent } from '../shared/contracts';
+import type { RemoteHostEvent, RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../shared/remote-contracts';
+import { remotePairResponseSchema, remotePayloadSchemas, remotePeerIdSchema } from '../shared/remote-schemas';
 import type { HostClient, ClientState, RemoteClientOptions } from '../client/host-client';
 import { RemoteOperations, type RequestOptions } from '../client/operations';
 import { connectionError, hostBusy, parseResponse, RemoteClientError, waitForRetry } from '../client/protocol';

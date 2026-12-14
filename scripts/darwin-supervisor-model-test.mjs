@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = path.join(root, 'tmp', 'darwin-supervisor-model', randomUUID());
 mkdirSync(directory, { recursive: true });
-const source = readFileSync(process.argv[2] ?? path.join(root, 'src/main/terminal/native/darwin-terminal-supervisor.c'), 'utf8');
+const source = readFileSync(process.argv[2] ?? path.join(root, 'native/darwin/darwin-terminal-supervisor.c'), 'utf8');
 function extract(name) {
   const type = name === 'observe_shell' ? 'void' : 'bool';
   const start = source.indexOf(`static ${type} ${name}(`);
@@ -24,7 +24,7 @@ if (constants?.length !== 4) throw Error('Missing production bounds');
 writeFileSync(path.join(directory, 'production.h'), constants.join('\n') + '\n' + names.map(extract).join('\n'));
 const output = path.join(directory, 'model-test');
 for (const [file, args] of [
-  [process.env.CC ?? (process.platform === 'darwin' ? 'clang' : 'cc'), ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', directory, path.join(root, 'src/main/terminal/native/tests/darwin-supervisor-model.c'), '-o', output]],
+  [process.env.CC ?? (process.platform === 'darwin' ? 'clang' : 'cc'), ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-I', directory, path.join(root, 'native/darwin/tests/darwin-supervisor-model.c'), '-o', output]],
   [output, []],
 ]) {
   const result = spawnSync(file, args, { cwd: root, timeout: 30000, encoding: 'utf8', env: { ...process.env, TMPDIR: directory, TMP: directory, TEMP: directory } });

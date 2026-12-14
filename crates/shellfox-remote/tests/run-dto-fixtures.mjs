@@ -1,5 +1,5 @@
 // Generates real Rust adapter output, then parses it with the shared Zod schemas.
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../../scripts/child-process.mjs';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';

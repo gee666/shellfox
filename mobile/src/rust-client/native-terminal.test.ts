@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nativeAttachmentSchema } from './native-terminal';
-import { responseSchemas, resultSchema } from '../../../src/shared/schemas';
+import { responseSchemas, resultSchema } from '../shared/schemas';
 import ownedWire from '../../../crates/shellfox-client/tests/fixtures/terminal-attach-owned-success.json';
 import blockedWire from '../../../crates/shellfox-client/tests/fixtures/terminal-attach-blocked-success.json';
 

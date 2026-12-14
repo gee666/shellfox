@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { failure, success } from '../../src/shared/contracts';
-import type { FileApi } from '../../src/shared/file-contracts';
-import type { FileTransferApi } from '../../src/shared/file-transfer-contracts';
-import { FILE_CHUNK_BYTES } from '../../src/shared/file-transfer-schemas';
+import { failure, success } from './shared/contracts';
+import type { FileApi } from './shared/file-contracts';
+import type { FileTransferApi } from './shared/file-transfer-contracts';
+import { FILE_CHUNK_BYTES } from './shared/file-transfer-schemas';
 import { deferred } from './client/test-fixtures';
 import { useFileTransfers } from './useFileTransfers';
 

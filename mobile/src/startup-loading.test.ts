@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { snapshot } from '../../src/renderer/test-fixtures';
+import { snapshot } from './session-fixtures';
 import { deferred, flush, TestTransport } from './client/test-fixtures';
 import type { DiscoveredHosts, NetworkStatus } from './network';
 import type { Preferences } from './preferences';

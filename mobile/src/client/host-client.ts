@@ -1,5 +1,5 @@
-import type { AppError, TerminalApi, TerminalEvent } from '../../../src/shared/contracts';
-import type { RemoteHostEvent, RemotePeer } from '../../../src/shared/remote-contracts';
+import type { AppError, TerminalApi, TerminalEvent } from '../shared/contracts';
+import type { RemoteHostEvent, RemotePeer } from '../shared/remote-contracts';
 import type { RemoteOperations } from './operations';
 
 export interface ClientState {

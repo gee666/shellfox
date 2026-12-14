@@ -1,6 +1,6 @@
 // Shared deterministic host data for the isolated demo and explicit QA entries.
-import type { FileApi, FileRead } from '../../src/shared/file-contracts';
-import { failure, success } from '../../src/shared/contracts';
+import type { FileApi, FileRead } from '../src/shared/file-contracts';
+import { failure, success } from '../src/shared/contracts';
 import { fixtureFileTransfers, transferFixtures, nativeLargeSize } from './FileTransferHarness';
 import { nativeFixtureImage } from './image-fixture';
 

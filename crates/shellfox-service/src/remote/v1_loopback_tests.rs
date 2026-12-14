@@ -28,6 +28,16 @@ fn app<T>(result: std::result::Result<T, AppError>) -> Result<T> {
 #[tokio::test]
 #[ignore = "run through `pnpm test:remote:loopback`: needs the built CLI and the bundled mobile client"]
 async fn mobile_v1_client_drives_the_real_rust_owner() -> Result<()> {
+    run_mobile(false).await
+}
+
+#[tokio::test]
+#[ignore = "Android Files QA: interactive approval through the isolated Node relay"]
+async fn mobile_files_qa() -> Result<()> {
+    run_mobile(true).await
+}
+
+async fn run_mobile(interactive: bool) -> Result<()> {
     let executable =
         PathBuf::from(std::env::var_os("SHELLFOX_TEST_SUPERVISOR").context("compiled CLI path")?);
     let script =
@@ -36,7 +46,12 @@ async fn mobile_v1_client_drives_the_real_rust_owner() -> Result<()> {
     let files = crate::tests::scratch();
     let file_root =
         shellfox_transport::normalize_private_path(&std::fs::canonicalize(files.path())?)?;
-    std::fs::write(file_root.join("loopback.txt"), "owned loopback fixture")?;
+    // Approval requests must live outside the directory served to the client.
+    let commands = crate::tests::scratch();
+    let commands = commands.path();
+    if !interactive {
+        std::fs::write(file_root.join("loopback.txt"), "owned loopback fixture")?;
+    }
     let fixture = crate::native_metadata_fixture::Fixture::new();
     let system = Arc::new(HostSystemServices::new(Arc::new(
         NativeSystemBackend::native(Arc::new(NoInstall), Default::default(), false),
@@ -88,20 +103,46 @@ async fn mobile_v1_client_drives_the_real_rust_owner() -> Result<()> {
                     .env("SHELLFOX_TEST_ADDR", server.address().to_string())
                     .env("SHELLFOX_TEST_SECRET", secret)
                     .env("SHELLFOX_TEST_CWD", &file_root)
+                    .env("SHELLFOX_TEST_CONTROL", commands)
                     .kill_on_drop(true)
                     .spawn()?;
-            let timeout = tokio::time::timeout(Duration::from_secs(35), async {
+            let seconds = if interactive { 1800 } else { 35 };
+            let timeout = tokio::time::timeout(Duration::from_secs(seconds), async {
                 let mut approved = false;
                 let mut revoked = false;
                 loop {
                     if let Some(status) = child.try_wait()? {
                         anyhow::ensure!(
-                            status.success() && approved && revoked,
+                            status.success() && (interactive || (approved && revoked)),
                             "Mobile loopback client failed: {status}"
                         );
                         return Ok::<_, anyhow::Error>(());
                     }
-                    if !approved
+                    if interactive {
+                        const PEER: &str = "n-mobile-loopback";
+                        let pending = app(control.state())?
+                            .pending
+                            .iter()
+                            .any(|p| p.peer.id == PEER);
+                        let signal = commands.join("pending");
+                        if pending && !signal.exists() {
+                            std::fs::write(&signal, [])?;
+                        } else if !pending && signal.exists() {
+                            std::fs::remove_file(&signal)?;
+                        }
+                        let approve = commands.join("approve");
+                        let revoke = commands.join("revoke");
+                        if pending && approve.is_file() {
+                            app(control.approve_full_account(&store, PEER).await)?;
+                            std::fs::remove_file(signal)?;
+                            std::fs::write(commands.join("approved"), [])?;
+                            std::fs::remove_file(approve)?;
+                        } else if revoke.is_file() {
+                            app(control.revoke(&store, PEER).await)?;
+                            std::fs::remove_file(commands.join("approved"))?;
+                            std::fs::remove_file(revoke)?;
+                        }
+                    } else if !approved
                         && app(control.state())?
                             .pending
                             .iter()
@@ -112,7 +153,11 @@ async fn mobile_v1_client_drives_the_real_rust_owner() -> Result<()> {
                             .await)?;
                         approved = true;
                     }
-                    if approved && !revoked && files.path().join("revoke-device").is_file() {
+                    if !interactive
+                        && approved
+                        && !revoked
+                        && files.path().join("revoke-device").is_file()
+                    {
                         app(control.revoke(&store, "n-mobile-loopback").await)?;
                         revoked = true;
                     }

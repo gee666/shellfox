@@ -1,9 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, SectionList, StyleSheet, Text, TextInput, View } from 'react-native';
 import { v4 as uuid } from 'uuid';
-import type { SessionDto } from '../../src/shared/contracts';
-import { sessionDot, type DotState } from '../../src/shared/terminal-status';
-import { sortVisibleSessions } from '../../src/shared/session-order';
+import type { SessionDto } from './shared/contracts';
+import { sessionDot, type DotState } from './shared/terminal-status';
+import { sortVisibleSessions } from './shared/session-order';
 import type { MachineView, ShellfoxModel } from './useShellfox';
 import { Button, Note, useUi } from './ui';
 import { StatusIndicator } from './StatusIndicator';

@@ -1,9 +1,9 @@
-import { failure, type AppError, type TerminalApi, type TerminalEvent } from '../../../src/shared/contracts';
-import type { RemoteHostEvent, RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../../../src/shared/remote-contracts';
-import { remoteForwardRequestSchema, remotePairResponseSchema, remotePeerIdSchema, remotePollResponseSchema, remotePayloadSchemas } from '../../../src/shared/remote-schemas';
-import { idSchema, requestSchemas, responseSchemas } from '../../../src/shared/schemas';
+import { failure, type AppError, type TerminalApi, type TerminalEvent } from '../shared/contracts';
+import type { RemoteHostEvent, RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../shared/remote-contracts';
+import { remoteForwardRequestSchema, remotePairResponseSchema, remotePeerIdSchema, remotePollResponseSchema, remotePayloadSchemas } from '../shared/remote-schemas';
+import { idSchema, requestSchemas, responseSchemas } from '../shared/schemas';
 import { RemoteOperations } from './operations';
-import { uploadResponseCompatibility } from '../../../src/shared/terminal-upload-schemas';
+import { uploadResponseCompatibility } from '../shared/terminal-upload-schemas';
 import { connectionError, encodeBody, parseJson, parseResponse, RemoteClientError, untilStopped, waitForRetry, type NativeRemoteTransport, type RemotePath } from './protocol';
 
 import type { ClientState, HostClient, RemoteClientOptions } from './host-client';

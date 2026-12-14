@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useMemo } from 'react';
-import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, derivePalette, type Palette } from '../../src/renderer/theme';
+import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, derivePalette, type Palette } from './shared/palette';
 
 export { DEFAULT_ACCENT, DEFAULT_BACKGROUND };
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createHmac } from 'node:crypto';
 import { test } from 'node:test';
 import { createQaRemoteTransport, qaRemoteConfigSchema, qaSignedHeaders, QA_REMOTE_ORIGIN } from './remote-qa-transport.ts';
-const config = qaRemoteConfigSchema.parse({ protocol: 1, hostId: 'windows-real-host-qa', clientPeer: { id: 'android-real-files-qa', hostname: 'Android emulator QA' }, hmacSecret: 'synthetic-qa-only-secret-not-user-auth', root: 'P:/tmp/qa/files', files: [] });
+const config = qaRemoteConfigSchema.parse({ protocol: 1, hostId: 'windows-real-host-qa', clientPeer: { id: 'n-mobile-loopback', hostname: 'Android emulator QA' }, hmacSecret: 'synthetic-qa-only-secret-not-user-auth', root: 'P:/tmp/qa/files', files: [] });
 test('pure JS HMAC matches production Node SHA256 for exact UTF-8 request bytes', () => {
   for (const body of ['{}', JSON.stringify({ text: 'café 日本語' }), JSON.stringify({ data: 'A'.repeat(256 * 1024) })]) {
     const timestamp = '1793926289000', headers = qaSignedHeaders(config, '/v1/request', body, timestamp);

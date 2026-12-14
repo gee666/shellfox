@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import type { FileApi, FileLocation } from '../../src/shared/file-contracts';
+import type { FileApi, FileLocation } from './shared/file-contracts';
 import { pickedFiles } from './files';
 import { downloads } from './downloads';
 import { FileTransferCancelled, MobileFileTransfer, streamingFiles, type FileTransferProgress } from './file-transfer';

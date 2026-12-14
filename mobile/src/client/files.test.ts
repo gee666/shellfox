@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { failure, success } from '../../../src/shared/contracts';
-import { FILE_TEXT_BYTES } from '../../../src/shared/file-schemas';
-import { FILE_CHUNK_BYTES } from '../../../src/shared/file-transfer-schemas';
+import { failure, success } from '../shared/contracts';
+import { FILE_TEXT_BYTES } from '../shared/file-schemas';
+import { FILE_CHUNK_BYTES } from '../shared/file-transfer-schemas';
 import { RemoteClient } from './client';
 import { flush, ids, TestTransport } from './test-fixtures';
 

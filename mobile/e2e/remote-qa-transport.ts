@@ -8,7 +8,7 @@ import type { NativeRemoteTransport, RemotePath } from '../src/client';
 export const QA_REMOTE_ORIGIN = 'http://10.0.2.2:41973';
 export const qaRemoteConfigSchema = z.object({
   protocol: z.literal(1), hostId: z.literal('windows-real-host-qa'),
-  clientPeer: z.object({ id: z.literal('android-real-files-qa'), hostname: z.string().min(1).max(100) }).strict(),
+  clientPeer: z.object({ id: z.literal('n-mobile-loopback'), hostname: z.string().min(1).max(100) }).strict(),
   hmacSecret: z.string().min(16).max(256), root: z.string().min(3).max(32767), files: z.array(z.string()).max(100),
 }).strict();
 export type QaRemoteConfig = z.infer<typeof qaRemoteConfigSchema>;

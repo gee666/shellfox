@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { idSchema, resultSchema, responseSchemas, terminalAttachmentSchema } from '../../../src/shared/schemas';
-import type { TerminalEvent } from '../../../src/shared/contracts';
-import type { RemoteRequestPayload } from '../../../src/shared/remote-contracts';
+import { idSchema, resultSchema, responseSchemas, terminalAttachmentSchema } from '../shared/schemas';
+import type { TerminalEvent } from '../shared/contracts';
+import type { RemoteRequestPayload } from '../shared/remote-contracts';
 import type { MobileTerminalApi, TerminalViewState } from '../terminal/terminal-view-props';
 import type { UploadIdentity } from '../terminal/upload';
 import { TerminalOperationError } from '../terminal/errors';

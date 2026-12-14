@@ -1,5 +1,5 @@
-import type { RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../../../src/shared/remote-contracts';
-import { createFileApi } from '../../../src/shared/file-api';
+import type { RemoteMethod, RemoteRequestPayload, RemoteResponse } from '../shared/remote-contracts';
+import { createFileApi } from '../shared/file-api';
 
 export interface RequestOptions {
   /** Refreshes the user did not ask for: they yield to user actions and never warn. */

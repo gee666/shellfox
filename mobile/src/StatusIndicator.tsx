@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Easing, View } from 'react-native';
-import type { DotState } from '../../src/shared/terminal-status';
+import type { DotState } from './shared/terminal-status';
 import { useTheme } from './theme';
 
 export function StatusIndicator({

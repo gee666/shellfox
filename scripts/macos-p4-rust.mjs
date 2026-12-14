@@ -106,7 +106,7 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
       key('e', 'cs');
       await node('Folder path', field => field?.value === project);
       await shot('shortcuts');
-      return startup.scale;
+      return;
     }
     if (section === 'workspace') {
       await shot('02-files', shot => observed(shot, 'gone'));
@@ -184,7 +184,7 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
       await press('Save and continue');
       await eventually('save and continue committed draft bytes', () => readFile(notes, 'utf8'), data => data === `\uFEFF${guardDraft}`);
       await node('Edit source');
-      return startup.scale;
+      return;
     }
 
     if (section === 'preview') {
@@ -232,7 +232,7 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
       await shot('16-oversize-image', shot => observed(shot, 'Retry file'));
       await writeFile(path.join(dir, 'preview-checks.json'), JSON.stringify({ scale: startup.scale,
         frame: startup.frame, htmlPreview: preview, loopbackRequests: 0 }, null, 2));
-      return startup.scale;
+      return;
     }
 
     assert.equal(section, 'transfers');
@@ -317,7 +317,6 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
     }
     await node('File sidebar', value => !value);
     await press('Local sessions');
-    return startup.scale;
   } catch (error) {
     failure = error;
     try { action('capture', path.join(dir, 'last-screen.png')); } catch { /* Best effort. */ }

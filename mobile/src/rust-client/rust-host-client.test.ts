@@ -8,7 +8,7 @@ import { keyInput } from './key-input';
 import { emptyModifiers } from '../terminal/protocol';
 import parity from '../../../crates/shellfox-client/tests/fixtures/remote-parity.json';
 import { z } from 'zod';
-import { remoteMethods, remotePayloadSchemas } from '../../../src/shared/remote-schemas';
+import { remoteMethods, remotePayloadSchemas } from '../shared/remote-schemas';
 import { rustRemoteMethods } from './remote-adapter';
 import { parseResponse } from '../client/protocol';
 

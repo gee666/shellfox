@@ -3,9 +3,9 @@ import React, { type ReactNode, useImperativeHandle, useState } from 'react';
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { success } from '../../src/shared/contracts';
-import type { EditableImage, FileImageEditorProps } from '../../src/shared/image-editor-protocol';
-import { FILE_IMAGE_BYTES } from '../../src/shared/file-schemas';
+import { success } from './shared/contracts';
+import type { EditableImage, FileImageEditorProps } from './shared/image-editor-protocol';
+import { FILE_IMAGE_BYTES } from './shared/file-schemas';
 import { FileImageEditor, discardImageEditorDraft, getImageDraftScope } from './FileImageEditor';
 import { WEBVIEW_LOAD_TIMEOUT_MS } from './useRecoveringWebView';
 

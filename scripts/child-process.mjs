@@ -1,7 +1,6 @@
 // node:child_process with windowsHide on by default, so scripts and tests
 // never open console windows on Windows. Pass windowsHide: false for a
-// process that must be seen. tests/unit/hidden-spawn-sites.test.ts keeps
-// scripts and tests on this module.
+// process that must be seen.
 import * as childProcess from 'node:child_process';
 import { promisify } from 'node:util';
 

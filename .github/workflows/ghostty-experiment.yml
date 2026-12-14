@@ -1,4 +1,4 @@
-name: Ghostty experiment Windows checks
+name: Ghostty Windows checks
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
       - crates/**
       - vendor/portable-pty/**
   push:
-    branches: [experiment/ghostty-rust]
+    branches: [main]
     paths:
       - .github/workflows/ghostty-experiment.yml
       - Cargo.toml
@@ -24,8 +24,8 @@ permissions:
   contents: read
 
 jobs:
-  windows-experiment:
-    name: Experimental Windows x86_64 MSVC build
+  windows:
+    name: Windows x86_64 MSVC build
     runs-on: windows-latest
     timeout-minutes: 45
     steps:

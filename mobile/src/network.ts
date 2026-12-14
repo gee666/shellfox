@@ -1,6 +1,6 @@
 import { NativeModules } from 'react-native';
 import { z } from 'zod';
-import { remoteNetworkPeerSchema, remoteStatusSchema } from '../../src/shared/remote-schemas';
+import { remoteNetworkPeerSchema, remoteStatusSchema } from './shared/remote-schemas';
 
 const nativeSchema = z.object({
   start: z.custom<(hostname: string) => Promise<string>>((value) => typeof value === 'function'),

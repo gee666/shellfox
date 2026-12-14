@@ -3,8 +3,8 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { NetworkPeer, NetworkStatus } from './network';
 import type { Preferences } from './preferences';
-import { snapshotSchema } from '../../src/shared/schemas';
-import { sessionDot, tabDot } from '../../src/shared/terminal-status';
+import { snapshotSchema } from './shared/schemas';
+import { sessionDot, tabDot } from './shared/terminal-status';
 import { flush, ids, session } from './client/test-fixtures';
 import { TestNative } from './rust-client/test-native';
 

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, Text, View } from 'react-native';
-import type { EnvVar } from '../../src/shared/contracts';
-import { envVarsSchemaFor } from '../../src/shared/schemas';
+import type { EnvVar } from './shared/contracts';
+import { envVarsSchemaFor } from './shared/schemas';
 import { Button, Field, Note, useUi } from './ui';
 
 export function EnvironmentEditor({

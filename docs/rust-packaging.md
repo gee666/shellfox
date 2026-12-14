@@ -2,15 +2,15 @@
 
 ## Release installers
 
-Run `node scripts/package-rust.mjs` on the target OS and architecture. It reads the version from `package.json`, builds `shellfox` and `shellfox-cli` in release mode, and writes to `tmp/rust-installers/`. It first runs the [advisory gate](#security-policy) for both binaries and stops on an unreviewed vulnerability; install cargo-audit and run `fetch-db` as shown below. The report goes to `tmp/rust-installers-audit/`. Set `CARGO_TARGET_DIR` to give the build its own cache. Use the Ghostty, Go, and Windows SDK prerequisites below. Windows also needs `pnpm install --frozen-lockfile --ignore-scripts` for the existing Squirrel tooling.
+Run `node scripts/package-rust.mjs` on the target OS and architecture. It reads the version from `package.json`, builds `shellfox` and `shellfox-cli` in release mode, and writes to `tmp/rust-installers/`. It first runs the [advisory gate](#security-policy) for both binaries and stops on an unreviewed vulnerability; install cargo-audit and run `fetch-db` as shown below. The report goes to `tmp/rust-installers-audit/`. Set `CARGO_TARGET_DIR` to give the build its own cache. Use the Ghostty, Go, and Windows SDK prerequisites below. Windows also needs `pnpm install --frozen-lockfile --ignore-scripts` for the Squirrel installer tool, `electron-winstaller`.
 
-- Windows x64: `ShellfoxSetup.exe`, the `shellfox` Squirrel package and `RELEASES`, and a portable ZIP. Windows ARM64 packages are ZIP-only.
-- Linux x64 and ARM64: `shellfox_<version>_<arch>.deb` and a portable `.tar.gz`. The DEB retains `/usr/lib/shellfox/shellfox` so Electron can hand off to it.
+- Windows x64: `ShellfoxSetup.exe`, the `shellfox` Squirrel package and `RELEASES`, and a portable ZIP. Windows ARM64 is available only in the manual portable workflow.
+- Linux x64 and ARM64: `shellfox_<version>_<arch>.deb` and a portable `.tar.gz`. The DEB retains `/usr/lib/shellfox/shellfox` for the 0.9 updater.
 - macOS x64 and ARM64: a signed `Shellfox.app` in a DMG and the ZIP read by the existing macOS updater. CI builds both.
 
 `node scripts/package-rust-smoke.mjs` extracts a package and exercises a real PTY without installing over another copy. Do not run `ShellfoxSetup.exe` on a machine with an existing Shellfox installation for a smoke test. The package script accepts a separate output directory and a `ShellfoxTest…` test identity for an isolated Windows install. Its name and shortcuts differ from the production installer.
 
-Installed desktop builds default to `Shellfox/rust-v1/host` beneath the per-user app-data directory. Production Windows launches the Tailscale helper from the same stable path Electron uses. For development, pass an isolated `--data-dir` and the pinned development helper. The host imports 0.9 data on its first start, not the installer.
+Installed desktop builds default to `Shellfox/rust-v1/host` beneath the per-user app-data directory. Windows launches the Tailscale helper from `%LOCALAPPDATA%\Shellfox\helpers\<arch>\`. For development, pass an isolated `--data-dir` and the pinned development helper. The host imports 0.9 data on its first start, not the installer.
 
 ## Portable archives
 
@@ -38,9 +38,9 @@ Windows needs Visual Studio C++ tools, the Windows SDK, and the .NET SDK. The ac
 
 MSVC still rejects some long header paths. The packaging script uses the short, separate native build cache `tmp/rp-<platform>-<arch>/` and omits the redundant native target-triple directory. A first attempt with the longer cache produced a 261-character `grid_ref_tracked.h` path. The header existed and the archive was valid; MSVC could not open it. Do not change registry policy or stop a running app to solve that build-path constraint.
 
-Linux native builds need a C/C++ compiler, clang, cmake, pkg-config, OpenSSL, fontconfig, FreeType, X11/XCB, xkbcommon, Wayland, Vulkan, ALSA and udev development packages. The workflow lists the Ubuntu 24.04 package names. These system packages come from the runner image and Ubuntu repositories, not a content-addressed sysroot. A smoke without a window doesn't prove a working GPU, X11 or Wayland session.
+Linux native builds need a C/C++ compiler, clang, cmake, pkg-config, OpenSSL, fontconfig, FreeType, X11/XCB, xkbcommon, Wayland, Vulkan, ALSA and udev development packages. The release workflow lists the packages installed inside its Ubuntu 20.04 build container. These system packages come from the runner image and Ubuntu repositories, not a content-addressed sysroot. A smoke without a window doesn't prove a working GPU, X11 or Wayland session.
 
-macOS requires Xcode command-line tools and the macOS SDK. Retained native C helpers use `xcrun --sdk macosx clang`, strict warnings, libproc and deployment target 13.0. This path does not call `codesign`, notarization, or Forge. An unsigned portable directory is not a distributable `.app` bundle.
+macOS requires Xcode command-line tools and the macOS SDK. Retained native C helpers use `xcrun --sdk macosx clang`, strict warnings, libproc and deployment target 13.0. Portable builds skip code signing and notarization. An unsigned portable directory is not a distributable `.app` bundle.
 
 ## Output and isolation
 
@@ -53,7 +53,7 @@ Packaging requires a passing strict license-text inventory and no active RustSec
 Successful archives live under `tmp/rust-package-artifacts/`:
 
 ```text
-shellfox-rust-<desktop|headless>-<Cargo version>-<platform>-<arch>.zip|tar.gz
+shellfox-rust-<desktop|headless>-<version>-<platform>-<arch>.zip|tar.gz
 <archive>.sha256
 <archive>.acceptance.json
 ```
@@ -102,9 +102,7 @@ shellfox-desktop[.cmd|.ps1]          desktop launcher, desktop package only
 
 The Windows administrator-terminal helper is `native/Shellfox.ElevatedTerminal`, published self-contained into `resources/elevated-terminal/`. Its `probe` command is non-elevated. The normal Windows PTY supervisor lives in the desktop and CLI executables themselves, so there is no other input helper to bundle.
 
-Darwin helper sources and filenames come from `scripts/terminal-native-helpers.mjs` and `src/main/terminal/native/`. Both keep their executable modes. There is no fallback to development paths.
-
-Linux gets no C# helpers, Python supervisor scripts or Electron assets.
+Darwin helper sources and filenames come from `scripts/terminal-native-helpers.mjs` and `native/darwin/`. Both keep their executable modes. There is no fallback to development paths.
 
 ## Managed runtime audit
 
@@ -128,7 +126,7 @@ The desktop takes `--data-dir ABSOLUTE_NEW_DIRECTORY`. `--smoke` runs the owned 
 
 ## Dependency boundaries and notices
 
-Headless packaging records `cargo tree --locked --target <native triple> --edges normal,build --prefix none --format '{p}'`. It rejects GPUI, desktop, GPU and Electron crate names in that graph and checks the actual package inventory for browser/native Node runtime assets. The Ghostty VT library is intentional and does not include Ghostty's desktop renderer. These checks run on each target because Cargo target-specific dependencies differ.
+Headless packaging records `cargo tree --locked --target <native triple> --edges normal,build --prefix none --format '{p}'`. It rejects GPUI, desktop, GPU and browser runtime crate names in that graph and checks the actual package inventory for browser/native Node runtime assets. The Ghostty VT library is intentional and does not include Ghostty's desktop renderer. These checks run on each target because Cargo target-specific dependencies differ.
 
 `rust-package-audit.mjs` joins that selected graph to actual `cargo metadata --locked` records and the exact name/version/source/checksum entries in `Cargo.lock`. It deliberately uses unfiltered metadata. A cross-target tree includes build-host dependencies that `--filter-platform` can omit. The selected tree still constrains the inventory to the target and actual build host. It keeps each package's SPDX expression, repository, license text files and file digests. It does not relabel dependencies as MIT. Workspace MIT crates may use the root license; third-party path dependencies must provide their own text. Build dependencies are included conservatively, not claimed to be linked into every binary.
 

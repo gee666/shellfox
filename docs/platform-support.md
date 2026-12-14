@@ -2,7 +2,7 @@
 
 ## Release targets
 
-The release workflow (`.github/workflows/release.yml`) builds each target natively. Nothing is cross-compiled.
+The release workflow (`.github/workflows/release.yml`) packages desktop and headless binaries on the target OS and architecture. Windows also embeds a Linux WSL Files worker.
 
 | Target | Rust target | Desktop | Headless |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ The release workflow (`.github/workflows/release.yml`) builds each target native
 | macOS ARM64 | `aarch64-apple-darwin` | DMG, ZIP | `.tar.gz` |
 | Android | | APK | |
 
-Windows ARM64 has no build in 0.10.0, so 0.9 installations there stay on 0.9.15. iOS builds run in `apple-platforms.yml` but aren't released yet. The phone apps are remote clients and run no shells of their own ([Mobile](mobile.md)). Linux means glibc, not musl or Alpine. macOS needs 13 or later ([macOS](macos.md)). Windows needs ConPTY, so Windows 10 1809 or later.
+Windows ARM64 has manual [portable CI builds](rust-packaging.md#portable-archives), but no release package for the 0.9 updater. iOS builds run in `apple-platforms.yml` but aren't released yet. The phone apps are remote clients and run no shells of their own ([Mobile](mobile.md)). Linux means glibc, not musl or Alpine. macOS needs 13 or later ([macOS](macos.md)). Windows needs ConPTY, so Windows 10 1809 or later.
 
 In-app updates work only for the Windows installer, the `.deb` and the macOS app. See [updates](self-update.md).
 

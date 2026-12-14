@@ -1,6 +1,6 @@
-import type { AppError } from '../../../src/shared/contracts';
-import type { RemoteMethod, RemoteResponse } from '../../../src/shared/remote-contracts';
-import { REMOTE_REQUEST_BYTES, responseSchemas } from '../../../src/shared/remote-schemas';
+import type { AppError } from '../shared/contracts';
+import type { RemoteMethod, RemoteResponse } from '../shared/remote-contracts';
+import { REMOTE_REQUEST_BYTES, responseSchemas } from '../shared/remote-schemas';
 
 export type RemotePath = '/v1/pair' | '/v1/request' | '/v1/events' | '/v1/disconnect';
 

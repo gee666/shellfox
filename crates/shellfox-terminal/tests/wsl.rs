@@ -38,8 +38,7 @@ fn guest_sources_never_promote_nested_markers_or_scan_global_pids() {
     let host = include_str!("../src/wsl/discovery.rs");
     assert!(!host.contains("--terminate"));
     assert!(!host.contains("--import"));
-    let legacy = include_str!("../../../src/main/terminal/nested-wsl-marker.test.ts");
-    assert!(legacy.contains("never binds a direct WSL root from optional marker evidence"));
+    assert!(host.contains(r#"env_remove("SHELLFOX_TERMINAL_MARKER")"#));
 }
 
 #[cfg(feature = "test-support")]

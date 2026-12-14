@@ -2,7 +2,7 @@
 import React, { type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { success } from '../../../src/shared/contracts';
+import { success } from '../shared/contracts';
 import type { TerminalUploadApi, UploadIdentity } from './upload';
 import { useTerminalAttachment } from './useTerminalAttachment';
 const native = vi.hoisted(() => ({ pick: vi.fn(), read: vi.fn(), release: vi.fn(), cancelPick: vi.fn(), copy: vi.fn() }));

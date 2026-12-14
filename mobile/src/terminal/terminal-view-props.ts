@@ -1,4 +1,4 @@
-import type { TerminalFileTarget } from '../../../src/shared/terminal-file-links';
+import type { TerminalFileTarget } from '../shared/terminal-file-links';
 import type { MobileTerminalApi } from '../client/host-client';
 import type { TerminalUploadApi } from './upload';
 

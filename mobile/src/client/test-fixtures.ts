@@ -1,6 +1,6 @@
 import { vi } from 'vitest';
-import { success, type SessionDto, type OwnedTerminalAttachmentDto } from '../../../src/shared/contracts';
-import type { RemoteHostEvent } from '../../../src/shared/remote-contracts';
+import { success, type SessionDto, type OwnedTerminalAttachmentDto } from '../shared/contracts';
+import type { RemoteHostEvent } from '../shared/remote-contracts';
 import type { NativeRemoteTransport, RemotePath } from './protocol';
 
 export const ids = {

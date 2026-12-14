@@ -1,11 +1,8 @@
 # Retained Windows administrator helper
 
-The `elevated` module ports the active boundary in
-`src/main/terminal/windows-elevated.ts`. Its helper is
-`native/Shellfox.ElevatedTerminal`, not the retired Shellfox.Native backend.
+The `elevated` module calls `native/Shellfox.ElevatedTerminal`.
 
-The Windows profile menu uses the bundled helper's `probe` and `launch` modes,
-as Electron does. Only a fresh local add-tab action can start it. Remote clients
+The Windows profile menu uses the bundled helper's `probe` and `launch` modes. Only a fresh local add-tab action can start it. Remote clients
 cannot list or attach to the tab. This mode loads the account's PowerShell
 profile but does not pass session environment overrides to the elevated shell.
 Shellfox does not set a consent deadline. Windows controls the prompt, and the

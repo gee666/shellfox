@@ -5,8 +5,8 @@ import { CoarseOperationError } from './coarse-operations';
 const nativeBusyCode = z.enum(['RUST_BUSY', 'RUST_1']);
 const nativeBusyStatus: Record<z.infer<typeof nativeBusyCode>, 1> = { RUST_BUSY: 1, RUST_1: 1 };
 const nativeBusy = z.object({ code: nativeBusyCode });
-import type { RemoteRequestPayload } from '../../../src/shared/remote-contracts';
-import { remotePayloadSchemas, remotePeerIdSchema } from '../../../src/shared/remote-schemas';
+import type { RemoteRequestPayload } from '../shared/remote-contracts';
+import { remotePayloadSchemas, remotePeerIdSchema } from '../shared/remote-schemas';
 import type { TerminalHandle } from './adapter';
 
 import { positiveDecimalSchema } from './identifiers';

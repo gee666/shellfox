@@ -10,9 +10,9 @@ import { startRemoteHost } from './start-remote-host.mjs';
 const host = await startRemoteHost();
 let client;
 try {
-  await build({ entryPoints: ['mobile/src/client/client.ts', 'src/shared/file-api.ts'], bundle: true, platform: 'node', format: 'cjs', outdir: path.join(host.runDirectory, 'client'), outbase: '.', external: [] });
+  await build({ entryPoints: ['mobile/src/client/client.ts', 'mobile/src/shared/file-api.ts'], bundle: true, platform: 'node', format: 'cjs', outdir: path.join(host.runDirectory, 'client'), outbase: '.', external: [] });
   const require = createRequire(import.meta.url), { RemoteClient } = require(path.join(host.runDirectory, 'client/mobile/src/client/client.js'));
-  const { uploadFileChunks, downloadFileChunks } = require(path.join(host.runDirectory, 'client/src/shared/file-api.js'));
+  const { uploadFileChunks, downloadFileChunks } = require(path.join(host.runDirectory, 'client/mobile/src/shared/file-api.js'));
   const config = host.ready.configuration;
   const peer = Buffer.from(JSON.stringify(config.clientPeer)).toString('base64url');
   const transport = { request: async (peerId, route, body) => {

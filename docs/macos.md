@@ -16,10 +16,11 @@ Each tab is a PTY whose shell leads its own session. Closing the tab sends HUP, 
 
 ## Building
 
-Build on a Mac of the target architecture with Xcode command-line tools and the macOS SDK, Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.5. Then:
+Build on a Mac of the target architecture with Xcode command-line tools and the macOS SDK, Rust 1.97.1, Node 24.22.1, pnpm and Go 1.27.5. Install cargo-audit and fetch the pinned advisory database as described in [Rust packaging](rust-packaging.md#commands-and-prerequisites). Then:
 
 ```sh
 node scripts/rust-package-prereqs.mjs
+# Set GHOSTTY_VT_DIR to the path printed above.
 node scripts/package-rust.mjs
 node scripts/package-rust-smoke.mjs
 ```
@@ -28,6 +29,6 @@ node scripts/package-rust-smoke.mjs
 
 Signing is ad hoc by default. To sign with a certificate already in a keychain, set `SHELLFOX_MAC_SIGN_IDENTITY` (and optionally `SHELLFOX_MAC_SIGN_KEYCHAIN`). That also turns on the hardened runtime and a secure timestamp. Nothing here imports certificates or notarizes.
 
-The packages still contain two C helpers from `src/main/terminal/native/` in `resources/terminal-native/`. The Rust host doesn't run them. The headless package keeps them because a 0.9 installation checks for them when it updates (see [headless deployment](headless.md#building-the-package)).
+The packages still contain two C helpers from `native/darwin/` in `resources/terminal-native/`. The Rust host doesn't run them. The headless package keeps them because a 0.9 installation checks for them when it updates (see [headless deployment](headless.md#building-the-package)).
 
-CI builds and tests macOS in `.github/workflows/apple-platforms.yml` and packages releases in `release.yml`. The same workflow builds the iOS app; see [Mobile](mobile.md).
+CI builds and tests macOS in `.github/workflows/apple-platforms.yml` and packages releases in `release.yml`. `apple-platforms.yml` also builds the iOS app; see [Mobile](mobile.md).

@@ -48,14 +48,19 @@ isolated Rust host. See the platform terminal READMEs for the exact scope.
 
 ## Local Android build
 
-From the repository root:
+From the repository root in Bash, with the pinned Rust toolchain:
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm typecheck
+pnpm exec playwright install chromium
 pnpm test:unit mobile/src
 pnpm test:packaging
-node scripts/mobile-native.mjs test
+pnpm test:mobile:native
+zig=$(node scripts/rust-package-prereqs.mjs --zig-only tmp/zig)
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+node crates/shellfox-mobile/build-mobile.mjs build-android --zig "$zig"
 node scripts/mobile-build.mjs --test
 ```
 
@@ -99,25 +104,7 @@ The Xcode project version matches the root package version. iOS build and simula
 
 ## Emulator and E2E
 
-The Windows development machine was inspected with the tools below. The Node requirement now follows the fixed release pin; this does not claim that the global Node installation was upgraded.
-
-| Tool | Available locally |
-| --- | --- |
-| Node / pnpm | 24.22.1 / 12.9.1 required; the earlier inspection used Node 24.15.0 |
-| Java | Microsoft OpenJDK 17.0.15 |
-| Android SDK | `C:\Users\user\AppData\Local\Android\Sdk` |
-| Platforms | 34, 35, 36 |
-| Build-tools | 33.0.1, 34.0.0, 35.0.0, 36.0.0 |
-| NDK | 21.4, 25.1, 26.3, 27.0, 27.1.12297006 |
-| CMake | 3.18.1, 3.22.1 |
-| Android Studio / ADB | Installed, ADB 36.0.0 |
-| Emulator | Installed, WHPX acceleration reports usable |
-| AVDs | `Medium_Phone_API_35`, `Medium_Phone_API_36.0` |
-| Go | Repository-local toolchain under `tmp/go-toolchain`, not on PATH |
-| iOS tooling | Xcode, Swift and CocoaPods not available on this Windows host |
-| Mobile E2E tools | No Maestro, Detox or Appium CLI found on PATH during inspection |
-
-The emulator and SDK command-line directories are not on PATH. Use their full paths or add them to your shell's PATH. Initial inspection found no connected device. Inspect again before running tests:
+Use a disposable Android emulator. Substitute a name from `emulator -list-avds` and run the remaining commands in a second terminal. Check the device list before installing anything.
 
 ```sh
 emulator -accel-check
@@ -126,11 +113,10 @@ emulator -avd Medium_Phone_API_35 -no-snapshot
 adb devices -l
 adb wait-for-device
 adb shell getprop sys.boot_completed
-adb install -r tmp/mobile-artifacts/shellfox-mobile-0.8.0-android-test.apk
-adb shell am start -n com.shellfox.mobile/.MainActivity
+pnpm test:mobile:e2e --serial emulator-5554 --apk "tmp/mobile-artifacts/shellfox-mobile-<version>-android-test.apk" --browser
 ```
 
-Replace the APK version with the root package version. Wait for `sys.boot_completed` to return `1`. Run emulator startup in a separate terminal. Desktop Playwright tests launch Electron and cannot validate a native Android APK. Mobile acceptance must exercise the installed APK, its WebView terminal, keyboard input, host approval, reconnection and app lifecycle. Use the repository's mobile E2E runner when available, not the Electron `test:e2e` command.
+Replace `<version>` with the root package version and use the serial listed by ADB. Wait for `sys.boot_completed` to return `1` before starting the smoke test. The runner saves screenshots and redacted logs under `tmp/mobile-e2e/` and opens sign-in without entering credentials.
 
 For updater acceptance, install an older signed build and publish a newer stable build signed by the same key. Check the download, unknown-source permission denial and approval, installer cancellation, and successful interactive upgrade. Verify that wrong checksums, package names, certificates and version codes cannot reach the installer. A debug-signed preview cannot upgrade to the production signing identity. Uninstall it before testing production builds, which also removes its app data.
 
@@ -156,13 +142,12 @@ Only confirmed IDs are persisted in the private atomic node state store, bound t
 
 ## Local host for a real mobile connection
 
-The phone is a client, not a local PTY host. Build a headless host on the development OS and keep it running in a separate terminal. These commands use a disposable data directory under project `tmp/`, not the normal desktop database.
+The phone is a client, not a local PTY host. Keep the headless host running in a separate terminal. These commands use a disposable data directory under project `tmp/`, not the normal desktop database.
 
-Windows PowerShell:
+Extract a [headless release archive](headless.md#start-a-server) for this machine under `tmp/mobile-server/`, with the launcher directly inside that directory. In Windows PowerShell:
 
 ```powershell
-pnpm build:headless
-$cli = "$PWD\tmp\headless\shellfox-headless-win32-x64\shellfox.ps1"
+$cli = "$PWD\tmp\mobile-server\shellfox.ps1"
 $data = "$PWD\tmp\mobile-host"
 & $cli --user-data $data host run --json
 ```
@@ -170,7 +155,7 @@ $data = "$PWD\tmp\mobile-host"
 In another PowerShell terminal at the repository root:
 
 ```powershell
-$cli = "$PWD\tmp\headless\shellfox-headless-win32-x64\shellfox.ps1"
+$cli = "$PWD\tmp\mobile-server\shellfox.ps1"
 $data = "$PWD\tmp\mobile-host"
 & $cli --user-data $data network enable --hostname shellfox-mobile-test --json
 & $cli --user-data $data network login --json
@@ -187,17 +172,13 @@ Open the returned login URL and sign the host and mobile app into the same Tails
 & $cli --user-data $data host stop --yes --json
 ```
 
-On Linux x64, use `./tmp/headless/shellfox-headless-linux-x64/shellfox`; on macOS ARM64, use `./tmp/headless/shellfox-headless-darwin-arm64/shellfox`. Substitute the native architecture where needed and pass an absolute `--user-data` directory consistently. The same host/network/session/approval commands apply. Source host builds also need the desktop/headless native compiler prerequisites documented in [headless.md](headless.md).
+On Linux and macOS, use `./tmp/mobile-server/shellfox` and an absolute `--user-data` path. Run the same host, network, session and approval commands.
 
-A real connection requires authenticated devices in the same supported tailnet, host approval, and tailnet rules allowing TCP 52743. An emulator's internet connection alone is not proof of pairing. These commands do not claim that authenticated two-device access, startup after reboot or terminal survival across host restarts has been verified.
+A real connection requires authenticated devices in the same supported tailnet, host approval, and tailnet rules allowing TCP 52743.
 
 ## Stable GitHub release
 
-`.github/workflows/release.yml` retains the existing desktop and headless matrices and adds a signed Android job. There are seven product/OS combinations, not seven files:
-
-- Desktop Windows x64, Linux x64/arm64 and macOS x64/arm64. Windows ARM uses the released x64 desktop through emulation.
-- Headless Windows, Linux and macOS, each x64/arm64.
-- One universal Android APK with arm64-v8a and x86_64.
+`.github/workflows/release.yml` builds the [desktop and headless packages](platform-support.md#release-targets) and one signed universal Android APK for arm64-v8a and x86_64.
 
 Set these GitHub Actions secrets before pushing a release tag. Keep production signing material in secrets and a secure backup, never in the repository:
 
@@ -213,11 +194,11 @@ Keep an offline backup of the production key. Updating an installed APK requires
 
 The script decodes the keystore under project `tmp/`, verifies its certificate against the configured fingerprint, rejects the scaffold debug certificate, and passes signing values as Gradle environment properties. Passwords are not command-line arguments. It verifies the signed APK again and removes the temporary keystore on completion or failure. Missing signing secrets stop the job. There is no release debug-key fallback. Direct Gradle release builds also require all four `SHELLFOX_UPLOAD_*` properties and reject the known debug alias/path.
 
-The root `package.json` is the version authority for Android, desktop and headless. Android's Gradle configuration reads that file directly; `mobile/package.json` is not an independent native release version. Use stable `X.Y.Z` components between 0 and 999. Android `versionCode` is `major * 1000000 + minor * 1000 + patch` and must be positive. It increases with each stable version. Push a matching `vX.Y.Z` tag. The mobile build rejects mismatches and prerelease tags.
+The root `package.json` sets the version for all packages. Push a matching `vX.Y.Z` tag for a stable release. Test tags may end in `-alpha.N`, `-beta.N` or `-rc.N` with N from 1 through 32. They publish as pre-releases and still need production signing. `scripts/release-version.mjs` computes Android's version code as `(major * 1000000 + minor * 1000 + patch) * 100 + build`, where stable builds use 99 and test builds sort below them.
 
 The mobile artifact is `shellfox-mobile-<version>-android.apk`, plus its `.sha256` sidecar. The existing release job downloads `shellfox-*` artifacts, waits for desktop, headless and mobile success, and publishes all assets under the same GitHub Release with generated notes. A manual workflow run builds but does not publish. Stable publishing requires signing secrets even for manual builds.
 
-Desktop assets and their names remain unchanged. Windows still ships Squirrel `ShellfoxSetup.exe`, ZIP and NuGet files, Linux ships DEB and ZIP, and macOS ships ZIP. The existing desktop updater selects exact repository asset names, checks GitHub's size/digest metadata and uses its established platform installer handoff. Headless archives retain their `.sha256` sidecars. Android does not use the desktop updater or Squirrel.
+The [desktop and headless updaters](self-update.md) use their own release assets. Android verifies the APK separately.
 
 ## APK update contract
 
@@ -245,14 +226,4 @@ The trust model is the pinned GitHub repository plus the installed APK's signing
 
 TypeScript tests cover release validation, numeric version ordering, untrusted URLs, malformed assets, offline checks, timeout/abort, fresh installation checks, concurrency and iOS rejection. Packaging tests cover release dependency gates, required secrets, version codes, architecture coverage and separate preview signing.
 
-Verified locally on Windows with the bundled Android preview APK:
-
-- Root and mobile typechecks, including the isolated native fixture; the full unit suite passed 2,825 tests with 52 platform/prerequisite skips, using one worker on Windows.
-- 65 .NET native tests, desktop Tailscale offline tests, mobile Go discovery and pooled-transport tests, three native build-script contracts, and 43 packaging/security/driver checks.
-- Fourteen bundled-terminal Chromium checks, including input, Unicode, repeated Ctrl shortcuts, multi-character IME commits, function/modifier keys, bracketed paste, replay, resize, touch selection, stale callbacks, live theme changes, and blocked resource loading.
-- The isolated Android terminal fixture mounted the actual production WebView, rendered replay, accepted keyboard input, kept the key row above the IME, refit the terminal grid, opened and dismissed the keyboard from its button, and remounted without crashing. It also verified exclusive system/special keyboard toggling, exact F1/Ctrl+C bytes, native directory suggestions above the IME, path selection and caret position, and recursive-create Yes/No behavior. Its package is separate from the normal app, and its runner rejects any other APK package before installing.
-- Android API 35 emulator smoke with the actual installed APK. Native startup, compact Sessions and toggled search, Settings, device rename, font and accent/background persistence across force-stop/relaunch, and opening the genuine HTTPS Tailscale sign-in page passed. No credentials were entered or enrollment performed. The final crash/JS/Go error log was empty.
-
-Reproduce the Android smoke with `pnpm test:mobile:e2e --serial emulator-5554 --apk tmp/mobile-artifacts/shellfox-mobile-0.8.0-android-test.apk --browser`. It uses ADB and UI Automator, saves screenshots and redacted logs under `tmp/mobile-e2e/`, restores the device name and text size, and never signs into an account. A fresh emulator may need Chrome's first-run setup completed without an account.
-
-Authenticated mobile-to-host terminal/session E2E still requires Tailscale enrollment and host approval. Chromium tests are not proof of Android/iOS IME behavior over a real remote terminal. Network loss, mobile process restart during a command, approval/revocation, and multiple clients need real-device acceptance. APK upgrade installation with a production signing key and newer published release remains unverified. iOS compilation, simulator execution, device behavior, and signing require a Mac and remain unverified.
+Browser tests exercise file previews. Use the native Android fixture and iOS simulator tests for the terminal. A real two-device test also needs Tailscale enrollment and host approval. Check input corrections, network loss, app restarts, revocation and multiple clients on the target devices.

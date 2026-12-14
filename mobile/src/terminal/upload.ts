@@ -1,5 +1,5 @@
-import type { Result } from '../../../src/shared/contracts';
-import { uploadResponseSchemas, type BeginTerminalUpload } from '../../../src/shared/terminal-upload-schemas';
+import type { Result } from '../shared/contracts';
+import { uploadResponseSchemas, type BeginTerminalUpload } from '../shared/terminal-upload-schemas';
 import type { RemoteOperations } from '../client/operations';
 import type { PickedFiles } from '../files';
 import { RemoteClientError } from '../client/protocol';

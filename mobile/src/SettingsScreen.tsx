@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Alert, Platform, ScrollView, Text, View } from 'react-native';
-import { remoteHostnameSchema } from '../../src/shared/remote-schemas';
+import { remoteHostnameSchema } from './shared/remote-schemas';
 import type { ShellfoxModel } from './useShellfox';
 import { Button, Card, Field, Note, useUi } from './ui';
 import { ColorSwatches } from './ColorSwatches';

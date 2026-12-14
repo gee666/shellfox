@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { parseTerminalFileTarget } from '../../../src/shared/terminal-file-links';
+import { parseTerminalFileTarget } from '../shared/terminal-file-links';
 import { positiveDecimalSchema } from '../rust-client/identifiers';
 
 const fileLinkEvent = z.object({

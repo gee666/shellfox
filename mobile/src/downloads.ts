@@ -2,7 +2,7 @@ import { NativeModules } from 'react-native';
 import { z } from 'zod';
 import { withAttachmentPicker } from './attachment-picker-lifecycle';
 import { unsafeDownloadName } from './download-name';
-import { FILE_CHUNK_BYTES, fileTransferSizeSchema } from '../../src/shared/file-transfer-schemas';
+import { FILE_CHUNK_BYTES, fileTransferSizeSchema } from './shared/file-transfer-schemas';
 
 const handle = z.string().uuid();
 const saved = z.object({ fileName: z.string().min(1), location: z.enum(['Downloads', 'Files']) }).strict();

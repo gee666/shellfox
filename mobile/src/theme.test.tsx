@@ -2,7 +2,7 @@
 import React from 'react';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import { contrastRatio, derivePalette } from '../../src/renderer/theme';
+import { contrastRatio, derivePalette } from './shared/palette';
 import { DEFAULT_ACCENT, DEFAULT_BACKGROUND, mobileTheme, ThemeProvider, useTheme } from './theme';
 
 afterEach(cleanup);

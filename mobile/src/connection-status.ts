@@ -1,5 +1,5 @@
-import type { RemotePeer } from '../../src/shared/remote-contracts';
-import type { AppError } from '../../src/shared/contracts';
+import type { RemotePeer } from './shared/remote-contracts';
+import type { AppError } from './shared/contracts';
 
 type Connection = RemotePeer['connection'];
 export type ConnectionLabel = 'connected' | 'connecting...' | 'reconnecting...' | 'disconnected' | 'awaiting approval' | 'access denied';

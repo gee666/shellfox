@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
   sessionSchema, settingsSchema, snapshotSchema, terminalAttachmentSchema,
-} from '../../../src/shared/schemas';
-import { remoteHostEventSchema } from '../../../src/shared/remote-schemas';
-import { aggregateStatus, countTabs, publicStatus } from '../../../src/shared/status';
+} from '../../../mobile/src/shared/schemas';
+import { remoteHostEventSchema } from '../../../mobile/src/shared/remote-schemas';
+import { aggregateStatus, countTabs, publicStatus } from '../../../mobile/src/shared/status';
 
 const fixturePath = process.env.SHELLFOX_ADAPTER_FIXTURES;
 if (!fixturePath) throw new Error('Run node crates/shellfox-remote/tests/run-dto-fixtures.mjs');
