@@ -22,6 +22,7 @@ fn menu_shadow(dark: bool) -> gpui::BoxShadow {
 
 pub(super) struct LinkMenu {
     target: String,
+    context: Vec<String>,
     position: Point<Pixels>,
     selected: usize,
 }
@@ -29,17 +30,20 @@ pub(super) struct LinkMenu {
 pub(super) struct LinkMenuPress {
     pub button: MouseButton,
     pub target: String,
+    pub context: Vec<String>,
 }
 
 impl TerminalView {
     pub(super) fn open_link_menu(
         &mut self,
         target: String,
+        context: Vec<String>,
         position: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
         self.links.menu = Some(LinkMenu {
             target,
+            context,
             position,
             selected: 0,
         });
@@ -56,7 +60,12 @@ impl TerminalView {
             return;
         };
         match index {
-            0 => self.open_link(Some(menu.target), gpui::Modifiers::default(), cx),
+            0 => self.open_link(
+                Some(menu.target),
+                gpui::Modifiers::default(),
+                menu.context,
+                cx,
+            ),
             1 => cx.write_to_clipboard(ClipboardItem::new_string(menu.target)),
             _ => {}
         }

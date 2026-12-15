@@ -94,12 +94,14 @@ pub fn parse(value: &str) -> Option<TerminalFileLink> {
         }
         path
     } else {
+        // `name.rs:12` is a source position, not a URL scheme.
         if !windows_absolute(value)
-            && value.split_once(':').is_some_and(|(prefix, _)| {
-                prefix
-                    .as_bytes()
-                    .first()
-                    .is_some_and(u8::is_ascii_alphabetic)
+            && value.split_once(':').is_some_and(|(prefix, rest)| {
+                !rest.starts_with(|c: char| c.is_ascii_digit())
+                    && prefix
+                        .as_bytes()
+                        .first()
+                        .is_some_and(u8::is_ascii_alphabetic)
                     && prefix
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
@@ -247,6 +249,8 @@ mod tests {
     use super::*;
     #[test]
     fn desktop_file_links_keep_source_position_and_ignore_external_schemes() {
+        let bare = parse("audio.mp3:3").unwrap();
+        assert_eq!((bare.path.as_str(), bare.line), ("audio.mp3", Some(3)));
         let windows = parse(r"C:\app\menu.rs:34:12").unwrap();
         assert_eq!(windows.path, r"C:\app\menu.rs");
         assert_eq!((windows.line, windows.column), (Some(34), Some(12)));

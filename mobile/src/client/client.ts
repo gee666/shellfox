@@ -13,7 +13,7 @@ interface Cycle { clientId: string; abort: AbortController; pending: number; nat
 interface Run { clientId: string; abort: AbortController; cycle?: Cycle; suspended: boolean; pairing: boolean; restart: boolean; resume?: () => void }
 interface VisibilityRequest { cycle: Cycle; next: RemoteRequestPayload<'setVisibleSessions'> | null; promise: Promise<RemoteResponse<'setVisibleSessions'>> }
 const fileMethods = new Set<RemoteMethod>([
-  'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory', 'createDirectory',
+  'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory', 'createDirectory', 'resolveFileLink',
   'beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk', 'finishFileWrite', 'cancelFileTransfer',
 ]);
 

@@ -6,7 +6,7 @@ import { FILE_CHUNK_BYTES } from './file-transfer-schemas';
 import { FILE_IMAGE_BYTES, FILE_TEXT_BYTES, fileReadSchema, fileAssetSchema, fileLocationSchema, fileEditorWriteSchema, fileEditorImageWriteSchema, fileAssetRequestSchema } from './file-schemas';
 import { previewImageProblem } from './file-image-check';
 
-export interface FileWire extends FileTransferApi { list: FileApi['list'] }
+export interface FileWire extends FileTransferApi, Pick<FileApi, 'list' | 'resolveLink'> {}
 export function encodeFileChunk(bytes: Uint8Array): string {
   let text = ''; for (let offset = 0; offset < bytes.length; offset += 16384) text += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
   return btoa(text);

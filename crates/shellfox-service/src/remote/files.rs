@@ -4,15 +4,15 @@ use shellfox_protocol::{self as wire, AppError, ErrorCode, SessionId, TabId};
 use shellfox_remote::{file_ops, Actor};
 use std::path::Path;
 
-fn resolve_path(
+/// The session's directory and, for a tab, that tab's launch directory.
+fn launch_directories(
     service: &Service,
     session: Option<SessionId>,
     tab: Option<TabId>,
-    path: &mut String,
-) -> Result<(), AppError> {
+) -> Result<Option<(String, Option<String>)>, AppError> {
     let Some(id) = session else {
         return if tab.is_none() {
-            Ok(())
+            Ok(None)
         } else {
             Err(failure(
                 ErrorCode::Validation,
@@ -26,9 +26,9 @@ fn resolve_path(
         .iter()
         .find(|s| s.id == id)
         .ok_or_else(|| failure(ErrorCode::NotFound, "File session not found."))?;
-    let base = match tab {
-        Some(id) => {
-            &session
+    let tab = match tab {
+        Some(id) => Some(
+            session
                 .tabs
                 .iter()
                 .find(|t| t.id == id)
@@ -36,9 +36,23 @@ fn resolve_path(
                     failure(ErrorCode::NotFound, "File tab does not belong to session.")
                 })?
                 .cwd
-        }
-        None => &session.cwd,
+                .clone(),
+        ),
+        None => None,
     };
+    Ok(Some((session.cwd.clone(), tab)))
+}
+
+fn resolve_path(
+    service: &Service,
+    session: Option<SessionId>,
+    tab: Option<TabId>,
+    path: &mut String,
+) -> Result<(), AppError> {
+    let Some((session_cwd, tab_cwd)) = launch_directories(service, session, tab)? else {
+        return Ok(());
+    };
+    let base = tab_cwd.unwrap_or(session_cwd);
     let requested = Path::new(path);
     if !requested.is_absolute() {
         if requested.has_root()
@@ -52,13 +66,40 @@ fn resolve_path(
                 "File path needs an absolute drive or a session-relative path.",
             ));
         }
-        *path = Path::new(base)
+        *path = Path::new(&base)
             .join(requested)
             .to_str()
             .ok_or_else(|| failure(ErrorCode::Validation, "File path is not UTF-8."))?
             .to_owned();
     }
     Ok(())
+}
+/// Tries the tab's live directory (OSC 7) before the launch directories.
+pub fn resolve_link(
+    service: &Service,
+    actor: &Actor,
+    input: wire::ResolveFileLink,
+) -> Result<serde_json::Value, AppError> {
+    let mut directories: Vec<String> = input
+        .tab_id
+        .and_then(|tab| service.reported_directory(tab))
+        .into_iter()
+        .collect();
+    if let Some((session_cwd, tab_cwd)) =
+        launch_directories(service, input.session_id, input.tab_id)?
+    {
+        directories.extend(tab_cwd);
+        directories.push(session_cwd);
+    }
+    directories.dedup();
+    file_ops::resolve_link(
+        actor,
+        &shellfox_files::LinkQuery {
+            path: input.path,
+            directories,
+            context: input.context,
+        },
+    )
 }
 pub fn list(
     service: &Service,

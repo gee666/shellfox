@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { requestSchemas, responseSchemas } from './schemas';
 import { remoteForwardRequestSchema, REMOTE_REQUEST_BYTES } from './remote-schemas';
-import { FILE_IMAGE_BYTES, FILE_INLINE_IMAGE_WRITE_BYTES as FILE_IMAGE_WRITE_BYTES, FILE_INLINE_TEXT_BYTES as FILE_TEXT_BYTES } from './file-schemas';
+import { FILE_IMAGE_BYTES, FILE_LINK_CHOICES, FILE_LINK_CONTEXT_LINES, FILE_INLINE_IMAGE_WRITE_BYTES as FILE_IMAGE_WRITE_BYTES, FILE_INLINE_TEXT_BYTES as FILE_TEXT_BYTES } from './file-schemas';
 
 const location = { sessionId: randomUUID(), tabId: randomUUID(), path: 'src/a.ts' };
 it('validates narrow file requests and rejects unknown properties and control characters', () => {
@@ -27,4 +27,15 @@ it('fits maximum text/image writes through the existing encoded remote request b
     expect(remoteForwardRequestSchema.safeParse(request).success).toBe(true);
     expect(Buffer.byteLength(JSON.stringify(request))).toBeLessThan(REMOTE_REQUEST_BYTES - 1024);
   }
+});
+it('bounds terminal link lookups like the host and accepts only known resolutions', () => {
+  const request = { ...location, path: 'audio.mp3', context: ['Directory: out/render/'] };
+  expect(requestSchemas.resolveFileLink.safeParse(request).success).toBe(true);
+  expect(requestSchemas.resolveFileLink.safeParse({ path: 'a.md', context: Array.from({ length: FILE_LINK_CONTEXT_LINES }, () => 'x') }).success).toBe(true);
+  for (const payload of [{ ...request, context: undefined }, { ...request, tabId: undefined, sessionId: undefined, extra: 1 }, { path: 'a.md', context: ['a\tb'] },
+    { path: 'a.md', context: Array.from({ length: FILE_LINK_CONTEXT_LINES + 1 }, () => 'x') }, { path: 'a.md', context: ['雪'.repeat(2731)] },
+    { tabId: location.tabId, path: 'a.md', context: [] }, { path: 'https://x/a.md', context: [] }]) expect(requestSchemas.resolveFileLink.safeParse(payload).success).toBe(false);
+  for (const value of [{ kind: 'found', path: '/a.md' }, { kind: 'choices', paths: ['/a.md', '/b/a.md'] }, { kind: 'missing' }]) expect(responseSchemas.resolveFileLink.safeParse({ ok: true, value }).success).toBe(true);
+  for (const value of [{ kind: 'found' }, { kind: 'choices', paths: [] }, { kind: 'choices', paths: Array.from({ length: FILE_LINK_CHOICES + 1 }, (_, i) => `/${i}.md`) }, { kind: 'missing', path: '/a' }, { kind: 'other' }])
+    expect(responseSchemas.resolveFileLink.safeParse({ ok: true, value }).success).toBe(false);
 });

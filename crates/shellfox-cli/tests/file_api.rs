@@ -84,6 +84,21 @@ fn run(host: &Fixture) -> Result<()> {
     )?;
     ensure!(missing.1["error"]["code"] == "NOT_FOUND", "{:?}", missing.1);
 
+    // A link printed under a folder header resolves through that folder.
+    let render = project.join("out").join("render");
+    std::fs::create_dir_all(&render)?;
+    std::fs::write(render.join("clip.mp3"), "")?;
+    let link = ok(
+        host,
+        "resolveFileLink",
+        json!({ "sessionId": id, "path": "clip.mp3", "context": ["clip.mp3", "Directory: out/render/"] }),
+    )?;
+    ensure!(
+        link["kind"] == "found"
+            && link["path"].as_str().map(std::path::Path::new) == Some(&render.join("clip.mp3")),
+        "{link}"
+    );
+
     ensure!(ok(host, "setVisibleSessions", json!({ "sessionIds": [id] }))?["configured"] == true);
     Ok(())
 }

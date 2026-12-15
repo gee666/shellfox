@@ -29,7 +29,7 @@ export const rustRemoteMethods = [
   'listFiles', 'readFile', 'writeFile', 'writeImageFile', 'readFileAsset',
   'beginFileRead', 'readFileChunk', 'beginFileWrite', 'writeFileChunk',
   'finishFileWrite', 'cancelFileTransfer', 'getSessionStats',
-  'resolveDirectory', 'createDirectory', 'completeDirectory',
+  'resolveDirectory', 'createDirectory', 'completeDirectory', 'resolveFileLink',
   'beginTerminalUpload', 'writeTerminalUpload', 'finishTerminalUpload', 'cancelTerminalUpload',
 ] as const;
 export type RustRemoteMethod = typeof rustRemoteMethods[number];

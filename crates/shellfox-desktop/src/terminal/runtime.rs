@@ -31,7 +31,10 @@ pub(super) enum Pending {
     Copy(super::clipboard::CopyTarget),
     Recovery,
     Close,
-    Link { modifiers: gpui::Modifiers },
+    Link {
+        modifiers: gpui::Modifiers,
+        point: shellfox_ghostty_vt::ViewportPoint,
+    },
     LinkHover(links::HoverPoint),
 }
 #[derive(Default)]
@@ -157,8 +160,11 @@ impl TerminalView {
                 self.status = "Detached terminal view".into();
             }
             (Some(Pending::Copy(target)), Ok(Response::Text(Some(text)))) => target.write(text, cx),
-            (Some(Pending::Link { modifiers }), Ok(Response::Text(text))) => {
-                self.open_link(text, modifiers, cx);
+            (Some(Pending::Link { modifiers, point }), Ok(Response::Text(text))) => {
+                let context = text
+                    .as_deref()
+                    .map_or_else(Vec::new, |uri| self.file_link_context(uri, point));
+                self.open_link(text, modifiers, context, cx);
             }
             (Some(Pending::LinkHover(at)), result) => {
                 let uri = match result {

@@ -108,6 +108,31 @@ impl PeerDocumentBackend {
             .await?
             .matches)
     }
+    /// The host joins the link to the tab's own directories and searches from there.
+    pub async fn resolve_link(
+        &self,
+        tab: Option<(wire::SessionId, wire::TabId)>,
+        query: shellfox_files::LinkQuery,
+    ) -> Result<shellfox_files::LinkResolution> {
+        let resolution = self
+            .execute(&wire::ResolveFileLink {
+                session_id: tab.map(|(session, _)| session),
+                tab_id: tab.map(|(_, tab)| tab),
+                path: query.path,
+                context: query.context,
+            })
+            .await?;
+        self.check()?;
+        Ok(match resolution {
+            wire::FileLinkResolution::Found { path } => {
+                shellfox_files::LinkResolution::Found { path }
+            }
+            wire::FileLinkResolution::Choices { paths } => {
+                shellfox_files::LinkResolution::Choices { paths }
+            }
+            wire::FileLinkResolution::Missing {} => shellfox_files::LinkResolution::Missing,
+        })
+    }
     pub async fn list(&self, path: &str) -> Result<FileList> {
         let (session_id, tab_id) = self.ids();
         let path = &self.host_path(path).await?;

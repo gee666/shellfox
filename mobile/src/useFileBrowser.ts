@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Keyboard, type FlatList } from 'react-native';
 import { failure } from './shared/contracts';
 import type { FileLocation, FileWriteResult } from './shared/file-contracts';
-import { createTextFile, openFileTarget } from './shared/file-actions';
+import { createTextFile, openFileTarget, resolveFileLink } from './shared/file-actions';
 import { discardImageEditorDraft, getImageDraftScope } from './shared/image-editor-drafts';
 import type { BrowserDirectory, BrowserFile, FileApi, FileOpenRequest, FileViewMode } from './file-browser-types';
 import { fileParentPath } from './file-preview-document';
@@ -35,6 +35,8 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const [error, setError] = useState<string | null>(null);
   /** A file request that could not be opened, with the absolute path that was searched. */
   const [openError, setOpenError] = useState<{ message: string; path: string } | null>(null);
+  /** Host files a terminal link may name, when the text around it does not say which. */
+  const [choices, setChoices] = useState<string[] | null>(null);
   const origin = useRef<Origin | null>(null);
   const operation = useRef(0), mounted = useRef(true), writePending = useRef(false);
   const list = useRef<FlatList<BrowserDirectory['entries'][number]>>(null);
@@ -78,7 +80,8 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
     const previous = fileOpen ? origin.current?.history ?? history : history;
     return page ? [...previous, page].slice(-50) : previous;
   };
-  async function load(nextPath: string, kind: 'directory' | 'auto', previous: DirectorySnapshot[], keepView = false) {
+  /** link: the file opened for the terminal link, which keeps the link's line and column. */
+  async function load(nextPath: string, kind: 'directory' | 'auto', previous: DirectorySnapshot[], keepView = false, link = false) {
     if (writePending.current || !available) return;
     const id = ++operation.current;
     const hostHome = nextPath === '' || nextPath === '~', nextContext = hostHome ? {} : context;
@@ -88,7 +91,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
       if (!fileOpen && page) origin.current = { page, history };
       setFileOpen(true); setTarget(nextPath); setFile(null);
     }
-    setPath(nextPath); setBusy(true); setError(null); setOpenError(null); clipboard.clear();
+    setPath(nextPath); setBusy(true); setError(null); setOpenError(null); setChoices(null); clipboard.clear();
     try {
       let result: { kind: 'file'; value: BrowserFile } | { kind: 'directory'; value: BrowserDirectory };
       if (kind === 'directory') {
@@ -113,25 +116,35 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
         origin.current = null; scrollOffset.current = offset; restoreOffset.current = offset;
         setFilter(query); setDirectory(result.value); setHistory(previous); setFileOpen(false); setFile(null); setTarget(null); setDraft('');
       } else {
-        if (id === 1) initialFile.current = { path: result.value.path, context: nextContext };
+        if (link) initialFile.current = { path: result.value.path, context: nextContext };
         setFile(result.value); setFileOpen(true); setTarget(result.value.path);
         setDraft(result.value.kind === 'text' ? result.value.text : '');
-        if (!keepView) { setMode(id === 1 && openRequest?.line && result.value.kind === 'text' ? 'edit' : 'read'); setWrapLines(true); }
+        if (!keepView) { setMode(link && openRequest?.line && result.value.kind === 'text' ? 'edit' : 'read'); setWrapLines(true); }
       }
     } catch (cause) {
       if (id === operation.current) report(cause instanceof Error ? cause.message : 'Unable to open this path.');
     } finally { if (id === operation.current) setBusy(false); }
   }
+  /** A link may name a file outside the tab's folder, so the host looks for it first. Without a match, open it as written. */
+  async function openLink(request: FileOpenRequest) {
+    if (writePending.current || !available) return;
+    const id = ++operation.current;
+    setBusy(true); setError(null); setOpenError(null); setChoices(null); clipboard.clear();
+    const found = await resolveFileLink(api, { ...context, path: request.path, context: request.context ?? [] });
+    if (id !== operation.current) return;
+    if (found.kind === 'choices') { setChoices(found.paths); setBusy(false); return; }
+    await load(found.kind === 'found' ? found.path : request.path, 'auto', [], false, true);
+  }
   useEffect(() => {
     mounted.current = true;
-    void load(initialPath, openRequest ? 'auto' : 'directory', []);
+    if (openRequest) void openLink(openRequest); else void load(initialPath, 'directory', []);
     return () => { mounted.current = false; operation.current++; };
   }, []);
   const restore = (page: DirectorySnapshot, previous: DirectorySnapshot[]) => {
     operation.current++; origin.current = null;
     scrollOffset.current = page.offset; restoreOffset.current = page.offset;
     setFilter(page.filter); setContext(page.context); setDirectory(page.directory); setHistory(previous); setPath(page.directory.path);
-    setFileOpen(false); setFile(null); setTarget(null); setDraft(''); setImageDirty(false); setBusy(false); setError(null); setOpenError(null); clipboard.clear();
+    setFileOpen(false); setFile(null); setTarget(null); setDraft(''); setImageDirty(false); setBusy(false); setError(null); setOpenError(null); setChoices(null); clipboard.clear();
   };
   const closeFile = () => {
     Keyboard.dismiss();
@@ -177,7 +190,14 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   };
   const reload = () => {
     Keyboard.dismiss();
-    confirmDiscard(() => { void load(canonicalPath, fileOpen ? 'auto' : 'directory', history, true); });
+    confirmDiscard(() => {
+      if (choices && openRequest) void openLink(openRequest);
+      else void load(canonicalPath, fileOpen ? 'auto' : 'directory', history, true);
+    });
+  };
+  const openChoice = (choice: string) => {
+    if (blocked || !choices?.includes(choice)) return;
+    void load(choice, 'auto', [], false, true);
   };
   const save = async () => {
     if (file?.kind !== 'text' || writePending.current || !available) return;
@@ -211,7 +231,7 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   const updateDraft = (value: string) => { if (operation.current === renderVersion && fileOpen) setDraft(value); };
   const trackScroll = (offset: number) => { if (operation.current === renderVersion && !fileOpen) scrollOffset.current = offset; };
   return { file, directory, fileOpen, path, setPath, target, draft, setDraft: updateDraft, mode, wrapLines, setWrapLines, dirty, busy, saving, blocked,
-    error, openError, report, clearError: () => setError(null), context, canonicalPath, imageScope, imageDirty: setImageDirty, imageSaved, initialPosition,
+    error, openError, choices, openChoice, report, clearError: () => setError(null), context, canonicalPath, imageScope, imageDirty: setImageDirty, imageSaved, initialPosition,
     list, filter, changeFilter, preview, clipboard, transfer, uploadFolder, scrollOffset, restoreOffset, trackScroll,
     back, closeFile, go, openEntry, createFile, changeMode, reload, save, saveImage, parentFolder, confirmDiscard,
   };

@@ -175,7 +175,7 @@ fn plaintext_file_links_resolve_both_rows_in_the_owner_viewport() {
     assert_eq!(sfm_terminal_pump(handle, None, std::ptr::null_mut()), 0);
     assert_eq!(sfm_terminal_scroll(handle, -10), 0);
 
-    let at = |x, y| {
+    let reply = |x, y| {
         let mut target = Vec::<u8>::new();
         assert_eq!(
             sfm_terminal_file_link(
@@ -189,6 +189,12 @@ fn plaintext_file_links_resolve_both_rows_in_the_owner_viewport() {
         );
         String::from_utf8(target).unwrap()
     };
+    let at = |x, y| reply(x, y).lines().next().unwrap_or_default().to_owned();
+    // The link's own line comes first in the context, then its visible neighbours.
+    assert_eq!(
+        reply(11, 0),
+        format!("{path}\n{path}\nhttps://example.test\nnext")
+    );
     // The first row includes a two-cell glyph. Either cell and the continuation hit the same path.
     assert_eq!(at(11, 0), path);
     assert_eq!(at(12, 0), path);

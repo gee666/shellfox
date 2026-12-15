@@ -73,3 +73,47 @@ fn new_file_is_empty_and_never_replaces_an_existing_entry() {
     );
     assert_eq!(fs::read_to_string(&file).unwrap(), "kept");
 }
+
+#[test]
+fn relative_terminal_links_open_the_file_the_nearby_text_names() {
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmp")
+        .canonicalize()
+        .unwrap();
+    let owned = tempfile::tempdir_in(tmp.to_str().unwrap().trim_start_matches("\\\\?\\")).unwrap();
+    // The repository marker keeps the search inside this fixture.
+    let root = owned.path().join("project");
+    for file in [".git/HEAD", "out/run1/a.wav", "out/run2/a.wav", "docs/b.md"] {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "x").unwrap();
+    }
+    let service = Arc::new(FileService::local_desktop(Access::ReadWrite));
+    let backend = DocumentBackend::local(&Arc::new(EditorBackend::new(service).unwrap()));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let text = |path: &Path| path.to_str().unwrap().to_owned();
+    let lookup = |link: &str, context: &[&str]| {
+        let lookup = crate::files::terminal_links::LinkLookup {
+            path: link.into(),
+            context: context.iter().map(|line| (*line).to_owned()).collect(),
+            directories: vec![text(&root)],
+            peer_tab: None,
+        };
+        runtime
+            .block_on(backend.lookup_link(&text(&root.join(link)), &lookup))
+            .unwrap()
+    };
+    assert!(matches!(lookup("b.md", &[]),
+        Target::File { path, .. } if Path::new(&path) == root.join("docs/b.md")));
+    assert!(matches!(lookup("a.wav", &["Rendered run2: a.wav"]),
+        Target::File { path, .. } if Path::new(&path) == root.join("out/run2/a.wav")));
+    let Target::Choices { searched, paths } = lookup("a.wav", &[]) else {
+        panic!("two equal matches are offered");
+    };
+    assert_eq!(Path::new(&searched), root.join("a.wav"));
+    assert_eq!(paths.len(), 2);
+    assert!(matches!(lookup("none.txt", &[]),
+        Target::Missing(path) if Path::new(&path) == root.join("none.txt")));
+}

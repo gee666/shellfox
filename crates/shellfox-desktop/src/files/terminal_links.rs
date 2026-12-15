@@ -1,6 +1,6 @@
-use crate::{root::Root, terminal::TerminalFileLink};
+use crate::{root::Root, terminal::FileLinkClick};
 use gpui::{AnyWindowHandle, Context, Window};
-use shellfox_core::TabId;
+use shellfox_core::{SessionId, TabId};
 use shellfox_protocol::AuthenticatedPeerId;
 use std::path::Path;
 
@@ -21,6 +21,17 @@ pub(crate) enum LinkOrigin {
     },
 }
 
+/// What finding a relative link needs when the tab's own folder does not hold it:
+/// the link as printed and the text around it. See docs/files-api.md.
+#[derive(Clone)]
+pub(crate) struct LinkLookup {
+    pub path: String,
+    pub context: Vec<String>,
+    /// Local and WSL backends start from these; a peer host uses the tab's own.
+    pub directories: Vec<String>,
+    pub peer_tab: Option<(SessionId, TabId)>,
+}
+
 impl LinkOrigin {
     pub(super) fn matches_peer(
         self,
@@ -31,6 +42,13 @@ impl LinkOrigin {
         matches!(self, Self::Peer { tab, navigation, source }
             if current_source == source && current_tab == Some(tab) && current_navigation == Some(navigation))
     }
+}
+
+/// A link that names a place relative to the shell, rather than an absolute or home path.
+fn relative(path: &str) -> bool {
+    !(Path::new(path).is_absolute()
+        || path.starts_with(['/', '\\', '~'])
+        || path.as_bytes().get(1) == Some(&b':'))
 }
 
 impl Root {
@@ -52,18 +70,9 @@ impl Root {
         }
     }
 
-    /// Looks up an unopenable link again, as if it were clicked in the current view.
-    pub(crate) fn retry_file_link(&mut self, cx: &mut Context<Self>) {
-        let Some(link) = self
-            .files
-            .panel
-            .as_ref()
-            .and_then(|f| f.link_error.as_ref())
-        else {
-            return;
-        };
-        let (path, position) = (link.path.clone(), link.position);
-        let origin = match link.origin {
+    /// The same link's origin in the current view, if that view still shows its tab.
+    fn renewed_origin(&self, origin: LinkOrigin) -> Option<LinkOrigin> {
+        match origin {
             LinkOrigin::Local(_) => self
                 .is_local_source()
                 .then(|| LinkOrigin::Local(self.workspace.navigation.epoch())),
@@ -75,8 +84,42 @@ impl Root {
                     source: self.source_selection_epoch(),
                 })
             }),
+        }
+    }
+
+    /// Looks up an unopenable link again, as if it were clicked in the current view.
+    pub(crate) fn retry_file_link(&mut self, cx: &mut Context<Self>) {
+        let Some(link) = self
+            .files
+            .panel
+            .as_ref()
+            .and_then(|f| f.link_error.as_ref())
+        else {
+            return;
         };
-        if let Some(origin) = origin {
+        let (path, position, lookup) = (link.path.clone(), link.position, link.lookup.clone());
+        if let Some(origin) = self.renewed_origin(link.origin) {
+            self.navigate_link(
+                path,
+                lookup,
+                super::list::Navigation::TerminalLink(origin, position),
+                cx,
+            );
+        }
+    }
+
+    /// Opens one of the files that matched an ambiguous link.
+    pub(crate) fn open_link_choice(&mut self, path: String, cx: &mut Context<Self>) {
+        let Some(link) = self
+            .files
+            .panel
+            .as_ref()
+            .and_then(|f| f.link_error.as_ref())
+        else {
+            return;
+        };
+        let position = link.position;
+        if let Some(origin) = self.renewed_origin(link.origin) {
             self.navigate_files(
                 path,
                 super::list::Navigation::TerminalLink(origin, position),
@@ -100,7 +143,7 @@ impl Root {
     pub(crate) fn open_terminal_file_link(
         &mut self,
         id: TabId,
-        target: &TerminalFileLink,
+        click: &FileLinkClick,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
@@ -110,14 +153,18 @@ impl Root {
         let Some((backend, stored_directory)) = self.selected_document_backend(cx) else {
             return;
         };
+        let target = &click.link;
         let live_directory = self
             .tabs
             .views
             .get(&id)
             .and_then(|view| view.read(cx).working_directory());
-        let path = if let Some(scope) = backend.wsl_scope() {
+        let (path, directories) = if let Some(scope) = backend.wsl_scope() {
             match scope.guest_from(&target.path, live_directory.as_deref()) {
-                Ok(path) => path,
+                Ok(path) => {
+                    let live = live_directory.and_then(|cwd| scope.guest(&cwd).ok());
+                    (path, vec![live, Some(scope.guest_cwd().to_owned())])
+                }
                 Err(error) => {
                     self.notifications.error(error.to_string());
                     cx.notify();
@@ -128,25 +175,35 @@ impl Root {
             || target.path.starts_with("~/")
             || target.path.starts_with("~\\")
         {
-            target.path.clone()
+            (target.path.clone(), Vec::new())
         } else {
-            let Some(cwd) = live_directory.or(stored_directory) else {
+            let Some(cwd) = live_directory.clone().or(stored_directory.clone()) else {
                 return;
             };
-            let candidate = Path::new(&cwd).join(&target.path);
-            let Some(path) = candidate.into_os_string().into_string().ok() else {
+            let Some(path) = Path::new(&cwd)
+                .join(&target.path)
+                .to_str()
+                .map(str::to_owned)
+            else {
                 return;
             };
-            path
+            (path, vec![live_directory, stored_directory])
         };
+        let lookup = relative(&target.path).then(|| LinkLookup {
+            path: target.path.clone(),
+            context: click.context.clone(),
+            directories: dedup(directories),
+            peer_tab: None,
+        });
         self.select_file_scope(backend, cx);
         let position = target.line.map(|line| SourcePosition {
             line,
             column: target.column,
             window: window.window_handle(),
         });
-        self.navigate_files(
+        self.navigate_link(
             path,
+            lookup,
             super::list::Navigation::TerminalLink(
                 LinkOrigin::Local(self.workspace.navigation.epoch()),
                 position,
@@ -159,17 +216,18 @@ impl Root {
         &mut self,
         peer: &AuthenticatedPeerId,
         tab: TabId,
-        target: &TerminalFileLink,
+        click: &FileLinkClick,
         window: &Window,
         cx: &mut Context<Self>,
     ) {
-        if !self
+        let Some(session) = self
             .peers
             .selected_peer()
-            .is_some_and(|(selected, _)| selected == peer)
-        {
+            .filter(|(selected, _)| *selected == peer)
+            .and_then(|(_, state)| state.selected_session)
+        else {
             return;
-        }
+        };
         let Some(&navigation) = self.peer_ui.navigation.get(peer) else {
             return;
         };
@@ -184,6 +242,7 @@ impl Root {
         let Ok((backend, cwd)) = self.peer_file_backend() else {
             return;
         };
+        let target = &click.link;
         let path = if let Some(scope) = backend.wsl_scope() {
             match scope.guest(&target.path) {
                 Ok(path) => path,
@@ -205,16 +264,33 @@ impl Root {
             let sep = if cwd.contains('\\') { '\\' } else { '/' };
             format!("{}{sep}{}", cwd.trim_end_matches(['/', '\\']), target.path)
         };
+        let lookup = relative(&target.path).then(|| LinkLookup {
+            path: target.path.clone(),
+            context: click.context.clone(),
+            directories: Vec::new(),
+            peer_tab: Some((session, tab)),
+        });
         self.select_file_scope(backend, cx);
         let position = target.line.map(|line| SourcePosition {
             line,
             column: target.column,
             window: window.window_handle(),
         });
-        self.navigate_files(
+        self.navigate_link(
             path,
+            lookup,
             super::list::Navigation::TerminalLink(origin, position),
             cx,
         );
     }
+}
+
+fn dedup(directories: Vec<Option<String>>) -> Vec<String> {
+    let mut unique: Vec<String> = Vec::new();
+    for directory in directories.into_iter().flatten() {
+        if !unique.contains(&directory) {
+            unique.push(directory);
+        }
+    }
+    unique
 }

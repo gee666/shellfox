@@ -276,7 +276,7 @@ impl Root {
             cx.subscribe_in(
                 &view,
                 window,
-                move |root, emitter, event: &crate::terminal::TerminalFileLink, window, cx| {
+                move |root, emitter, event: &crate::terminal::FileLinkClick, window, cx| {
                     if root.tabs.views.get(&id) == Some(emitter) {
                         root.open_terminal_file_link(id, event, window, cx);
                     }

@@ -248,6 +248,41 @@
     }
   },
   {
+    "method": "resolveFileLink",
+    "payload": {
+      "sessionId": "40000000-0000-4000-8000-000000000001",
+      "tabId": "20000000-0000-4000-8000-000000000001",
+      "path": "render.png",
+      "context": [
+        "Saved render.png",
+        "Directory: out/"
+      ]
+    },
+    "response": {
+      "ok": true,
+      "value": {
+        "kind": "choices",
+        "paths": [
+          "/home/user/project/out/a/render.png",
+          "/home/user/project/out/b/render.png"
+        ]
+      }
+    }
+  },
+  {
+    "method": "resolveFileLink",
+    "payload": {
+      "path": "notes/todo.md",
+      "context": []
+    },
+    "response": {
+      "ok": true,
+      "value": {
+        "kind": "missing"
+      }
+    }
+  },
+  {
     "method": "beginTerminalUpload",
     "payload": {
       "tabId": "20000000-0000-4000-8000-000000000001",

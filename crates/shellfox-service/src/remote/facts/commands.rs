@@ -56,6 +56,7 @@ pub(super) fn capabilities_only(command: &OwnerCommand) -> bool {
         BeginFileRead(v) => v.session_id.is_some() || v.tab_id.is_some(),
         BeginFileWrite(v) => v.session_id.is_some() || v.tab_id.is_some(),
         CreateDirectory(v) => v.session_id.is_some() || v.tab_id.is_some(),
+        ResolveFileLink(v) => v.session_id.is_some() || v.tab_id.is_some(),
         _ => false,
     }
 }
@@ -70,6 +71,7 @@ pub(super) fn recollects_when_stale(command: &OwnerCommand) -> bool {
                 | GetHomeDirectory(_)
                 | ListFiles(_)
                 | ReadFile(_)
+                | ResolveFileLink(_)
                 | WriteFile(_)
                 | ReadFileAsset(_)
                 | WriteImageFile(_)

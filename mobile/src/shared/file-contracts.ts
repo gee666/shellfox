@@ -1,7 +1,7 @@
 import type { z } from 'zod';
 import type { FileTransferApi } from './file-transfer-contracts';
 import type { Result } from './contracts';
-import type { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema } from './file-schemas';
+import type { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
 
 export type FileLocation = z.infer<typeof fileLocationSchema>;
 export type FileImageWriteInput = z.infer<typeof fileImageWriteSchema>;
@@ -11,6 +11,8 @@ export type FileList = z.infer<typeof fileListSchema>;
 export type FileRead = z.infer<typeof fileReadSchema>;
 export type FileWriteResult = z.infer<typeof fileWriteResultSchema>;
 export type FileAsset = z.infer<typeof fileAssetSchema>;
+export type FileLinkRequest = z.infer<typeof fileLinkRequestSchema>;
+export type FileLinkResolution = z.infer<typeof fileLinkResolutionSchema>;
 export interface FileApi extends Partial<FileTransferApi> {
   /** Relative paths use this tab's reported working directory, or its launch directory until reported. */
   list(input: FileLocation): Promise<Result<FileList>>;
@@ -21,4 +23,6 @@ export interface FileApi extends Partial<FileTransferApi> {
   writeImage(input: FileImageWriteInput): Promise<Result<FileWriteResult>>;
   /** path identifies the HTML file. assetPath must stay under its canonical parent directory. */
   readAsset(input: FileAssetInput): Promise<Result<FileAsset>>;
+  /** Finds the host file a relative terminal link names. Hosts that predate it reject the method. */
+  resolveLink?(input: FileLinkRequest): Promise<Result<FileLinkResolution>>;
 }

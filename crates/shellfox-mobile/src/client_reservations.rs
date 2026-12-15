@@ -52,14 +52,15 @@ pub(super) fn command(command: &RemoteCommand) -> usize {
     use RemoteCommand as C;
     match command {
         C::ReadFile(_) | C::ReadFileAsset(_) => FULL_RESERVE,
-        // A catalog, a session or settings record, a listing or a chunk is
-        // bounded only by the response limit.
+        // A catalog, a session or settings record, a listing, a chunk or a list
+        // of link matches is bounded only by the response limit.
         C::GetSnapshot(_)
         | C::GetSessionStats(_)
         | C::GetTerminalProfiles(_)
         | C::ListFiles(_)
         | C::ReadFileChunk(_)
         | C::CompleteDirectory(_)
+        | C::ResolveFileLink(_)
         | C::CreateSession(_)
         | C::AddTab(_)
         | C::ActivateSession(_)

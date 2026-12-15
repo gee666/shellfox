@@ -1,12 +1,13 @@
 //! Private, length-delimited stdio for one local WSL Files worker. No listener.
 use crate::{
-    AssetRequest, FileAsset, FileError, FileList, FileStat, ImageWrite, Location, ReadResult,
-    TransferReply, TransferRequest, WriteResult, WriteText, LIST_BYTES, TRANSFER_IMAGE_BYTES,
+    AssetRequest, FileAsset, FileError, FileList, FileStat, ImageWrite, LinkQuery, LinkResolution,
+    Location, ReadResult, TransferReply, TransferRequest, WriteResult, WriteText, LIST_BYTES,
+    TRANSFER_IMAGE_BYTES,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-pub const VERSION: u8 = 2;
+pub const VERSION: u8 = 3;
 const META_BYTES: usize = LIST_BYTES + 4096;
 const BODY_BYTES: usize = TRANSFER_IMAGE_BYTES as usize;
 
@@ -30,6 +31,7 @@ pub enum Request {
     WriteInline(WriteText),
     AssetInline(AssetRequest),
     WriteImageInline(ImageWrite),
+    ResolveLink(LinkQuery),
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -47,6 +49,7 @@ pub enum Reply {
     Asset(FileAsset),
     Stat(FileStat),
     Transfer(TransferReply),
+    Link(LinkResolution),
     Error(FileError),
 }
 

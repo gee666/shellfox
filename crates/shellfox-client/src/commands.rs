@@ -50,6 +50,7 @@ impl<T: OutboundTransport> Client<T> {
             RemoteCommand::ResolveDirectory(request) => self.command_response(request).await,
             RemoteCommand::CreateDirectory(request) => self.command_response(request).await,
             RemoteCommand::CompleteDirectory(request) => self.command_response(request).await,
+            RemoteCommand::ResolveFileLink(request) => self.command_response(request).await,
             RemoteCommand::BeginTerminalUpload(request) => self.command_response(request).await,
             RemoteCommand::WriteTerminalUpload(request) => self.command_response(request).await,
             RemoteCommand::FinishTerminalUpload(request) => self.command_response(request).await,

@@ -49,30 +49,55 @@ impl Local<'_> {
                 "File path needs an absolute drive or a session-relative path.",
             ));
         }
+        let directories = self.directories(id, tab).await?;
+        let base = &directories[0];
+        Path::new(base)
+            .join(requested)
+            .to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| CliError::usage("File path is not UTF-8."))
+    }
+
+    /// The tab's folder first, then the session's.
+    async fn directories(&self, id: SessionId, tab: Option<TabId>) -> Result<Vec<String>> {
         let snapshot = self.snapshot().await?;
         let session = snapshot
             .sessions
             .iter()
             .find(|s| s.id == id)
             .ok_or_else(|| CliError::coded("NOT_FOUND", "File session not found.", false))?;
-        let base = match tab {
-            Some(id) => {
-                &session
-                    .tabs
-                    .iter()
-                    .find(|t| t.id == id)
-                    .ok_or_else(|| {
-                        CliError::coded("NOT_FOUND", "File tab does not belong to session.", false)
-                    })?
-                    .cwd
+        let mut directories = Vec::new();
+        if let Some(id) = tab {
+            let tab = session.tabs.iter().find(|t| t.id == id).ok_or_else(|| {
+                CliError::coded("NOT_FOUND", "File tab does not belong to session.", false)
+            })?;
+            directories.push(tab.cwd.clone());
+        }
+        directories.push(session.cwd.clone());
+        directories.dedup();
+        Ok(directories)
+    }
+
+    pub(crate) async fn resolve_file_link(
+        &self,
+        input: shellfox_protocol::ResolveFileLink,
+    ) -> Result<Value> {
+        let directories = match input.session_id {
+            Some(id) => self.directories(id, input.tab_id).await?,
+            None if input.tab_id.is_some() => {
+                return Err(CliError::usage("File tab requires a session."))
             }
-            None => &session.cwd,
+            None => Vec::new(),
         };
-        Path::new(base)
-            .join(requested)
-            .to_str()
-            .map(str::to_owned)
-            .ok_or_else(|| CliError::usage("File path is not UTF-8."))
+        let query = shellfox_files::LinkQuery {
+            path: input.path,
+            directories,
+            context: input.context,
+        };
+        let resolution = FileService::local_desktop(Access::ReadOnly)
+            .resolve_link(&query)
+            .map_err(file_failure)?;
+        file_ops::link_value(resolution).map_err(CliError::app)
     }
 
     async fn existing(

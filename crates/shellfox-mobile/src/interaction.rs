@@ -37,9 +37,29 @@ pub(crate) fn hyperlink_at(handle: u64, point: ViewportPoint) -> engine::Result<
         owned.terminal.hyperlink_at(point).map_err(map_error)
     })
 }
-fn file_link_at(handle: u64, point: ViewportPoint) -> engine::Result<Option<String>> {
+/// Native views drop file link replies above this size.
+const FILE_LINK_BYTES: usize = 8192;
+
+/// The target on the first line, then the lines printed around it, nearest first,
+/// so the host can find a file whose folder was named elsewhere in the output.
+fn file_link_at(handle: u64, point: ViewportPoint) -> engine::Result<String> {
     engine::with_engine(handle, |owned| {
-        owned.terminal.file_link_at(point).map_err(map_error)
+        let Some((target, context)) = owned
+            .terminal
+            .file_link_at(point, FILE_LINK_BYTES)
+            .map_err(map_error)?
+        else {
+            return Ok(String::new());
+        };
+        let mut reply = target;
+        for line in context {
+            if reply.len() + 1 + line.len() > FILE_LINK_BYTES {
+                break;
+            }
+            reply.push('\n');
+            reply.push_str(&line);
+        }
+        Ok(reply)
     })
 }
 pub(crate) fn mouse_tracking(handle: u64) -> engine::Result<bool> {
@@ -134,7 +154,7 @@ pub extern "C" fn sfm_terminal_file_link(
 ) -> i32 {
     boundary(|| {
         let callback = callback.ok_or(Status::Invalid)?;
-        let target = file_link_at(handle, ViewportPoint { x, y })?.unwrap_or_default();
+        let target = file_link_at(handle, ViewportPoint { x, y })?;
         callback(context, target.as_ptr(), target.len());
         Ok(())
     })

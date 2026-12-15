@@ -107,6 +107,24 @@ pub fn list_value(result: files::FileList) -> Result<serde_json::Value, AppError
             .collect(),
     })
 }
+/// Call while Actor::with_authorized holds the owner commit guard.
+pub fn resolve_link(
+    actor: &Actor,
+    query: &files::LinkQuery,
+) -> Result<serde_json::Value, AppError> {
+    let resolution = capability(actor, &query.path)?
+        .resolve_link(query)
+        .map_err(file_error)?;
+    link_value(resolution)
+}
+
+pub fn link_value(resolution: files::LinkResolution) -> Result<serde_json::Value, AppError> {
+    checked(match resolution {
+        files::LinkResolution::Found { path } => wire::FileLinkResolution::Found { path },
+        files::LinkResolution::Choices { paths } => wire::FileLinkResolution::Choices { paths },
+        files::LinkResolution::Missing => wire::FileLinkResolution::Missing {},
+    })
+}
 pub fn read(actor: &Actor, path: &str) -> Result<serde_json::Value, AppError> {
     let capability = capability(actor, path)?;
     let location = capability

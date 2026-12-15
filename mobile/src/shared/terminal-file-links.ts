@@ -1,5 +1,6 @@
 /** File targets from terminal output. Web/custom schemes are never file targets. */
-export interface TerminalFileTarget { path: string; line?: number; column?: number }
+/** context: visible terminal lines around a tapped link, nearest first, used to find the file. */
+export interface TerminalFileTarget { path: string; line?: number; column?: number; context?: string[] }
 export interface TerminalFileLink extends TerminalFileTarget { start: number; end: number; text: string }
 
 export function parseTerminalFileTarget(value: string): TerminalFileTarget | null {
@@ -19,7 +20,7 @@ export function parseTerminalFileTarget(value: string): TerminalFileTarget | nul
       path = decodeURIComponent(url.pathname);
       if (/^\/[a-z]:\//i.test(path)) path = path.slice(1);
     } catch { return null; }
-  } else if (/^[a-z][a-z\d+.-]*:/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
+  } else if (/^[a-z][a-z\d+.-]*:(?!\d)/i.test(path) && !/^[a-z]:[\\/]/i.test(path)) return null;
   const position = /:(\d+)(?::(\d+))?$/.exec(path);
   if (position) {
     line ??= Number(position[1]); column ??= position[2] ? Number(position[2]) : undefined;

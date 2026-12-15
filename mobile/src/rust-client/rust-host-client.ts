@@ -30,7 +30,7 @@ const allowedMethod = z.enum(rustRemoteMethods);
 /** Reads with no host side effect. Identical ones in flight share a request. */
 const sharedReads = new Set<z.infer<typeof allowedMethod>>([
   'getSnapshot', 'getTerminalProfiles', 'getHomeDirectory', 'getUploadDeleteHours', 'getSessionStats',
-  'listFiles', 'readFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory',
+  'listFiles', 'readFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory', 'resolveFileLink',
 ]);
 
 /** Existing mobile presentation, backed by the remote-only shared Rust client. */

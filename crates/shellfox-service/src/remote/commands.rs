@@ -216,6 +216,7 @@ impl RemoteService<'_> {
                 input,
                 self.state.home.as_ref().map(|home| home.cwd.as_str()),
             ),
+            ResolveFileLink(input) => files::resolve_link(self.service, actor, input),
             ListFiles(input) => files::list(self.service, actor, input),
             ReadFile(input) => files::read(self.service, actor, input),
             ReadFileAsset(input) => files::asset(self.service, actor, input),

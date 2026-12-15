@@ -8,6 +8,7 @@ describe('terminal file targets', () => {
     expect(parseTerminalFileTarget('file:///C:/my%20project/app.xml')).toEqual({ path: 'C:/my project/app.xml' });
     expect(parseTerminalFileTarget('file:///home/me/app.md')).toEqual({ path: '/home/me/app.md' });
     expect(parseTerminalFileTarget('../LICENSE')).toEqual({ path: '../LICENSE' });
+    expect(parseTerminalFileTarget('audio.mp3:3')).toEqual({ path: 'audio.mp3', line: 3 });
     expect(parseTerminalFileTarget('README.md')).toEqual({ path: 'README.md' });
     expect(parseTerminalFileTarget('file:///C:/work/app.ts#L14C3')).toEqual({ path: 'C:/work/app.ts', line: 14, column: 3 });
     expect(parseTerminalFileTarget('file:///work/app.py#L12-L20')).toEqual({ path: '/work/app.py', line: 12 });

@@ -1,8 +1,11 @@
 use super::{Backend, TerminalView, link_gesture::FilePress, runtime::Pending};
 use gpui::{ClipboardItem, Context};
 use shellfox_ghostty_vt::{
-    ViewportPoint,
-    terminal_links::{LinkRange, TerminalFileLink, link_at, parse_file_link, safe_web_url},
+    RowMetadata, ViewportPoint,
+    terminal_links::{
+        LINK_CONTEXT_BYTES, LinkRange, TerminalFileLink, link_at, link_context, parse_file_link,
+        safe_web_url,
+    },
 };
 use shellfox_runtime::Command;
 
@@ -17,7 +20,13 @@ pub(super) struct LinkState {
     pending: bool,
 }
 
-impl gpui::EventEmitter<TerminalFileLink> for TerminalView {}
+/// A file link the user opened, with the lines printed around it, nearest first.
+pub(crate) struct FileLinkClick {
+    pub link: TerminalFileLink,
+    pub context: Vec<String>,
+}
+
+impl gpui::EventEmitter<FileLinkClick> for TerminalView {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HoverPoint {
@@ -50,13 +59,35 @@ impl TerminalView {
         })
     }
 
-    fn plain_link_at(&self, point: ViewportPoint) -> Option<LinkRange> {
-        let metadata = match &self.screen {
+    fn row_metadata(&self) -> &[RowMetadata] {
+        match &self.screen {
             super::SharedScreen::Native(frame) => &frame.row_metadata[..],
             super::SharedScreen::Peer(frame) => &frame.rendered.row_metadata[..],
             _ => &[],
-        };
-        link_at(&self.screen, metadata, point, self.links.files_enabled)
+        }
+    }
+
+    fn plain_link_at(&self, point: ViewportPoint) -> Option<LinkRange> {
+        link_at(
+            &self.screen,
+            self.row_metadata(),
+            point,
+            self.links.files_enabled,
+        )
+    }
+
+    /// The visible text around a file link, so Files can find a file whose folder
+    /// was printed elsewhere. Empty for any other target.
+    pub(super) fn file_link_context(&self, target: &str, point: ViewportPoint) -> Vec<String> {
+        if !self.links.files_enabled || parse_file_link(target).is_none() {
+            return Vec::new();
+        }
+        link_context(
+            &self.screen,
+            self.row_metadata(),
+            point.y,
+            LINK_CONTEXT_BYTES,
+        )
     }
 
     pub(super) fn visible_link_at(&self, point: ViewportPoint) -> Option<LinkRange> {
@@ -167,6 +198,7 @@ impl TerminalView {
         &mut self,
         uri: Option<String>,
         modifiers: gpui::Modifiers,
+        context: Vec<String>,
         cx: &mut Context<Self>,
     ) {
         let Some(uri) = safe_target(uri, self.links.files_enabled) else {
@@ -175,9 +207,9 @@ impl TerminalView {
         if copy_link(modifiers) {
             cx.write_to_clipboard(ClipboardItem::new_string(uri));
         } else if !(cfg!(target_os = "macos") && modifiers.control) {
-            if let Some(file) = parse_file_link(&uri) {
+            if let Some(link) = parse_file_link(&uri) {
                 self.update_link_hover(None, cx);
-                cx.emit(file);
+                cx.emit(FileLinkClick { link, context });
             } else if safe_web_url(&uri).is_some() {
                 cx.open_url(&uri);
             }
@@ -191,14 +223,19 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         if !self.osc_link_at(point) {
-            self.open_link(
-                self.plain_link_at(point).map(|link| link.target),
-                modifiers,
-                cx,
-            );
+            let target = self.plain_link_at(point).map(|link| link.target);
+            let context = target
+                .as_deref()
+                .map_or_else(Vec::new, |target| self.file_link_context(target, point));
+            self.open_link(target, modifiers, context, cx);
         } else if let Some(uri) = self.backend.local_hyperlink(point) {
             match uri {
-                Ok(uri) => self.open_link(uri, modifiers, cx),
+                Ok(uri) => {
+                    let context = uri
+                        .as_deref()
+                        .map_or_else(Vec::new, |uri| self.file_link_context(uri, point));
+                    self.open_link(uri, modifiers, context, cx);
+                }
                 Err(error) => self.fail(error),
             }
         } else if let Backend::Attached(connection) = &self.backend {
@@ -208,7 +245,7 @@ impl TerminalView {
                     view,
                     action: shellfox_runtime::PresentationAction::Hyperlink { point },
                 },
-                Pending::Link { modifiers },
+                Pending::Link { modifiers, point },
             );
         }
     }

@@ -14,6 +14,7 @@ export abstract class RemoteOperations {
 
   readonly files = createFileApi({
     list: input => this.request('listFiles', input),
+    resolveLink: input => this.request('resolveFileLink', input),
     beginRead: input => this.request('beginFileRead', input),
     readChunk: input => this.request('readFileChunk', input),
     beginWrite: input => this.request('beginFileWrite', input),

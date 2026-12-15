@@ -112,14 +112,9 @@ impl crate::Service {
                     offered.working_directory = self
                         .terminals
                         .get(&tab)
-                        .map(|entry| &entry.runtime)
-                        .filter(|runtime| {
-                            runtime.identity() == identity
-                                && runtime.source_kind() == shellfox_runtime::SourceKind::OwnedPty
-                        })
-                        .and_then(|runtime| runtime.metadata())
-                        .filter(|metadata| metadata.identity == identity)
-                        .and_then(|metadata| directory::from_report(metadata.cwd_uri.as_deref()?))
+                        .is_some_and(|entry| entry.runtime.identity() == identity)
+                        .then(|| self.reported_directory(tab))
+                        .flatten()
                         .map(Arc::from);
                 }
                 Ok(NativeResponse::Frame(offered))
@@ -129,6 +124,20 @@ impl crate::Service {
             }
             _ => anyhow::bail!("Runtime returned an invalid presentation response."),
         }
+    }
+}
+
+impl crate::Service {
+    /// The directory a tab's own PTY last reported (OSC 7) in its current generation.
+    pub(crate) fn reported_directory(&self, tab: TabId) -> Option<String> {
+        let runtime = &self.terminals.get(&tab)?.runtime;
+        if runtime.source_kind() != shellfox_runtime::SourceKind::OwnedPty {
+            return None;
+        }
+        let metadata = runtime
+            .metadata()
+            .filter(|metadata| metadata.identity == runtime.identity())?;
+        directory::from_report(metadata.cwd_uri.as_deref()?)
     }
 }
 

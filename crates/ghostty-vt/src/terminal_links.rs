@@ -4,7 +4,9 @@ use std::ops::Range;
 use url::Url;
 
 mod columns;
+mod context;
 mod file;
+pub use context::{link_context, LINK_CONTEXT_BYTES, LINK_CONTEXT_LINES};
 pub use file::{parse as parse_file_link, TerminalFileLink};
 
 pub const MAX_WEB_LINK_BYTES: usize = 2048;
@@ -30,14 +32,24 @@ pub fn safe_web_url(value: &str) -> Option<Url> {
 }
 
 impl Terminal {
-    /// Resolve a plaintext file link in the current viewport, including scrollback.
-    pub fn file_link_at(&mut self, point: ViewportPoint) -> Result<Option<String>> {
+    /// Resolve a plaintext file link in the current viewport, including scrollback,
+    /// with up to `context_bytes` of the lines around it (see [`link_context`]).
+    pub fn file_link_at(
+        &mut self,
+        point: ViewportPoint,
+        context_bytes: usize,
+    ) -> Result<Option<(String, Vec<String>)>> {
         if point.x >= self.cols || point.y >= self.rows {
             return Ok(None);
         }
         let screen = self.render()?;
         let metadata = self.engine.viewport_rows().map_err(crate::Error)?;
-        Ok(find_link(&screen, &metadata, point, false, true).map(|link| link.target))
+        Ok(
+            find_link(&screen, &metadata, point, false, true).map(|link| {
+                let context = link_context(&screen, &metadata, point.y, context_bytes);
+                (link.target, context)
+            }),
+        )
     }
 }
 

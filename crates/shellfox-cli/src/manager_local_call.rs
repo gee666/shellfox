@@ -273,6 +273,7 @@ impl Local<'_> {
             }
             R::ListFiles(input) => self.list_files(input).await,
             R::ReadFile(input) => self.read_file(input).await,
+            R::ResolveFileLink(input) => self.resolve_file_link(input).await,
             R::WriteFile(input) => self.write_file(input).await,
             command => self.terminal_call(command).await,
         }

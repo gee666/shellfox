@@ -8,6 +8,7 @@ use shellfox_files::{
     WriteResult, WriteText, WslBrowserScope,
 };
 use std::sync::Arc;
+mod link;
 mod peer;
 pub(crate) use peer::FileScope as PeerFileScope;
 #[cfg(windows)]

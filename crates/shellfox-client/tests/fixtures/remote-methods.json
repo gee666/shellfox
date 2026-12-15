@@ -40,6 +40,7 @@
   "resolveDirectory",
   "createDirectory",
   "completeDirectory",
+  "resolveFileLink",
   "beginTerminalUpload",
   "writeTerminalUpload",
   "finishTerminalUpload",

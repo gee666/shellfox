@@ -125,7 +125,7 @@ fn observe(terminal: &mut Terminal, rng: &mut Rng) {
     let _ = terminal.set_selection(Some(Selection::Word(point(rng))));
     let _ = terminal.copy_selection();
     let _ = terminal.hyperlink_at(point(rng));
-    let _ = terminal.file_link_at(point(rng));
+    let _ = terminal.file_link_at(point(rng), 256);
     let _ = terminal.mouse_tracking();
     let _ = terminal.encode_mouse(
         &MouseEvent {

@@ -95,7 +95,7 @@ impl Root {
                 cx.subscribe_in(
                     &view,
                     window,
-                    move |root, emitter, event: &crate::terminal::TerminalFileLink, window, cx| {
+                    move |root, emitter, event: &crate::terminal::FileLinkClick, window, cx| {
                         if root.peer_ui.v1_views.get(&link_key) == Some(emitter) {
                             root.open_peer_terminal_file_link(
                                 &link_key.0,

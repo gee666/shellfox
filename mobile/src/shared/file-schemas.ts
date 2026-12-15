@@ -14,6 +14,18 @@ export const FILE_LIST_LIMIT = 500;
 export const FILE_LIST_BYTES = 256 * 1024;
 export const filePathSchema = z.string().min(1).max(32767).refine(value => !/[\x00-\x1f\x7f]/.test(value) && !value.includes('://') && !/^[a-z][a-z0-9+.-]+:/i.test(value));
 export const fileLocationSchema = z.object({ sessionId: z.string().uuid().optional(), tabId: z.string().uuid().optional(), path: filePathSchema }).strict().refine(value => !value.tabId || !!value.sessionId, 'A tab requires its session identity.');
+// The visible text around a terminal link, nearest line first. The host ranks matches by the folders it names.
+export const FILE_LINK_CONTEXT_LINES = 64;
+export const FILE_LINK_CONTEXT_BYTES = 8 * 1024;
+export const FILE_LINK_CHOICES = 12;
+const fileLinkContextLine = z.string().max(FILE_LINK_CONTEXT_BYTES).refine(value => !/[\x00-\x1f\x7f]/.test(value));
+export const fileLinkContextBytes = (lines: string[]) => lines.reduce((sum, line) => sum + new TextEncoder().encode(line).byteLength, 0);
+export const fileLinkRequestSchema = fileLocationSchema.safeExtend({ context: z.array(fileLinkContextLine).max(FILE_LINK_CONTEXT_LINES).refine(lines => fileLinkContextBytes(lines) <= FILE_LINK_CONTEXT_BYTES) });
+export const fileLinkResolutionSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('found'), path: filePathSchema }).strict(),
+  z.object({ kind: z.literal('choices'), paths: z.array(filePathSchema).min(1).max(FILE_LINK_CHOICES) }).strict(),
+  z.object({ kind: z.literal('missing') }).strict(),
+]);
 export const fileRevisionSchema = z.string().regex(/^[a-f0-9]{64}$/);
 const text = z.string().max(FILE_TEXT_BYTES).refine(value => value.length <= FILE_TEXT_BYTES && isWellFormedFileText(value) && !value.includes('\0') && new TextEncoder().encode(value).byteLength <= FILE_TEXT_BYTES);
 export const fileEditorWriteSchema = fileLocationSchema.safeExtend({ text, revision: fileRevisionSchema });

@@ -8,7 +8,7 @@ import Clipboard from '@react-native-clipboard/clipboard';
 import { success, failure } from './shared/contracts';
 import { FILE_CHUNK_BYTES } from './shared/file-transfer-schemas';
 import { discardImageEditorDraft, getImageDraftScope } from './shared/image-editor-drafts';
-import type { BrowserDirectory, BrowserFile, FileApi } from './file-browser-types';
+import type { BrowserDirectory, BrowserFile, FileApi, FileOpenRequest } from './file-browser-types';
 import type { FileImageEditorProps } from './FileImageEditor';
 import { FilesScreen, type FilesScreenHandle } from './FilesScreen';
 import type { FileMenuItem } from './FileMoreMenu';
@@ -23,7 +23,7 @@ vi.mock('@react-native-clipboard/clipboard', () => ({ default: { setString: vi.f
 vi.mock('./shared/image-editor-drafts', async original => ({ ...await original<typeof import('./shared/image-editor-drafts')>(), discardImageEditorDraft: vi.fn() }));
 type NativeProps = { children?: ReactNode; testID?: string; accessibilityLabel?: string; disabled?: boolean; onPress?: () => void };
 type ListProps = { data: BrowserDirectory['entries']; renderItem: (value: { item: BrowserDirectory['entries'][number] }) => ReactNode; ListEmptyComponent: ReactNode;
-  onScroll: (event: { nativeEvent: { contentOffset: { y: number } } }) => void; onContentSizeChange: () => void };
+  onScroll: (event: { nativeEvent: { contentOffset: { y: number } } }) => void; onContentSizeChange?: () => void };
 let hardwareBack: () => void, listProps: ListProps | undefined, sourceChange: ((value: string) => void) | undefined;
 let imageMounts = 0, imageScope: object | undefined, modalOrientations: string[] | undefined;
 vi.mock('react-native', () => ({
@@ -42,7 +42,7 @@ vi.mock('react-native', () => ({
   FlatList: React.forwardRef((props: ListProps, ref: React.ForwardedRef<{ scrollToOffset: typeof scroll }>) => {
     listProps = props; React.useImperativeHandle(ref, () => ({ scrollToOffset: scroll }));
     // Native lays out content before any user scroll; a passive effect could still be pending when a test scrolls.
-    React.useLayoutEffect(() => { props.onContentSizeChange(); }, [props.data]);
+    React.useLayoutEffect(() => { props.onContentSizeChange?.(); }, [props.data]);
     return <div>{props.data.length ? props.data.map(item => <div key={item.path}>{props.renderItem({ item })}</div>) : props.ListEmptyComponent}</div>;
   }),
 }));
@@ -72,8 +72,10 @@ const textFile: BrowserFile = { kind: 'text', path: '/work/code.ts', mimeType: '
 const directory: BrowserDirectory = { path: '/work', parentPath: '/', truncated: false, entries: [
   { name: 'src', path: '/work/src', kind: 'directory' }, { name: 'code.ts', path: '/work/code.ts', kind: 'file' },
 ] };
-function setup(openRequest?: { path: string; line?: number; column?: number }, host = false, prepare?: (api: { list: ReturnType<typeof vi.fn<FileApi['list']>>; read: ReturnType<typeof vi.fn<FileApi['read']>> }) => void) {
+type ResolveLink = NonNullable<FileApi['resolveLink']>;
+function setup(openRequest?: FileOpenRequest, host = false, prepare?: (api: { list: ReturnType<typeof vi.fn<FileApi['list']>>; read: ReturnType<typeof vi.fn<FileApi['read']>>; resolveLink: ReturnType<typeof vi.fn<ResolveLink>> }) => void) {
   const api = { list: vi.fn<FileApi['list']>(async () => success(directory)), read: vi.fn<FileApi['read']>(async () => success(textFile)),
+    resolveLink: vi.fn<ResolveLink>(async () => success({ kind: 'missing' as const })),
     write: vi.fn<FileApi['write']>(async () => success({ path: textFile.path, revision: 'b'.repeat(64), size: 5 })),
     readAsset: vi.fn<FileApi['readAsset']>(async () => success({ size: 1, mimeType: 'text/javascript', dataUrl: 'data:text/javascript;base64,YQ==' })), writeImage: vi.fn<FileApi['writeImage']>() };
   prepare?.(api);
@@ -329,4 +331,26 @@ it('creates a new text file in the current folder and opens it for editing, then
   expect(files.beginWrite).toHaveBeenCalledWith({ sessionId: 'session', tabId: 'tab', path: '/work/new.cfg', size: 0, mode: 'create', content: 'text' });
   expect(screen.queryByTestId('prompt')).toBeNull();
   await press('Close file'); await waitFor(() => expect(f.api.list).toHaveBeenLastCalledWith({ sessionId: 'session', tabId: 'tab', path: '/work' }));
+});
+it('opens the file the host finds for a terminal link, keeping its line and column', async () => {
+  const f = setup({ path: 'code.ts', line: 2, column: 1, context: ['Directory: work/'] }, false, api => {
+    api.resolveLink.mockResolvedValueOnce(success({ kind: 'found', path: '/work/code.ts' }));
+  });
+  expect(await screen.findByLabelText('File source')).toHaveValue('code');
+  expect(f.api.resolveLink).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', tabId: 'tab', path: 'code.ts', context: ['Directory: work/'] });
+  expect(f.api.read).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', tabId: 'tab', path: '/work/code.ts' });
+});
+it('lists several matching link targets and opens the chosen one; a failed lookup opens the link as written', async () => {
+  const f = setup({ path: 'code.ts', line: 2 }, false, api => api.resolveLink.mockResolvedValueOnce(success({ kind: 'choices', paths: ['/a/code.ts', '/b/code.ts'] })));
+  expect(await screen.findByText('Several files match')).toBeInTheDocument(); expect(f.api.read).not.toHaveBeenCalled();
+  await press('Open file /b/code.ts'); expect(await screen.findByLabelText('File source')).toBeInTheDocument();
+  expect(f.api.read).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', tabId: 'tab', path: '/b/code.ts' }); f.view.unmount();
+  const old = setup({ path: 'code.ts' }, false, api => api.resolveLink.mockResolvedValueOnce(failure('VALIDATION', 'Unknown method.')));
+  await screen.findByTestId('preview'); expect(old.api.read).toHaveBeenCalledExactlyOnceWith({ sessionId: 'session', tabId: 'tab', path: 'code.ts' });
+});
+it('ignores a link lookup that finishes after the browser closed', async () => {
+  let finish!: (value: Awaited<ReturnType<ResolveLink>>) => void;
+  const f = setup({ path: 'code.ts' }, false, api => api.resolveLink.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })));
+  await press('Close file'); await act(async () => finish(success({ kind: 'found', path: '/work/code.ts' })));
+  expect(f.onClose).toHaveBeenCalledOnce(); expect(f.api.read).not.toHaveBeenCalled();
 });

@@ -133,7 +133,9 @@ SfmStatus sfm_terminal_select(SfmHandle handle, SfmSelection selection);
 SfmStatus sfm_terminal_copy(SfmHandle handle, SfmBytesFn text, void *context);
 SfmStatus sfm_terminal_hyperlink(SfmHandle handle, uint16_t x, uint16_t y,
                                SfmBytesFn uri, void *context);
-/* Resolves a plaintext file target in the owner viewport, including wrapped rows. */
+/* Resolves a plaintext file target in the owner viewport, including wrapped rows.
+ * The target is the first line; the visible lines around it follow, nearest first,
+ * one per line. The reply is empty when no target is found and never exceeds 8192 bytes. */
 SfmStatus sfm_terminal_file_link(SfmHandle handle, uint16_t x, uint16_t y,
                                 SfmBytesFn target, void *context);
 SfmStatus sfm_terminal_mouse_tracking(SfmHandle handle, uint8_t *out);

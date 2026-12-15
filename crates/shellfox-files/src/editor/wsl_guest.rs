@@ -111,6 +111,7 @@ impl GuestEditor {
                     .stat(&self.service.browser_existing(&location)?)?,
             ),
             Request::Transfer(request) => return self.transfer(request, bytes),
+            Request::ResolveLink(query) => Reply::Link(self.service.resolve_link(&query)?),
             Request::ReadInline(location) => {
                 let location = self.service.browser_existing(&location)?;
                 return Ok(document_packet(self.service.read_file(&location)?));

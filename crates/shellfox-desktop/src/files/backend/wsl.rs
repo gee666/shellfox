@@ -2,8 +2,8 @@ use super::{DocumentBackend, Target};
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use shellfox_core::{TabId, WslLaunchAccount};
 use shellfox_files::{
-    EditorCancellation, EntryKind, ErrorCode, FileAsset, FileError, FileList, ImageWrite, Location,
-    ReadResult, WriteResult, WriteText, WslBrowserScope,
+    EditorCancellation, EntryKind, ErrorCode, FileAsset, FileError, FileList, ImageWrite,
+    LinkQuery, LinkResolution, Location, ReadResult, WriteResult, WriteText, WslBrowserScope,
     wsl_files_ipc::{Reply, Request},
 };
 use shellfox_service::wsl_files_worker::Worker;
@@ -143,6 +143,24 @@ impl WslBackend {
             Err(error) => return Err(error),
         }
         Ok(Target::Missing(location.path))
+    }
+
+    pub(super) fn resolve_link(&self, query: LinkQuery) -> Result<LinkResolution> {
+        let Reply::Link(resolution) = self.call(Request::ResolveLink(query))? else {
+            bail!("Unexpected WSL link response")
+        };
+        match &resolution {
+            LinkResolution::Found { path } => self.expected_path(path)?,
+            LinkResolution::Choices { paths } => {
+                ensure!(
+                    paths.len() <= shellfox_files::LINK_CHOICES,
+                    "WSL link choices exceed their limit"
+                );
+                paths.iter().try_for_each(|path| self.expected_path(path))?;
+            }
+            LinkResolution::Missing => {}
+        }
+        Ok(resolution)
     }
 
     pub(super) fn read(&self, path: &str, cancel: &EditorCancellation) -> Result<ReadResult> {

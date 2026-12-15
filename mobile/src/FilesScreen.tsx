@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import type { ManagerApi } from './shared/contracts';
 import type { BrowserDirectory, FileApi, FileOpenRequest } from './file-browser-types';
 import { FileContent } from './FileContent';
+import { FileLinkChoices } from './FileLinkChoices';
 import { FileIconButton, FileIconGlyph, type FileIcon } from './FileIconButton';
 import { FileMoreMenu, type FileMenuItem } from './FileMoreMenu';
 import { FilePathSheet } from './FilePathSheet';
@@ -124,6 +125,7 @@ function FilesView(props: FilesScreenProps & { backHandler: React.RefObject<() =
       previewHtml={browser.preview.html} previewLoading={browser.preview.loading} scripts={scripts} onPreviewError={browser.report}
       imageEditor={{ draftScope: browser.imageScope, onSave: browser.saveImage, onDirtyChange: browser.imageDirty,
         onSaved: browser.imageSaved, onFileAction: action => { if (action === 'close') browser.closeFile(); else showMenu(); } }} />
+      : browser.choices && !browser.busy ? <FileLinkChoices paths={browser.choices} disabled={blocked || !props.available} open={browser.openChoice} />
       : <View testID="files-content" collapsable={false} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         {browser.openError && !browser.busy ? <>
           <Note error>{browser.openError.message}</Note>

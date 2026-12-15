@@ -59,6 +59,15 @@ it('keeps its view after a guest file permission denial', async () => {
   transport.operation = async () => JSON.stringify(success({ path: '/work', parentPath: '/', entries: [], truncated: false }));
   expect(await client.files.list({ ...location, path: '.' })).toMatchObject({ ok: true });
 });
+it('resolves terminal links through the host and keeps its view when one is denied', async () => {
+  const request = { ...location, path: 'audio.mp3', context: ['Directory: out/render/'] };
+  transport.operation = async () => JSON.stringify(success({ kind: 'found', path: '/work/out/render/audio.mp3' }));
+  expect(await client.files.resolveLink?.(request)).toEqual(success({ kind: 'found', path: '/work/out/render/audio.mp3' }));
+  expect(JSON.parse(transport.calls('/v1/request')[0]!)).toMatchObject({ method: 'resolveFileLink', payload: request });
+  transport.operation = async () => JSON.stringify(failure('ACCESS_DENIED', 'View only.'));
+  expect(await client.files.resolveLink?.(request)).toMatchObject({ ok: false, error: { code: 'ACCESS_DENIED' } });
+  expect(client.getState().status).toBe('connected');
+});
 it('opens the host home without a running session', async () => {
   transport.operation = async () => JSON.stringify(success({ path: '/home/host', parentPath: '/home', entries: [], truncated: false }));
   expect(await client.files.list({ path: '~' })).toMatchObject({ ok: true });

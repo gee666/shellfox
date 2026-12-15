@@ -7,6 +7,7 @@ pub(super) struct FilePress {
     pub start: gpui::Point<gpui::Pixels>,
     pub target: String,
     pub modifiers: gpui::Modifiers,
+    pub context: Vec<String>,
     pub moved: bool,
 }
 
@@ -27,6 +28,7 @@ impl TerminalView {
         if context_click && let Some(link) = self.visible_link_at(point) {
             self.links.menu_press = Some(LinkMenuPress {
                 button: event.button,
+                context: self.file_link_context(&link.target, point),
                 target: link.target,
             });
             return true;
@@ -44,7 +46,7 @@ impl TerminalView {
             && let Some(press) = self.links.file_press.take()
         {
             if !press.moved_to(event.position) {
-                self.open_link(Some(press.target), press.modifiers, cx);
+                self.open_link(Some(press.target), press.modifiers, press.context, cx);
             }
             return true;
         }
@@ -55,7 +57,7 @@ impl TerminalView {
             .is_some_and(|press| press.button == event.button)
         {
             if let Some(press) = self.links.menu_press.take() {
-                self.open_link_menu(press.target, event.position, cx);
+                self.open_link_menu(press.target, press.context, event.position, cx);
             }
             return true;
         }
@@ -94,6 +96,7 @@ impl TerminalView {
         parse_file_link(&target)?;
         Some(FilePress {
             start: event.position,
+            context: self.file_link_context(&target, point),
             target,
             modifiers: mods,
             moved: false,

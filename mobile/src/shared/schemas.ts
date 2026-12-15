@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fileTransferRequestSchemas, fileTransferValueSchemas } from './file-transfer-schemas';
-import { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema } from './file-schemas';
+import { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
 import { sshProfileInputSchema, sshProfileDtoSchema } from './ssh-schemas';
 import { parseWslUnc } from './wsl-path';
 import { tabStatSchema } from './process-stats-schemas';
@@ -106,6 +106,7 @@ export const requestSchemas = {
   resolveDirectory: directoryPromptRequest,
   createDirectory: directoryPromptRequest.extend({ sessionId: idSchema.optional(), tabId: idSchema.optional() }).refine(value => !value.tabId || !!value.sessionId, 'A tab requires its session identity.'),
   completeDirectory: directoryPromptRequest,
+  resolveFileLink: fileLinkRequestSchema,
   copyText: z.object({ text: z.string().max(CLIPBOARD_COPY_BYTES).refine(s => utf8Size(s) <= CLIPBOARD_COPY_BYTES) }).strict(),
   readClipboardText: empty,
   getKeepAwake: empty,
@@ -164,6 +165,7 @@ export const responseSchemas = {
   resolveDirectory: resultSchema(z.object({ cwd: pathSchema }).strict()),
   createDirectory: resultSchema(z.object({ cwd: pathSchema }).strict()),
   completeDirectory: resultSchema(z.object({ matches: z.array(directoryPromptPathSchema.min(1)).max(DIRECTORY_COMPLETION_LIMIT).refine(matches => matches.reduce((sum, match) => sum + utf8Size(match), 0) <= DIRECTORY_COMPLETION_BYTES) }).strict()),
+  resolveFileLink: resultSchema(fileLinkResolutionSchema),
   copyText: resultSchema(z.object({ copied: z.literal(true) }).strict()),
   readClipboardText: resultSchema(z.object({ text: z.string().max(CLIPBOARD_PASTE_BYTES).refine(s => utf8Size(s) <= CLIPBOARD_PASTE_BYTES) }).strict()),
   openSessionFolder: resultSchema(z.object({ opened: z.literal(true) }).strict()),

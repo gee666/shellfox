@@ -12,7 +12,7 @@ pub(crate) use runtime::control_required;
 mod screen;
 mod scrollbar;
 mod status_overlay;
-pub(crate) use shellfox_ghostty_vt::terminal_links::TerminalFileLink;
+pub(crate) use links::FileLinkClick;
 pub(crate) use status_overlay::TerminalRecovery;
 mod selection;
 mod semantic_selection;

@@ -4,6 +4,17 @@
 
 The folder icon opens or hides Files. It starts in the selected session's working directory, or the host's home directory. Terminal file links open in the same panel, including source positions such as `#L12C3` and `:12:3`. The path entry is shared with the new-session folder picker.
 
+### Finding a linked file
+
+Agents often print a file name relative to some other folder, as in `Directory: out/render/` followed by `a.png, b.mp3`. A relative link is looked for on the host in this order, and the first file that exists opens:
+
+1. The tab's current directory (as reported by the shell), its launch directory, then the session's.
+2. Folders named in the visible text around the link, nearest line first. A mentioned file path counts as its folder.
+3. The home folder.
+4. A search down the project: the repository containing the tab's directory (never above home or at a drive root), or that directory itself. It reads folders breadth-first on a few threads and gives up after 150 ms or 40,000 folders. It skips hidden folders unless the link names one, `node_modules` and similar dependency folders, virtual environments (`pyvenv.cfg`), cache folders (`CACHEDIR.TAG`, such as Cargo's `target`), and `AppData` and `Library` under home. Symlinks and junctions are not followed.
+
+When the search finds several files, the one whose folder names appear most often as words in the text around the link opens. If none stands out, or the search ran out of time, Files lists up to 12 matches to pick from. If nothing matches, the not-found message shows the path joined to the tab's directory. Absolute and `~/` links are only checked, never searched for. A host older than this lookup opens the plain joined path, as before.
+
 Text has a wrap toggle that changes only the display. In image and SVG previews, use − and + to zoom from 25% to 800%. Select the percentage to fit the image again. Scroll to pan on desktop, or pinch and drag on mobile. Zoom never changes the saved file. The image editor has rotate, flip, crop and reset, with Save last. Mobile uses separate browser and file pages, one compact toolbar, and a More menu for secondary actions.
 
 ## Where files live
@@ -41,7 +52,7 @@ Every save carries the SHA-256 revision the editor read. The host writes a priva
 
 ## Wire API
 
-The host serves `list`, `read`, `write`, `writeImage` and `readAsset`, plus streaming transfers:
+The host serves `list`, `read`, `write`, `writeImage` and `readAsset`, plus streaming transfers and link lookup:
 
 - `beginRead({path, assetPath?})` returns metadata and a `transferId`.
 - `readChunk({transferId, offset})` returns data, the next offset and EOF.
@@ -49,6 +60,7 @@ The host serves `list`, `read`, `write`, `writeImage` and `readAsset`, plus stre
 - `writeChunk({transferId, offset, data})` appends the next chunk. Repeating the last chunk exactly is a no-op.
 - `finishWrite({transferId})` validates and commits. A repeated finish returns the first result.
 - `cancelTransfer({transferId})` drops the transfer and its temp file.
+- `resolveFileLink({sessionId?, tabId?, path, context})` finds the file a relative terminal link names, as described in [Finding a linked file](#finding-a-linked-file). `context` holds at most 64 visible lines, 8 KiB in total, nearest first. It returns `{kind: "found", path}`, `{kind: "choices", paths}` with 1 to 12 paths, or `{kind: "missing"}`. It needs a full-account approval and is allowed for view-only devices.
 
 Transfer IDs are bound to the connection that opened them, and approval is checked again just before a write commits. Request structs reject unknown fields.
 

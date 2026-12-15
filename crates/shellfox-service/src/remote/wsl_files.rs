@@ -86,6 +86,7 @@ impl RemoteService<'_> {
             BeginFileWrite(v) => (v.session_id, v.tab_id, &v.path, true),
             ResolveDirectory(v) => (None, None, &v.path, false),
             CompleteDirectory(v) => (None, None, &v.path, false),
+            ResolveFileLink(v) => (v.session_id, v.tab_id, &v.path, false),
             ReadFileChunk(_) | WriteFileChunk(_) | FinishFileWrite(_) | CancelFileTransfer(_) => {
                 return self
                     .state
@@ -107,6 +108,13 @@ impl RemoteService<'_> {
         command
             .validate()
             .map_err(|_| failure(ErrorCode::Validation, "Invalid WSL Files request."))?;
+        if let ResolveFileLink(input) = command {
+            let live = self
+                .service
+                .reported_directory(scope.tab)
+                .and_then(|cwd| scope.guest.guest(&cwd).ok());
+            return resolve_link(scope, live, input).map(Some);
+        }
         let location = scope.location(path)?;
         if matches!(command, BeginFileRead(_) | BeginFileWrite(_)) {
             return self
@@ -219,6 +227,32 @@ fn inline(
                 revision: value.revision,
             })
         }
+        _ => Err(invalid_reply()),
+    }
+}
+
+/// Searches inside the guest, from its live and launch directories.
+fn resolve_link(
+    scope: Scope,
+    live: Option<String>,
+    input: &wire::ResolveFileLink,
+) -> Result<serde_json::Value, AppError> {
+    let mut directories: Vec<String> = live.into_iter().collect();
+    directories.push(scope.guest.guest_cwd().to_owned());
+    directories.dedup();
+    let query = files::LinkQuery {
+        path: input.path.clone(),
+        directories,
+        context: input.context.clone(),
+    };
+    let (reply, bytes) = scope
+        .start()?
+        .exchange(Request::ResolveLink(query), Vec::new())
+        .map_err(worker_error)?;
+    match reply {
+        _ if !bytes.is_empty() => Err(invalid_reply()),
+        Reply::Link(resolution) => file_ops::link_value(resolution),
+        Reply::Error(error) => Err(file_ops::file_error(error)),
         _ => Err(invalid_reply()),
     }
 }

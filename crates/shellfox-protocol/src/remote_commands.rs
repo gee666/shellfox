@@ -60,6 +60,7 @@ commands! {
     ResolveDirectory(ResolveDirectory) = "resolveDirectory",
     CreateDirectory(CreateDirectory) = "createDirectory",
     CompleteDirectory(CompleteDirectory) = "completeDirectory",
+    ResolveFileLink(ResolveFileLink) = "resolveFileLink",
     BeginTerminalUpload(BeginTerminalUpload) = "beginTerminalUpload",
     WriteTerminalUpload(WriteTerminalUpload) = "writeTerminalUpload",
     FinishTerminalUpload(FinishTerminalUpload) = "finishTerminalUpload",

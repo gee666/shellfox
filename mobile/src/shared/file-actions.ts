@@ -1,5 +1,5 @@
 import { failure, type AppError, type Result } from './contracts';
-import type { FileApi, FileList, FileLocation, FileRead, FileWriteResult } from './file-contracts';
+import type { FileApi, FileLinkRequest, FileLinkResolution, FileList, FileLocation, FileRead, FileWriteResult } from './file-contracts';
 import { uploadFileChunks } from './file-api';
 
 export type FileOpenResult =
@@ -38,6 +38,14 @@ export async function openFileTarget(api: Pick<FileApi, 'read' | 'list'>, locati
   const listed = await api.list(location);
   if (listed.ok) return { kind: 'directory', listing: listed.value };
   return { kind: 'error', error: read.error, path: await searchedPath(api, location) };
+}
+
+/** Where the host found a terminal link's file. A failure, such as a host that predates the method, counts as missing. */
+export async function resolveFileLink(api: Pick<FileApi, 'resolveLink'>, request: FileLinkRequest): Promise<FileLinkResolution> {
+  try {
+    const result = await api.resolveLink?.(request);
+    return result?.ok ? result.value : { kind: 'missing' };
+  } catch { return { kind: 'missing' }; }
 }
 
 /** A single file name, never a path, so creation stays in the browsed folder. */

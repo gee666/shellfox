@@ -71,6 +71,7 @@ pub(crate) fn authorize(
             | GetSessionStats(_)
             | ResolveDirectory(_)
             | CompleteDirectory(_)
+            | ResolveFileLink(_)
             | AcknowledgeTerminal(_)
             | DetachTerminal(_)
             | SetVisibleSessions(_)

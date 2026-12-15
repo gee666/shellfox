@@ -49,6 +49,7 @@ impl RemoteService<'_> {
             BeginFileRead(v) => (v.session_id, v.tab_id, true),
             BeginFileWrite(v) => (v.session_id, v.tab_id, true),
             CreateDirectory(v) => (v.session_id, v.tab_id, true),
+            ResolveFileLink(v) => (v.session_id, v.tab_id, true),
             _ => return Ok(()),
         };
         if session_id.is_none() && tab_id.is_none() {

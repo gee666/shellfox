@@ -18,6 +18,7 @@ pub(crate) fn is_connection_denial(method: &str, code: &ErrorCode) -> bool {
                 | "writeImageFile"
                 | "readFileAsset"
                 | "completeDirectory"
+                | "resolveFileLink"
                 | "resolveDirectory"
                 | "createDirectory"
                 | "beginFileRead"
@@ -44,6 +45,7 @@ const IDEMPOTENT_READS: &[&str] = &[
     ReadFileChunk::METHOD,
     CompleteDirectory::METHOD,
     ResolveDirectory::METHOD,
+    ResolveFileLink::METHOD,
 ];
 fn is_idempotent_read(method: &str) -> bool {
     IDEMPOTENT_READS.contains(&method)
