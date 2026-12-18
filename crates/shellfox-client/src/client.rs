@@ -78,6 +78,7 @@ impl<T: OutboundTransport> Client<T> {
                     permission: Permission::Unknown,
                     connection_id: 0,
                     last_error: None,
+                    last_failure: None,
                     retry_after: None,
                     catalog: 0,
                 },
@@ -170,16 +171,20 @@ impl<T: OutboundTransport> Client<T> {
                 s.state.retry_after = None;
                 s.state.last_error = None;
             }
-            Ok(Reply::Failure(error)) => Self::failed(&mut s, Some(error)),
+            Ok(Reply::Failure(error)) => {
+                Self::failed(&mut s, "pair", FailureCause::Host(error.code), Some(error))
+            }
             Err(ClientError::Validation(_)) => Self::failed(
                 &mut s,
+                "pair",
+                FailureCause::InvalidReply,
                 Some(&AppError {
                     code: ErrorCode::Unsupported,
                     message: "Host does not support the exclusive-v1 terminal contract.".into(),
                     retryable: false,
                 }),
             ),
-            Err(_) => Self::failed(&mut s, None),
+            Err(error) => Self::failed(&mut s, "pair", FailureCause::of(error), None),
         }
         result
     }
@@ -266,13 +271,18 @@ impl<T: OutboundTransport> Client<T> {
         }
         match &result {
             Ok(Reply::Failure(error)) if is_connection_denial(R::METHOD, &error.code) => {
-                Self::failed(&mut s, Some(error))
+                Self::failed(
+                    &mut s,
+                    R::METHOD,
+                    FailureCause::Host(error.code),
+                    Some(error),
+                )
             }
             Err(ClientError::Transport(TransportError::Cancelled)) => {}
             Err(ClientError::Transport(error))
                 if is_idempotent_read(R::METHOD) && !is_view_refused(error) => {}
             Err(ClientError::Validation(_)) if is_idempotent_read(R::METHOD) => {}
-            Err(_) => Self::failed(&mut s, None),
+            Err(error) => Self::failed(&mut s, R::METHOD, FailureCause::of(error), None),
             _ => {}
         }
         result
@@ -313,9 +323,11 @@ impl<T: OutboundTransport> Client<T> {
             {
                 s.state.catalog = s.state.catalog.wrapping_add(1);
             }
-            Ok(Reply::Failure(error)) => Self::failed(&mut s, Some(error)),
+            Ok(Reply::Failure(error)) => {
+                Self::failed(&mut s, "poll", FailureCause::Host(error.code), Some(error))
+            }
             Err(ClientError::Transport(TransportError::Cancelled)) => {}
-            Err(_) => Self::failed(&mut s, None),
+            Err(error) => Self::failed(&mut s, "poll", FailureCause::of(error), None),
             _ => {}
         }
         result
@@ -341,7 +353,17 @@ impl<T: OutboundTransport> Client<T> {
         )
         .await
     }
-    fn failed(s: &mut Session, error: Option<&AppError>) {
+    fn failed(
+        s: &mut Session,
+        method: &'static str,
+        cause: FailureCause,
+        error: Option<&AppError>,
+    ) {
+        s.state.last_failure = Some(ConnectionFailure {
+            sequence: s.state.last_failure.map_or(1, |last| last.sequence + 1),
+            method,
+            cause,
+        });
         s.cancel.cancel();
         s.cancel = CancellationToken::new();
         s.cycle += 1;

@@ -215,6 +215,11 @@ internal object ClientTerminalBindings {
         val success = event.getInt("status") == 0 && event.optJSONObject("result")?.optBoolean("ok", true) != false
         client.poll.complete(event.getString("operationId"), event.getInt("status"), success)
         val connection = event.getJSONObject("connection")
+        // Rust reports each dropped connection once, without request or reply content.
+        connection.optJSONObject("failure")?.let { failure ->
+          android.util.Log.e("ShellfoxConnection", "Client dropped connection ${connection.optString("connectionId")}: " +
+            "${failure.optString("method")} failed (${failure.optString("cause")}), now ${connection.optString("status")}")
+        }
         val connected = connection.getString("status") == "connected"
         val authority = "${connection.optString("status")}/${connection.optString("connectionId")}"
         client.poll.connection(connected, authority)

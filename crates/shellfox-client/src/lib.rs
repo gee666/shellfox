@@ -24,7 +24,7 @@ use shellfox_client::protocol::DESKTOP_LAUNCH_NAMESPACE;
 mod client;
 mod commands;
 mod state;
-pub use state::{ClientError, ClientState, ConnectionStatus};
+pub use state::{ClientError, ClientState, ConnectionFailure, ConnectionStatus, FailureCause};
 mod cursor;
 mod transfers;
 mod uploads;

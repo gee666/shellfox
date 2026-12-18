@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { template } from './simulator.mjs';
+import { appLogArgs, template } from './simulator.mjs';
 
 const device = (name, type, available = true) => ({ name, deviceTypeIdentifier: type, isAvailable: available });
 
@@ -19,6 +19,15 @@ test('picks the device type from the newest iOS runtime', () => {
 test('skips unavailable devices and fails when none fits', () => {
   const devices = { 'com.apple.CoreSimulator.SimRuntime.iOS-26-1': [device('iPad Pro', 'ipad-pro', false)] };
   assert.throws(() => template(devices, 'iPad'), /No available iPad simulator/);
+});
+
+test('reads the app log for the whole test window, rounded up to minutes', () => {
+  const args = appLogArgs('UDID', 'ShellfoxMobile', 'com.example.app', 0, 90_000);
+  assert.deepEqual(args.slice(0, 5), ['simctl', 'spawn', 'UDID', 'log', 'show']);
+  assert.equal(args[args.indexOf('--last') + 1], '3m');
+  assert.equal(args[args.indexOf('--predicate') + 1],
+    'process == "ShellfoxMobile" OR eventMessage CONTAINS "com.example.app"');
+  assert.equal(appLogArgs('UDID', 'App', 'id', 5_000, 5_000)[args.indexOf('--last') + 1], '1m');
 });
 
 test('finds a device state across runtimes', async () => {

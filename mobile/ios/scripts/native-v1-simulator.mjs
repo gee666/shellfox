@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { fileHash, root, run, scratchRoot } from '../../../scripts/rust-package-common.mjs';
 import { listenerStopped, requestListenerStop } from '../../../scripts/confirmed-network-outage.mjs';
-import { waitForBoot } from './simulator.mjs';
+import { saveAppLog, waitForBoot } from './simulator.mjs';
 
 const execute = promisify(execFile);
 const port = '42761';
@@ -127,7 +127,7 @@ for (const [name, source] of Object.entries(commands)) {
   writeFileSync(path.join(project, `.${name}`), source, { flag: 'wx', mode: 0o600 });
 }
 const sim = (...args) => command('xcrun', ['simctl', ...args]);
-let control, host, tests;
+let control, host, tests, testsStarted;
 // The workflow creates this iPad at the start of the job and deletes it at
 // the end; the native contracts step uses it first. Rotation needs an iPad.
 const simulator = process.env.SHELLFOX_IOS_SIMULATOR;
@@ -163,6 +163,7 @@ try {
   const plans = readdirSync(products).filter(name => name.startsWith('ShellfoxNativeV1UI') && name.endsWith('.xctestrun'));
   assert.equal(plans.length, 1, `Expected one built UI test plan, found ${plans.join(', ')}`);
   console.log('Starting XCTest on the owned iPad');
+  testsStarted = Date.now();
   tests = child('xcodebuild', ['test-without-building', '-xctestrun', path.join(products, plans[0]),
     '-destination', `platform=iOS Simulator,id=${simulator},arch=arm64`,
     '-resultBundlePath', result, '-parallel-testing-enabled', 'NO']);
@@ -233,6 +234,9 @@ try {
   throw error;
 } finally {
   try { sim('io', simulator, 'screenshot', path.join(evidence, 'last-screen.png')); } catch { /* Best effort. */ }
+  // The app logs why its client dropped a connection; host.log has the host's side.
+  if (testsStarted) saveAppLog(path.join(evidence, 'simulator.log'), simulator, 'ShellfoxMobile',
+    'com.shellfox.mobile.iosnativev1fixture', testsStarted);
   await stop(tests);
   try {
     if (host && !host.finished) {

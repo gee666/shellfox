@@ -52,6 +52,8 @@ pub(super) struct State {
     pub events: VecDeque<Vec<u8>>,
     pub event_bytes: usize,
     pub bindings: HashMap<TabId, Binding>,
+    /// Sequence of the last connection failure an event carried; each goes out once.
+    pub reported_failure: u64,
 }
 impl Default for State {
     fn default() -> Self {
@@ -69,6 +71,7 @@ impl Default for State {
             events: VecDeque::new(),
             event_bytes: 0,
             bindings: HashMap::new(),
+            reported_failure: 0,
         }
     }
 }

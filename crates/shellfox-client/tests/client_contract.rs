@@ -150,6 +150,15 @@ fn uncertain_mutation_is_never_retried() {
     ));
     assert_eq!(fake.calls(), 2);
     assert_eq!(client.state().status, ConnectionStatus::Reconnecting);
+    let failure = client.state().last_failure.unwrap();
+    assert_eq!(
+        (
+            failure.sequence,
+            failure.method,
+            failure.cause.label().as_str()
+        ),
+        (1, "createSession", "deadline")
+    );
     assert!(matches!(
         block_on(client.execute(&input)),
         Err(ClientError::NotConnected)
@@ -184,11 +193,18 @@ fn failed_read_fails_only_that_request_but_refused_auth_retires_the_view() {
         Err(ClientError::Validation(_))
     ));
     assert_eq!(client.state().status, ConnectionStatus::Connected);
+    // A read that failed alone did not fail the view.
+    assert_eq!(client.state().last_failure, None);
     // Reads are not retried either; the caller decides.
     assert_eq!(fake.calls(), 5);
     fake.queue(Response::Error(TransportError::Authentication));
     assert!(block_on(client.execute(&list)).is_err());
     assert_eq!(client.state().status, ConnectionStatus::Reconnecting);
+    let failure = client.state().last_failure.unwrap();
+    assert_eq!(
+        (failure.method, failure.cause.label().as_str()),
+        ("listFiles", "authentication")
+    );
 }
 #[test]
 fn pending_approval_and_denial_are_host_permissions_not_transport_authentication() {
@@ -201,9 +217,19 @@ fn pending_approval_and_denial_are_host_permissions_not_transport_authentication
     ));
     assert_eq!(client.state().permission, Permission::AwaitingApproval);
     assert!(client.state().retry_after.is_some());
+    let failure = client.state().last_failure.unwrap();
+    assert_eq!(
+        (
+            failure.sequence,
+            failure.method,
+            failure.cause.label().as_str()
+        ),
+        (1, "pair", "APPROVAL_REQUIRED")
+    );
     fake.bytes(include_bytes!("fixtures/remote-access-denied.json"));
     block_on(client.pair()).unwrap();
     assert_eq!(client.state().status, ConnectionStatus::Rejected);
+    assert_eq!(client.state().last_failure.unwrap().sequence, 2);
     assert_eq!(client.state().retry_after, None);
     assert_eq!(fake.calls(), 2);
 }

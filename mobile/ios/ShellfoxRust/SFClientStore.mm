@@ -1,5 +1,17 @@
 #import "SFClientStore.h"
+#import <os/log.h>
 #include <cstdlib>
+
+// Rust reports each dropped connection once: the failed call and its error code
+// or transport error kind, never request or reply content.
+static void LogConnectionFailure(NSDictionary *event) {
+  NSDictionary *connection = [event[@"connection"] isKindOfClass:NSDictionary.class] ? event[@"connection"] : nil;
+  NSDictionary *failure = [connection[@"failure"] isKindOfClass:NSDictionary.class] ? connection[@"failure"] : nil;
+  if (!failure) return;
+  static os_log_t log = os_log_create("com.shellfox.mobile", "connection");
+  os_log_error(log, "Client dropped connection %{public}@: %{public}@ failed (%{public}@), now %{public}@",
+    connection[@"connectionId"], failure[@"method"], failure[@"cause"], connection[@"status"]);
+}
 
 
 @implementation SFClientRecord
@@ -184,7 +196,7 @@ static void WakeOwner(void *, SfmClientHandle) { [[SFOwner shared] requestTick];
       if (status != SFM_OK) break;
       data.length = needed;
       id event = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-      if ([event isKindOfClass:NSDictionary.class]) [self completed:event client:client];
+      if ([event isKindOfClass:NSDictionary.class]) { LogConnectionFailure(event); [self completed:event client:client]; }
       if (client.closing) {
         if ([event isKindOfClass:NSDictionary.class] && [client.disconnectOperation isEqual:event[@"operationId"]]) {
           client.disconnectFinished = YES;

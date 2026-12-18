@@ -23,6 +23,15 @@ describe('coarse native event contract', () => {
       { terminalHandle: '100' },
     ]) expect(nativeTerminalStateSchema.safeParse(value).success).toBe(false);
   });
+  it('accepts the connection failure label that native logs, and nothing richer', () => {
+    const failed = { ...event, connection: { ...event.connection, status: 'reconnecting',
+      failure: { method: 'resizeTerminal', cause: 'rejected:502' } } };
+    expect(nativeOperationSchema.parse(failed)).toEqual(failed);
+    for (const failure of [{ method: 'resizeTerminal', cause: 'deadline', message: 'host text' },
+      { method: 'resize terminal', cause: 'deadline' }, { method: 'poll', cause: 'x'.repeat(65) }]) {
+      expect(nativeOperationSchema.safeParse({ ...event, connection: { ...event.connection, failure } }).success).toBe(false);
+    }
+  });
   it('keeps origin required and rejects unknown fields or invalid geometry', () => {
     const { internal: _internal, ...missingOrigin } = event;
     for (const invalid of [missingOrigin, { ...event, terminalOutput: 'not a coarse event' },

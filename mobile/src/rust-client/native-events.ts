@@ -15,6 +15,9 @@ export const nativeConnectionSchema = z.object({
   permission: z.enum(['unknown', 'awaitingApproval', 'approved', 'rejected']),
   connectionId: sequence,
   retryAfterMs: z.number().int().min(0).max(300000).nullable(),
+  /** Why the client dropped the connection. The native layer logs it; JS ignores it. */
+  failure: z.object({ method: z.string().regex(/^[a-zA-Z]{1,64}$/), cause: z.string().regex(/^[a-zA-Z_:0-9]{1,64}$/) })
+    .strict().optional(),
 }).strict();
 export const nativeOperationSchema = z.object({
   operationId: nativeId, internal: z.boolean(), status: z.number().int().min(0).max(11), result: z.unknown(),

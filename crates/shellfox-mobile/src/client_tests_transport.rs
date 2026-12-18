@@ -66,11 +66,17 @@ fn approval_and_revocation_are_host_decisions() {
     let approval =
         include_bytes!("../../shellfox-client/tests/fixtures/remote-approval-required.json");
     assert_eq!(h.complete(&req, approval), 0);
-    assert_eq!(h.event()["connection"]["permission"], "awaitingApproval");
+    let pending = h.event();
+    assert_eq!(pending["connection"]["permission"], "awaitingApproval");
+    assert_eq!(
+        pending["connection"]["failure"],
+        json!({"method":"pair","cause":"APPROVAL_REQUIRED"})
+    );
     assert_eq!(unsafe { sfm_client_connect(h.handle, &mut op) }, 0);
     let req = h.request();
     assert_eq!(h.complete(&req, PAIR), 0);
-    h.event();
+    // Each failure goes out on one event only.
+    assert!(h.event()["connection"].get("failure").is_none());
     assert_eq!(
         h.operation(json!({"method":"getSnapshot","payload":{}})).0,
         0
@@ -78,7 +84,12 @@ fn approval_and_revocation_are_host_decisions() {
     let req = h.request();
     let denied = include_bytes!("../../shellfox-client/tests/fixtures/remote-access-denied.json");
     assert_eq!(h.complete(&req, denied), 0);
-    assert_eq!(h.event()["connection"]["permission"], "rejected");
+    let revoked = h.event();
+    assert_eq!(revoked["connection"]["permission"], "rejected");
+    assert_eq!(
+        revoked["connection"]["failure"],
+        json!({"method":"getSnapshot","cause":"ACCESS_DENIED"})
+    );
 }
 #[test]
 fn close_cancels_dispatched_go_and_rejects_late_completion() {

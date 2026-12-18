@@ -111,12 +111,23 @@ pub(super) fn finish(mobile: &Mobile, op: &Operation, result: Result<serde_json:
         if !reattach.is_empty() {
             event["reattach"] = serde_json::json!(reattach);
         }
+        // The native layer logs why the client dropped the connection.
+        let failure = state
+            .last_failure
+            .filter(|failure| failure.sequence > s.reported_failure);
+        if let Some(failure) = failure {
+            event["connection"]["failure"] =
+                serde_json::json!({"method":failure.method,"cause":failure.cause.label()});
+        }
         if let Some(bytes) = super::super::reservations::bounded(
             event,
             super::super::reservations::limit(reserved.reservation),
         ) {
             s.event_bytes += bytes.len();
             s.events.push_back(bytes);
+            if let Some(failure) = failure {
+                s.reported_failure = failure.sequence;
+            }
             drop(s);
             mobile.wake();
         }

@@ -22,11 +22,58 @@ pub struct ClientState {
     /// Changes on every successful pairing. Discard all view cursors after a change.
     pub connection_id: u64,
     pub last_error: Option<AppError>,
+    /// The most recent call that failed this view. Kept after a later success.
+    pub last_failure: Option<ConnectionFailure>,
     pub retry_after: Option<Duration>,
     /// Counts polls that reported a host change (sessions, settings or tab
     /// activity). A catalog read is due when it differs from the value seen
     /// at the last read.
     pub catalog: u64,
+}
+/// Why a call failed the view, for diagnostics. Holds no request or reply content.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ConnectionFailure {
+    /// Increases with every failure of this client.
+    pub sequence: u64,
+    /// "pair", "poll" or the request method, such as "resizeTerminal".
+    pub method: &'static str,
+    pub cause: FailureCause,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FailureCause {
+    /// The host refused the call with this code.
+    Host(ErrorCode),
+    Transport(TransportError),
+    /// The host's reply did not validate.
+    InvalidReply,
+}
+impl FailureCause {
+    pub(crate) fn of(error: &ClientError) -> Self {
+        match error {
+            ClientError::Transport(error) => Self::Transport(*error),
+            _ => Self::InvalidReply,
+        }
+    }
+    /// A stable label: the wire error code, or the transport error kind.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Host(code) => serde_json::to_value(code)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_else(|| "UNKNOWN".into()),
+            Self::Transport(error) => match error {
+                TransportError::Cancelled => "cancelled".into(),
+                TransportError::Deadline => "deadline".into(),
+                TransportError::Unavailable => "unavailable".into(),
+                TransportError::TooLarge => "tooLarge".into(),
+                TransportError::Authentication => "authentication".into(),
+                TransportError::InvalidRequest => "invalidRequest".into(),
+                TransportError::InvalidResponse => "invalidResponse".into(),
+                TransportError::Rejected { status } => format!("rejected:{status}"),
+            },
+            Self::InvalidReply => "invalidReply".into(),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 pub enum ClientError {

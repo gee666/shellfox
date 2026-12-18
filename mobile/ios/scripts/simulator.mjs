@@ -2,6 +2,7 @@
 // fixture. A new device's first boot runs a data migration that can take many
 // minutes on a cold runner, so the job starts it early and waits only where a
 // test needs it. Erasing would restart that migration, so recovery never erases.
+import { writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { run } from '../../../scripts/rust-package-common.mjs';
@@ -74,6 +75,24 @@ export async function waitForBoot(udid, budgetMs = 20 * 60_000) {
       await delay(10_000);
     }
   }
+}
+
+/**
+ * `log show` arguments for one app's unified log since `sinceMs`: everything the
+ * app process logged (Shellfox's own connection log included) and what the system
+ * logged about it, such as suspension, termination or a lost scene.
+ */
+export function appLogArgs(udid, process, bundleId, sinceMs, nowMs = Date.now()) {
+  // `--last` takes whole minutes here; one more covers the partial one.
+  const minutes = Math.max(1, Math.ceil((nowMs - sinceMs) / 60_000) + 1);
+  return ['simctl', 'spawn', udid, 'log', 'show', '--style', 'compact', '--info', '--last', `${minutes}m`,
+    '--predicate', `process == "${process}" OR eventMessage CONTAINS "${bundleId}"`];
+}
+
+/** Saves that log to `file`. Triage only: a failure to read it never fails the caller. */
+export function saveAppLog(file, ...args) {
+  try { writeFileSync(file, run('xcrun', appLogArgs(...args), { timeout: 3 * 60_000 })); }
+  catch (error) { console.warn(`Could not save the simulator log: ${error.message}`); }
 }
 
 export function removeSimulator(udid) {
