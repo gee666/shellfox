@@ -122,46 +122,42 @@ func editTextControl(_ window: AXUIElement, _ name: String, value: String?) thro
     }
 }
 
+/// Keyboard input for the owned native picker, posted through WindowServer to
+/// the key window. AppKit may host the panel in its own process, so either it
+/// or the fixture must be frontmost.
 @MainActor
-func selectDialogEntry(_ owner: pid_t, _ name: String) throws {
-    let labels = [kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute]
-    let attributes = labels as CFArray
-    guard let dialog = nativeDialogs(owner).last,
-          let bounds = rectangle(dialog),
-          let entry = findAX([dialog], { element in
-              var values: CFArray?
-              if AXUIElementCopyMultipleAttributeValues(element, attributes, [], &values) == .success,
-                 let values = values as? [Any] {
-                  return values.contains { ($0 as? String) == name }
-              }
-              return labels.contains { key in
-                  let value: String? = attribute(element, key)
-                  return value == name
-              }
-          }), let row = rectangle(entry), !row.isEmpty else {
-        throw ProbeError("No \(name) in the owned native picker")
+func dialogInput(_ owner: pid_t, _ args: ArraySlice<String>, text: Bool) throws {
+    guard let dialog = nativeDialogs(owner).last else { throw ProbeError("No owned native picker") }
+    var modalPID: pid_t = 0
+    guard AXUIElementGetPid(dialog, &modalPID) == .success, modalPID > 1 else {
+        throw ProbeError("No native modal attached to the owned application")
     }
-    // Some AppKit rows acknowledge AXSelected without changing Open's state.
-    // Hit the actual file label after making its bounding box visible instead.
-    var target = row
-    if !bounds.contains(CGPoint(x: target.midX, y: target.midY)) {
-        // AppKit column view exposes offscreen file labels. Scroll the native
-        // file browser to its current directory, not the application's view.
-        _ = AXUIElementPerformAction(entry, "AXScrollToVisible" as CFString)
-        if let bar = findAX([dialog], { element in
-            let role: String? = attribute(element, kAXRoleAttribute)
-            guard role == kAXScrollBarRole, let rect = rectangle(element) else { return false }
-            return rect.width > rect.height && bounds.intersects(rect)
-        }) {
-            _ = AXUIElementSetAttributeValue(bar, kAXValueAttribute as CFString, NSNumber(value: 1.0))
-        }
-        for _ in 0..<12 {
-            if let frame = rectangle(entry) { target = frame }
-            if bounds.contains(CGPoint(x: target.midX, y: target.midY)) { break }
-            Thread.sleep(forTimeInterval: 0.05)
+    try requireFrontmost([owner, modalPID])
+    if !text { return try key(owner, args, throughWindowServer: true) }
+    guard args.count == 1, let value = args.first else { throw ProbeError("Expected one text argument") }
+    try typeText(value)
+}
+
+/// Types text as Unicode keyboard events, so the keyboard layout does not matter.
+private func typeText(_ text: String) throws {
+    let source = CGEventSource(stateID: .hidSystemState)
+    // One keyboard event carries at most 20 UTF-16 units; never split a character.
+    var chunks = [[UniChar]]()
+    for character in text {
+        let units = Array(String(character).utf16)
+        if let last = chunks.last, last.count + units.count <= 20 { chunks[chunks.count - 1] += units }
+        else { chunks.append(units) }
+    }
+    for chunk in chunks {
+        for down in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
+                throw ProbeError("Could not create keyboard event")
+            }
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
+            event.post(tap: .cghidEventTap)
         }
     }
-    try clickDialogPoint(owner, dialog, target)
 }
 
 @MainActor

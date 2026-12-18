@@ -20,6 +20,8 @@ export async function eventually(label, read, predicate, ms = 20_000) {
 }
 
 const label = row => row.title || row.description;
+// macOS virtual key codes.
+const keys = { a: 0, g: 5, return: 36 };
 
 export function nativePicker(action) {
   const read = () => action('dialogs');
@@ -39,20 +41,21 @@ export function nativePicker(action) {
     }
     await dismissed();
   };
-  const choose = async name => {
-    let nextSelection = 0;
-    await eventually(`native picker selected ${name}`, () => {
-      const rows = read();
-      if (nextSelection && openEnabled(rows)) return rows;
-      if (Date.now() >= nextSelection && rows.some(row => label(row) === name || row.value === name)) {
-        // An AX timeout can arrive after the click. Read Open before retrying.
-        nextSelection = Date.now() + 1_000;
-        action('select-entry', name);
-        return null;
-      }
-      return rows;
-    }, rows => nextSelection > 0 && rows !== null && openEnabled(rows), 60_000);
-    await confirmOpen();
+  const goTo = rows => rows.find(row => row.focused === true && ['AXTextField', 'AXComboBox'].includes(row.role) &&
+    row.subrole !== 'AXSearchField');
+  // Clicking a file row depends on the view mode, scrolling and on the pointer
+  // reaching the panel. The Go To sheet (Cmd-Shift-G) selects a file by path.
+  const choose = async file => {
+    action('dialog-key', keys.g, 'cs');
+    await eventually('native Go To field focused', read, rows => Boolean(goTo(rows)));
+    action('dialog-key', keys.a, 'c');
+    action('dialog-type', file);
+    await eventually(`native Go To field holds ${file}`, read, rows => goTo(rows)?.value === file);
+    action('dialog-key', keys.return, '-');
+    // AppKit either selects the file in the panel or opens it directly.
+    const rows = await eventually(`native picker selected ${path.basename(file)}`, read,
+      rows => rows.length === 0 || (!goTo(rows) && openEnabled(rows)));
+    if (rows.length) await confirmOpen();
   };
   return {
     wait: () => eventually('owned native file dialog', read, dialog, 60_000),

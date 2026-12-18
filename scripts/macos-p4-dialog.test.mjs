@@ -29,47 +29,53 @@ test('waits for the owned window after a transient accessibility failure', async
   assert.equal(reads, 2);
 });
 
-test('selects an exact AppKit row in the preconfigured directory and waits for Open', async () => {
-  const name = 'fixture.txt';
-  let visible = true;
-  let selected = false;
-  let reads = 0;
-  const picker = nativePicker((action, value) => {
-    if (action === 'dialogs') return visible ? [openPanel, cancel,
-      { role: 'AXStaticText', value: name }, { role: 'AXButton', title: 'Open', enabled: selected && ++reads > 1 },
-    ] : [];
-    if (action === 'select-entry') {
-      assert.equal(value, name);
-      selected = true;
-      return;
+/** A panel whose Go To sheet takes `delay` reads to open and whose Return
+ * either selects the typed file (Open enabled) or opens it directly. */
+function goToPanel(file, { delay = 0, opensDirectly = false } = {}) {
+  const state = { log: [], sheet: false, reads: 0, text: '', selected: false, visible: true };
+  const search = { role: 'AXTextField', subrole: 'AXSearchField', focused: false, value: '' };
+  const action = (name, ...values) => {
+    if (name === 'dialogs') {
+      if (!state.visible) return [];
+      const field = state.sheet && ++state.reads > delay
+        ? [{ role: 'AXTextField', focused: true, value: state.text }] : [];
+      return [openPanel, cancel, search, ...field, { role: 'AXButton', title: 'Open', enabled: state.selected }];
     }
-    assert.deepEqual([action, value], ['press', 'Open']);
-    assert.ok(reads > 1);
-    visible = false;
-  });
-  await picker.choose(name);
-  assert.equal(visible, false);
+    state.log.push([name, ...values]);
+    if (name === 'dialog-key' && values[0] === 5) state.sheet = true;
+    else if (name === 'dialog-key' && values[0] === 0) state.text = '';
+    else if (name === 'dialog-type') {
+      assert.ok(state.sheet && state.reads > delay, 'typed before the Go To field had focus');
+      state.text += values[0];
+    } else if (name === 'dialog-key' && values[0] === 36) {
+      assert.equal(state.text, file);
+      state.sheet = false;
+      if (opensDirectly) state.visible = false;
+      else state.selected = true;
+    } else {
+      assert.deepEqual([name, ...values], ['press', 'Open']);
+      assert.ok(state.selected);
+      state.visible = false;
+    }
+  };
+  return { state, picker: nativePicker(action) };
+}
+
+test('chooses a file by path through the Go To sheet and presses Open', async () => {
+  const file = '/runner/upload/fixture.bin';
+  const { state, picker } = goToPanel(file, { delay: 2 });
+  await picker.choose(file);
+  assert.equal(state.visible, false);
+  assert.deepEqual(state.log, [['dialog-key', 5, 'cs'], ['dialog-key', 0, 'c'], ['dialog-type', file],
+    ['dialog-key', 36, '-'], ['press', 'Open']]);
 });
 
-test('does not reselect a file if the timed-out click enabled Open', async () => {
-  const name = 'fixture.txt';
-  let visible = true;
-  let selections = 0;
-  const picker = nativePicker((action, value) => {
-    if (action === 'dialogs') return visible ? [openPanel, cancel,
-      { role: 'AXStaticText', value: name }, { role: 'AXButton', title: 'Open', enabled: selections > 0 },
-    ] : [];
-    if (action === 'select-entry') {
-      assert.equal(value, name);
-      selections++;
-      throw new Error('select-entry ETIMEDOUT');
-    }
-    assert.deepEqual([action, value], ['press', 'Open']);
-    visible = false;
-  });
-  await picker.choose(name);
-  assert.equal(selections, 1);
-  assert.equal(visible, false);
+test('accepts a panel that opens the Go To file directly', async () => {
+  const file = '/runner/upload/fixture.bin';
+  const { state, picker } = goToPanel(file, { opensDirectly: true });
+  await picker.choose(file);
+  assert.equal(state.visible, false);
+  assert.ok(!state.log.some(([name]) => name === 'press'), 'Open must not be pressed on a dismissed panel');
 });
 
 test('verifies the real overwrite sheet when AppKit does not acknowledge Save', async () => {

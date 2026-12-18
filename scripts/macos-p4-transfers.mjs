@@ -49,7 +49,7 @@ export async function exerciseTransfers({ parent, home, remote, picker, openUplo
   assert.equal(await read(target), null, 'Cancelling the native upload picker must not upload');
   await openUpload();
   await picker.wait();
-  await picker.choose(transferName);
+  await picker.choose(path.join(upload, transferName));
   await eventually('host received the exact multi-chunk upload', () => read(target), bytes => bytes?.equals(payload));
   await idle();
   await shot('21-peer-file-uploaded');
