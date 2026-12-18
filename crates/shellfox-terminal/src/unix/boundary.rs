@@ -8,7 +8,8 @@ use anyhow::{ensure, Context, Result};
 use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 /// Test builds only: `session` pretends the user delegation is missing.
@@ -120,11 +121,30 @@ pub(super) struct Sweep {
     root: Option<File>,
     closing: Option<Instant>,
     /// A recent scan that still found members; never caches emptiness.
-    populated: Option<Instant>,
+    populated: Option<Scan>,
+    /// Bumped by the watch before each wake. A wake means the tree changed,
+    /// so it voids the cached scan: the next `empty` must look again.
+    events: Arc<AtomicU64>,
     /// The controller exited and no member was left. Final: nothing can join
     /// a session whose leader is dead and empty, and once the controller is
     /// reaped its PID may name another session.
     finished: bool,
+}
+#[derive(Clone, Copy)]
+struct Scan {
+    at: Instant,
+    events: u64,
+}
+impl Sweep {
+    /// Members found within the interval and no watch event since.
+    fn recently_populated(&self, now: Instant) -> bool {
+        self.populated.is_some_and(|scan| {
+            now < scan.at + SWEEP_INTERVAL && scan.events == self.events.load(Ordering::Acquire)
+        })
+    }
+    fn scanned(&mut self, now: Instant, events: u64, populated: bool) {
+        self.populated = populated.then_some(Scan { at: now, events });
+    }
 }
 impl Boundary {
     pub fn create() -> Result<Self> {
@@ -190,6 +210,11 @@ impl Boundary {
             .as_ref()
             .context("controller not attached")?
             .try_clone()?;
+        let events = Arc::clone(&sweep.events);
+        let wake = move || {
+            events.fetch_add(1, Ordering::AcqRel);
+            wake();
+        };
         std::thread::Builder::new()
             .name("shellfox-session-watch".into())
             .spawn(move || {
@@ -234,8 +259,10 @@ impl Boundary {
         if closing == now || signal == libc::SIGKILL {
             signal_pidfd(root, signal)?;
         }
-        if sweep.populated.is_none_or(|at| now >= at + SWEEP_INTERVAL) {
-            sweep.populated = session.kill()?.then_some(now);
+        if !sweep.recently_populated(now) {
+            let events = sweep.events.load(Ordering::Acquire);
+            let populated = session.kill()?;
+            sweep.scanned(now, events, populated);
         }
         Ok(())
     }
@@ -252,14 +279,16 @@ impl Boundary {
             return Ok(true);
         }
         let now = Instant::now();
-        if sweep.populated.is_some_and(|at| now < at + SWEEP_INTERVAL) {
+        if sweep.recently_populated(now) {
             return Ok(false);
         }
         // Exit first, so an empty scan after it is final.
         let exited = sweep::exited(root)?;
-        sweep.populated = session.populated()?.then_some(now);
-        sweep.finished = exited && sweep.populated.is_none();
-        Ok(sweep.populated.is_none())
+        let events = sweep.events.load(Ordering::Acquire);
+        let populated = session.populated()?;
+        sweep.scanned(now, events, populated);
+        sweep.finished = exited && !populated;
+        Ok(!populated)
     }
     pub fn remove(&mut self) -> Result<()> {
         match self {

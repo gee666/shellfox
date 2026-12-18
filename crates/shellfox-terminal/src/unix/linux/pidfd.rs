@@ -91,10 +91,11 @@ impl Kernel for LinuxKernel {
         let Some(before) = self.inspect(&expected.identity)? else {
             return Ok(None);
         };
-        ensure!(
-            before.parent == expected.parent && before.session == expected.session,
-            "process ancestry changed before pin"
-        );
+        // A child may setsid, or be reparented, right after the snapshot.
+        // Not an error: the caller's next snapshot sees where it went.
+        if before.parent != expected.parent || before.session != expected.session {
+            return Ok(None);
+        }
         // SAFETY: pidfd_open takes a validated positive PID and zero flags. A
         // successful syscall returns a new descriptor owned only by this value.
         let fd = unsafe {
@@ -121,12 +122,10 @@ impl Kernel for LinuxKernel {
             .inspect(&expected.identity)?
             .context("process disappeared while pinning")?;
         ensure!(
-            before.identity == after.identity
-                && before.parent == after.parent
-                && before.session == after.session,
+            before.identity == after.identity,
             "process identity changed while pinning"
         );
-        Ok(Some(handle))
+        Ok((before.parent == after.parent && before.session == after.session).then_some(handle))
     }
     fn exited(&mut self, handle: &Pidfd) -> Result<bool> {
         let mut event = libc::pollfd {

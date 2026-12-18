@@ -36,6 +36,7 @@ pub(crate) trait Kernel {
     fn snapshot(&mut self) -> Result<Vec<Record>>;
     fn inspect(&mut self, identity: &Identity) -> Result<Option<Record>>;
     /// Must verify identity both before and after obtaining an owned handle.
+    /// None if the process exited or its ancestry no longer matches `record`.
     fn pin(&mut self, record: &Record) -> Result<Option<Self::Handle>>;
     fn exited(&mut self, handle: &Self::Handle) -> Result<bool>;
     fn signal(&mut self, handle: &Self::Handle, signal: Signal) -> Result<()>;
@@ -123,9 +124,11 @@ impl<H> Tree<H> {
                     .map(|r| r.identity.clone()),
             );
         } else if !root_live
-            && rows
-                .iter()
-                .any(|r| r.session == self.root.pid && !r.dead() && !proven.contains(&r.identity))
+            // Held, not proven: the snapshot predates the exit checks, so it
+            // can still show a held member, the root included, alive.
+            && rows.iter().any(|r| {
+                r.session == self.root.pid && !r.dead() && !self.held.contains_key(&r.identity)
+            })
         {
             bail!("owned session anchor was lost; refusing unproven members");
         }

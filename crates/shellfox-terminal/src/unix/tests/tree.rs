@@ -11,6 +11,8 @@ struct Model {
     fail_pin: bool,
     fail_kill: Option<u32>,
     fail_resume: Option<u32>,
+    /// Exit right after the next snapshot, so it still shows them alive.
+    exit_after_snapshot: Vec<Identity>,
 }
 fn id(pid: u32) -> Identity {
     Identity {
@@ -29,7 +31,12 @@ fn row(pid: u32, parent: u32, session: u32) -> Record {
 impl Kernel for Model {
     type Handle = Identity;
     fn snapshot(&mut self) -> Result<Vec<Record>> {
-        Ok(self.rows.values().cloned().collect())
+        let rows = self.rows.values().cloned().collect();
+        for identity in std::mem::take(&mut self.exit_after_snapshot) {
+            self.rows.remove(&identity.pid);
+            self.exited.insert(identity);
+        }
+        Ok(rows)
     }
     fn inspect(&mut self, identity: &Identity) -> Result<Option<Record>> {
         let row = self.rows.get(&identity.pid).cloned();
@@ -129,6 +136,16 @@ fn stale_sid_anchor_never_authorizes_a_new_session() {
         .contains("anchor was lost"));
     assert!(!model.signals.iter().any(|(_, s)| *s == Signal::Kill));
     assert!(model.rows.values().all(|r| r.state != b'T'));
+}
+#[test]
+fn held_members_exiting_after_the_snapshot_are_not_unproven() {
+    let (mut tree, mut model) = fixture();
+    tree.track(&mut model).unwrap();
+    model.exit_after_snapshot = vec![id(10), id(20)];
+    tree.track(&mut model).unwrap();
+    tree.close(&mut model, BUDGET).unwrap();
+    assert!(model.exited.contains(&id(30)));
+    assert!(model.rows.contains_key(&99));
 }
 #[test]
 fn failed_acquisition_restores_every_process_stopped_by_this_attempt() {
