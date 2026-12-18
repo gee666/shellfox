@@ -197,6 +197,8 @@ export function useFileBrowser({ api, sessionId, tabId, openRequest, available, 
   };
   const openChoice = (choice: string) => {
     if (blocked || !choices?.includes(choice)) return;
+    // Sent to the resolver too, so the host remembers the folder for the next link.
+    void resolveFileLink(api, { ...context, path: choice, context: [] });
     void load(choice, 'auto', [], false, true);
   };
   const save = async () => {

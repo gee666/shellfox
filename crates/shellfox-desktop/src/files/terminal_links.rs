@@ -108,7 +108,8 @@ impl Root {
         }
     }
 
-    /// Opens one of the files that matched an ambiguous link.
+    /// Opens one of the files that matched an ambiguous link. It goes through the
+    /// resolver, which remembers its folder for the next link.
     pub(crate) fn open_link_choice(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(link) = self
             .files
@@ -119,9 +120,16 @@ impl Root {
             return;
         };
         let position = link.position;
+        let lookup = LinkLookup {
+            path: path.clone(),
+            context: Vec::new(),
+            directories: Vec::new(),
+            peer_tab: link.lookup.as_ref().and_then(|lookup| lookup.peer_tab),
+        };
         if let Some(origin) = self.renewed_origin(link.origin) {
-            self.navigate_files(
+            self.navigate_link(
                 path,
+                Some(lookup),
                 super::list::Navigation::TerminalLink(origin, position),
                 cx,
             );

@@ -1,13 +1,18 @@
 //! Finds the file a relative terminal link names when the tab's directory alone does not.
 //!
-//! Tries, in order: the tab's directories, folders mentioned near the link, the home
-//! folder, then a time-boxed search down the project. Duplicates are ranked by how many
+//! Tries, in order: the tab's directories, folders mentioned near the link, folders where
+//! earlier links were found, the home folder, then a time-boxed search down the project. Duplicates are ranked by how many
 //! of their folder names the nearby text mentions.
 use crate::{CapabilityKind, FileError, FileService, Result};
+pub use memory::{LinkMemory, LINK_MEMORY};
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
 
+/// This process's memory, for links it resolves itself.
+static MEMORY: LinkMemory = LinkMemory::new();
+
 mod evidence;
+mod memory;
 #[cfg(test)]
 mod tests;
 mod walk;
@@ -27,6 +32,10 @@ pub struct LinkQuery {
     pub path: String,
     /// Absolute directories to try first, most relevant first.
     pub directories: Vec<String>,
+    /// Folders where earlier links were found, from a caller that keeps its own
+    /// [`LinkMemory`] because the resolver runs elsewhere (a WSL worker).
+    #[serde(default)]
+    pub remembered: Vec<String>,
     pub context: Vec<String>,
 }
 
@@ -48,11 +57,17 @@ impl FileService {
             return Err(FileError::denied());
         }
         self.authorized(false)?;
+        let mut remembered = query.remembered.clone();
+        remembered.extend(MEMORY.folders());
         let resolution = resolve(
-            query,
+            &LinkQuery {
+                remembered,
+                ..query.clone()
+            },
             std::env::home_dir().as_deref(),
             walk::Budget::DEFAULT,
         );
+        MEMORY.record(query, &resolution);
         self.authorized(false)?;
         Ok(resolution)
     }
@@ -126,6 +141,13 @@ fn resolve(query: &LinkQuery, home: Option<&Path>, budget: walk::Budget) -> Link
     }
     let evidence = evidence::Evidence::read(&query.context);
     if let Some(path) = evidence.mentioned_folder(&link, &bases, home) {
+        return LinkResolution::Found { path };
+    }
+    let remembered = query.remembered.iter().take(2 * LINK_MEMORY).map(Path::new);
+    if let Some(path) = remembered
+        .filter_map(|folder| existing(&link.join(folder)))
+        .next()
+    {
         return LinkResolution::Found { path };
     }
     if let Some(path) = home.and_then(|home| existing(&link.join(home))) {

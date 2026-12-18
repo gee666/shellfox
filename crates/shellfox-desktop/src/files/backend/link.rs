@@ -26,6 +26,7 @@ impl DocumentBackend {
         let query = LinkQuery {
             path: lookup.path.clone(),
             directories: lookup.directories.clone(),
+            remembered: Vec::new(),
             context: lookup.context.clone(),
         };
         match self {

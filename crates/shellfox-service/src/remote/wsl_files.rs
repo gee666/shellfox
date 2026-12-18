@@ -231,6 +231,10 @@ fn inline(
     }
 }
 
+/// Guest folders where links were found. Each worker is a new process, so the host
+/// keeps them. Distributions share it: a folder from another one rarely exists here.
+static GUEST_LINKS: files::LinkMemory = files::LinkMemory::new();
+
 /// Searches inside the guest, from its live and launch directories.
 fn resolve_link(
     scope: Scope,
@@ -243,15 +247,19 @@ fn resolve_link(
     let query = files::LinkQuery {
         path: input.path.clone(),
         directories,
+        remembered: GUEST_LINKS.folders(),
         context: input.context.clone(),
     };
     let (reply, bytes) = scope
         .start()?
-        .exchange(Request::ResolveLink(query), Vec::new())
+        .exchange(Request::ResolveLink(query.clone()), Vec::new())
         .map_err(worker_error)?;
     match reply {
         _ if !bytes.is_empty() => Err(invalid_reply()),
-        Reply::Link(resolution) => file_ops::link_value(resolution),
+        Reply::Link(resolution) => {
+            GUEST_LINKS.record(&query, &resolution);
+            file_ops::link_value(resolution)
+        }
         Reply::Error(error) => Err(file_ops::file_error(error)),
         _ => Err(invalid_reply()),
     }

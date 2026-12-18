@@ -25,13 +25,21 @@ impl Tree {
         normalize(&self.path(relative)).to_str().unwrap().to_owned()
     }
 
-    fn resolve(&self, link: &str, cwd: &str, context: &[&str]) -> LinkResolution {
-        let query = LinkQuery {
+    fn query(&self, link: &str, cwd: &str, context: &[&str]) -> LinkQuery {
+        LinkQuery {
             path: link.into(),
             directories: vec![self.text(cwd)],
+            remembered: Vec::new(),
             context: context.iter().map(|line| (*line).to_owned()).collect(),
-        };
-        resolve(&query, Some(&self.0.path), Budget::DEFAULT)
+        }
+    }
+
+    fn resolve(&self, link: &str, cwd: &str, context: &[&str]) -> LinkResolution {
+        resolve(
+            &self.query(link, cwd, context),
+            Some(&self.0.path),
+            Budget::DEFAULT,
+        )
     }
 
     fn found(&self, relative: &str) -> LinkResolution {
@@ -75,6 +83,47 @@ fn a_mentioned_file_path_names_its_folder() {
         tree.resolve("b.mp3", "project", &["wrote media/clips/a.mp3:3 and b.mp3"]),
         tree.found("project/media/clips/b.mp3")
     );
+}
+
+#[test]
+fn folders_of_earlier_links_resolve_later_ones_without_a_search() {
+    let tree = Tree::new(&[
+        "project/x",
+        "out/render/a.png",
+        "out/render/b.png",
+        "out/c/d.png",
+    ]);
+    let memory = LinkMemory::new();
+    let query = tree.query("render/a.png", "project", &[]);
+    memory.record(&query, &tree.found("out/render/a.png"));
+    assert_eq!(
+        memory.folders(),
+        [tree.text("out/render"), tree.text("out")]
+    );
+    memory.record(
+        &tree.query("d.png", "project", &[]),
+        &tree.found("out/c/d.png"),
+    );
+    assert_eq!(memory.folders()[0], tree.text("out/c"));
+    let mut later = tree.query("b.png", "project", &[]);
+    later.remembered = memory.folders();
+    // An empty budget proves no search ran.
+    let none = Budget {
+        time: Duration::ZERO,
+        folders: 0,
+        matches: 0,
+    };
+    assert_eq!(resolve(&later, None, none), tree.found("out/render/b.png"));
+    // The tab's own folder is tried first anyway, so it is not kept.
+    memory.record(&tree.query("x", "project", &[]), &tree.found("project/x"));
+    assert!(!memory.folders().contains(&tree.text("project")));
+    // A picked match is sent as an absolute path; only its own folder is kept.
+    let picked = tree.text("out/c/d.png");
+    memory.record(
+        &tree.query(&picked, "project", &[]),
+        &tree.found("out/c/d.png"),
+    );
+    assert_eq!(memory.folders().len(), 3);
 }
 
 #[test]
@@ -195,6 +244,7 @@ fn root_bound_capabilities_cannot_search() {
     let query = LinkQuery {
         path: "a.txt".into(),
         directories: vec![],
+        remembered: vec![],
         context: vec![],
     };
     assert!(service.resolve_link(&query).is_err());

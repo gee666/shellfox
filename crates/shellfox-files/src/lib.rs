@@ -51,7 +51,7 @@ pub use editor::{
 pub use error::{ErrorCode, FileError, Result};
 pub use handle::HandleIdentity;
 pub use link_search::{
-    LinkQuery, LinkResolution, LINK_CHOICES, LINK_CONTEXT_BYTES, LINK_CONTEXT_LINES,
+    LinkMemory, LinkQuery, LinkResolution, LINK_CHOICES, LINK_CONTEXT_BYTES, LINK_CONTEXT_LINES,
     LINK_DIRECTORIES,
 };
 pub use read_result::ReadResult;

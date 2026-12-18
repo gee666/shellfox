@@ -10,8 +10,9 @@ Agents often print a file name relative to some other folder, as in `Directory: 
 
 1. The tab's current directory (as reported by the shell), its launch directory, then the session's.
 2. Folders named in the visible text around the link, nearest line first. A mentioned file path counts as its folder.
-3. The home folder.
-4. A search down the project: the repository containing the tab's directory (never above home or at a drive root), or that directory itself. It reads folders breadth-first on a few threads and gives up after 150 ms or 40,000 folders. It skips hidden folders unless the link names one, `node_modules` and similar dependency folders, virtual environments (`pyvenv.cfg`), cache folders (`CACHEDIR.TAG`, such as Cargo's `target`), and `AppData` and `Library` under home. Symlinks and junctions are not followed.
+3. Folders where earlier links were found, most recent first, including a match you picked from a list. Repeating a link, or naming another file in the same folder, then needs no search. The host keeps up to 32 of them in memory until it restarts.
+4. The home folder.
+5. A search down the project: the repository containing the tab's directory (never above home or at a drive root), or that directory itself. It reads folders breadth-first on a few threads and gives up after 150 ms or 40,000 folders. It skips hidden folders unless the link names one, `node_modules` and similar dependency folders, virtual environments (`pyvenv.cfg`), cache folders (`CACHEDIR.TAG`, such as Cargo's `target`), and `AppData` and `Library` under home. Symlinks and junctions are not followed.
 
 When the search finds several files, the one whose folder names appear most often as words in the text around the link opens. If none stands out, or the search ran out of time, Files lists up to 12 matches to pick from. If nothing matches, the not-found message shows the path joined to the tab's directory. Absolute and `~/` links are only checked, never searched for. A host older than this lookup opens the plain joined path, as before.
 

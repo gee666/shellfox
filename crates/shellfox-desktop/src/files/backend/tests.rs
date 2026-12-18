@@ -107,13 +107,16 @@ fn relative_terminal_links_open_the_file_the_nearby_text_names() {
     };
     assert!(matches!(lookup("b.md", &[]),
         Target::File { path, .. } if Path::new(&path) == root.join("docs/b.md")));
-    assert!(matches!(lookup("a.wav", &["Rendered run2: a.wav"]),
-        Target::File { path, .. } if Path::new(&path) == root.join("out/run2/a.wav")));
     let Target::Choices { searched, paths } = lookup("a.wav", &[]) else {
         panic!("two equal matches are offered");
     };
     assert_eq!(Path::new(&searched), root.join("a.wav"));
     assert_eq!(paths.len(), 2);
+    assert!(matches!(lookup("a.wav", &["Rendered run2: a.wav"]),
+        Target::File { path, .. } if Path::new(&path) == root.join("out/run2/a.wav")));
+    // The folder of the file found above now settles the same link without a choice.
+    assert!(matches!(lookup("a.wav", &[]),
+        Target::File { path, .. } if Path::new(&path) == root.join("out/run2/a.wav")));
     assert!(matches!(lookup("none.txt", &[]),
         Target::Missing(path) if Path::new(&path) == root.join("none.txt")));
 }

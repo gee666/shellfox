@@ -92,6 +92,7 @@ impl Local<'_> {
         let query = shellfox_files::LinkQuery {
             path: input.path,
             directories,
+            remembered: Vec::new(),
             context: input.context,
         };
         let resolution = FileService::local_desktop(Access::ReadOnly)
