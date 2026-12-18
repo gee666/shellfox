@@ -51,8 +51,11 @@ class NativeTerminalFixtureTest {
     assertEquals(0, RustBindings.submit(terminal, 1, "$path\r\nnot a link".toByteArray()))
     native {
       RustBindings.pumpFrame(terminal)
-      assertEquals(path, RustBindings.fileLink(terminal, 12, 0).toString(Charsets.UTF_8))
-      assertEquals(path, RustBindings.fileLink(terminal, 1, 1).toString(Charsets.UTF_8))
+      // The target comes first; the visible lines around it follow for the host's lookup.
+      val reply = RustBindings.fileLink(terminal, 12, 0).toString(Charsets.UTF_8).lines()
+      assertEquals(path, reply.first())
+      assertTrue("not a link" in reply.drop(1))
+      assertEquals(path, RustBindings.fileLink(terminal, 1, 1).toString(Charsets.UTF_8).lines().first())
       assertTrue(RustBindings.fileLink(terminal, 1, 2).isEmpty())
     }
   }
