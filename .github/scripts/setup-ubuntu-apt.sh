@@ -12,8 +12,8 @@ fi
 
 arch="$(dpkg --print-architecture)"
 case "$arch" in
-  amd64) mirror="${SHELLFOX_UBUNTU_MIRROR:-https://mirrors.edge.kernel.org/ubuntu}" ;;
-  arm64) mirror="${SHELLFOX_UBUNTU_PORTS_MIRROR:-https://mirrors.mit.edu/ubuntu-ports}" ;;
+  amd64) mirror="${SHELLFOX_UBUNTU_MIRROR:-https://archive.ubuntu.com/ubuntu}" ;;
+  arm64) mirror="${SHELLFOX_UBUNTU_PORTS_MIRROR:-https://ports.ubuntu.com/ubuntu-ports}" ;;
   *) echo "Unsupported Ubuntu archive architecture: $arch" >&2; exit 1 ;;
 esac
 

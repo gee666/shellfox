@@ -11,6 +11,7 @@ on:
 permissions:
   contents: read
 env:
+  CARGO_NET_RETRY: '5'
   SHELLFOX_UBUNTU_MIRROR: ${{ vars.SHELLFOX_UBUNTU_MIRROR }}
   SHELLFOX_UBUNTU_PORTS_MIRROR: ${{ vars.SHELLFOX_UBUNTU_PORTS_MIRROR }}
 concurrency:
@@ -50,10 +51,11 @@ jobs:
         with:
           packages: 'platform-tools'
       - name: Install pinned Android SDK and NDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
+        run: bash .github/scripts/retry-download.sh sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'cmake;3.22.1'
         timeout-minutes: 10
+      - uses: ./.github/actions/go-modules
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: bash .github/scripts/retry-download.sh pnpm install --frozen-lockfile --ignore-scripts
         timeout-minutes: 5
       - name: Typecheck mobile
         run: pnpm typecheck
@@ -62,31 +64,35 @@ jobs:
         run: bash .github/scripts/install-browser-tests.sh
         timeout-minutes: 15
       - name: Mobile updater and build contracts
-        run: pnpm test:unit && node --test scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs
+        run: |
+          node --test scripts/release-supply-chain.test.mjs scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs crates/shellfox-mobile/build-mobile.test.mjs
+          pnpm test:unit
         timeout-minutes: 5
       - name: Native mobile tests
         run: pnpm test:mobile:native
         timeout-minutes: 10
       - name: Cached Zig archive
         id: zig
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tmp/zig-archives
           key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/ghostty-vt-sys/build-support/zig-*.json') }}
       - name: Build Android Rust and Ghostty libraries
         id: android-rust
+        env:
+          CARGO_BUILD_JOBS: 4
         timeout-minutes: 60
         shell: bash
         run: |
           zig=$(node scripts/rust-package-prereqs.mjs --zig-only tmp/zig)
           targets=(aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android)
-          rustup target add "${targets[@]}"
-          for target in "${targets[@]}"; do cargo fetch --locked --target "$target"; done
+          bash .github/scripts/retry-download.sh rustup target add "${targets[@]}"
+          for target in "${targets[@]}"; do bash .github/scripts/retry-download.sh cargo fetch --locked --target "$target"; done
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.1.12297006"
           node crates/shellfox-mobile/build-mobile.mjs build-android --zig "$zig"
       - name: Save Zig archive
         if: steps.android-rust.outcome == 'success' && steps.zig.outputs.cache-hit != 'true' && hashFiles('tmp/zig-archives/*') != ''
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tmp/zig-archives
           key: ${{ steps.zig.outputs.cache-primary-key }}
@@ -133,6 +139,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: shellfox-mobile-android
+          compression-level: 0
           path: |
             tmp/mobile-artifacts/shellfox-mobile-*-android.apk
             tmp/mobile-artifacts/shellfox-mobile-*-android.apk.sha256
@@ -146,7 +153,7 @@ jobs:
           - { runner: ubuntu-24.04, platform: linux, arch: x64, target: x86_64-unknown-linux-gnu, container: 'ubuntu:20.04' }
           - { runner: ubuntu-24.04-arm, platform: linux, arch: arm64, target: aarch64-unknown-linux-gnu, container: 'ubuntu:20.04' }
           - { runner: windows-2022, platform: win32, arch: x64, target: x86_64-pc-windows-msvc }
-          - { runner: macos-15, platform: darwin, arch: arm64, target: aarch64-apple-darwin }
+          - { runner: macos-26, platform: darwin, arch: arm64, target: aarch64-apple-darwin }
           - { runner: macos-15-intel, platform: darwin, arch: x64, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -163,8 +170,8 @@ jobs:
       - name: Ubuntu 20.04 container prerequisites
         if: matrix.container
         run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo git ca-certificates curl xz-utils zstd
+          apt-get -o Acquire::Retries=3 update
+          DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends sudo git ca-certificates curl xz-utils zstd
           # The checkout belongs to the runner user, not root. Go's VCS stamping runs git on it.
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -190,7 +197,7 @@ jobs:
           node -e "if(process.platform !== '${{ matrix.platform }}' || process.arch !== '${{ matrix.arch }}') throw new Error('Wrong native runner')"
           node -e "const v=require('./package.json').version; if(process.env.GITHUB_REF_TYPE === 'tag' && 'v'+v !== process.env.GITHUB_REF_NAME) throw new Error('Tag does not match package.json')"
           rustup set default-host '${{ matrix.target }}'
-          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          bash .github/scripts/retry-download.sh rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
       - name: Linux GPUI build dependencies
         if: runner.os == 'Linux'
         run: |
@@ -203,21 +210,19 @@ jobs:
       - name: Windows installer and managed helper tools
         if: runner.os == 'Windows'
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
+          bash .github/scripts/retry-download.sh pnpm install --frozen-lockfile --ignore-scripts
           node scripts/dotnet-sdk.mjs provision
           # Git Bash's /usr/bin/link shadows MSVC's link.exe on PATH.
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$(cygpath -w "$(dirname "$(command -v cl.exe)")/link.exe")" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/go-modules
       - name: Prepare pinned Ghostty
         uses: ./.github/actions/pinned-ghostty
         timeout-minutes: 35
       # package-rust.mjs refuses to build on an unreviewed RustSec advisory.
       - name: Pinned advisory tool and database
         run: |
-          # Ubuntu 20.04's GCC fails aws-lc-sys's memcmp compiler check.
-          if [[ "$RUNNER_OS" == "Linux" ]]; then export CC=clang CXX=clang++; fi
-          cargo install cargo-audit --locked --version 0.22.2 --root tmp/rust-package-tools --target-dir tmp/rust-package-audit-build
-          node -e "require('fs').appendFileSync(process.env.GITHUB_PATH, require('path').resolve('tmp/rust-package-tools/bin') + '\\n')"
-          node scripts/rust-package-security.mjs fetch-db
+          bash .github/scripts/install-audit.sh
+          bash .github/scripts/retry-download.sh node scripts/rust-package-security.mjs fetch-db
         timeout-minutes: 20
       - name: Package Rust desktop and headless
         run: node scripts/package-rust.mjs
@@ -232,6 +237,7 @@ jobs:
         with:
           name: shellfox-desktop-${{ matrix.platform }}-${{ matrix.arch }}
           path: tmp/rust-installers/
+          compression-level: 0
           if-no-files-found: error
       # Symbols for crash report addresses ("Image base"); never release assets.
       # The name stays outside the shellfox-* pattern the release job downloads.

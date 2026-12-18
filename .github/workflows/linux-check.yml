@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/linux-check.yml
+      - .github/scripts/retry-download.sh
       - .github/actions/pinned-ghostty/**
       - Cargo.toml
       - Cargo.lock
@@ -18,8 +19,17 @@ on:
       - scripts/tailscale.mjs
       - scripts/rust-package-prereqs.mjs
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 permissions:
   contents: read
+
+env:
+  CARGO_NET_RETRY: '5'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   linux:
@@ -49,10 +59,13 @@ jobs:
           cache: false
       # The runtime recovery tests compare against @xterm/headless.
       - name: Node test dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: bash .github/scripts/retry-download.sh pnpm install --frozen-lockfile --ignore-scripts
       - name: Rust pin
-        # rustup fetches the pinned toolchain; its downloads sometimes time out.
-        run: for attempt in 1 2 3; do rustup show && exit 0; sleep $((attempt * 15)); done; exit 1
+        run: bash .github/scripts/retry-download.sh rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: GPUI build dependencies
         run: |
           bash .github/scripts/setup-ubuntu-apt.sh

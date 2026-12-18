@@ -3,4 +3,4 @@ set -euo pipefail
 
 bash "$(dirname "${BASH_SOURCE[0]}")/setup-ubuntu-apt.sh"
 
-pnpm exec playwright install --with-deps chromium
+bash "$(dirname "${BASH_SOURCE[0]}")/retry-download.sh" pnpm exec playwright install --with-deps chromium

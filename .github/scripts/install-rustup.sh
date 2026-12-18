@@ -12,7 +12,7 @@ case "$(uname -m)" in
 esac
 
 installer="$(mktemp -d)/rustup-init"
-curl --proto '=https' --tlsv1.2 -sSfL --retry 3 -o "$installer" \
+bash "$(dirname "${BASH_SOURCE[0]}")/retry-download.sh" curl --proto '=https' --tlsv1.2 -sSfL --connect-timeout 15 --max-time 120 -o "$installer" \
   "https://static.rust-lang.org/rustup/archive/$version/$target/rustup-init"
 echo "$sha256  $installer" | sha256sum -c -
 chmod +x "$installer"

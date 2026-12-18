@@ -141,8 +141,8 @@ describe('mobile release contract', () => {
     assert.match(setup, /RUNNER_OS:-.*Linux/);
     assert.match(setup, /\$ID.*ubuntu/);
     assert.match(setup, /dpkg --print-architecture/);
-    assert.match(setup, /amd64\) mirror="\$\{SHELLFOX_UBUNTU_MIRROR:-https:\/\/mirrors\.edge\.kernel\.org\/ubuntu\}"/);
-    assert.match(setup, /arm64\) mirror="\$\{SHELLFOX_UBUNTU_PORTS_MIRROR:-https:\/\/mirrors\.mit\.edu\/ubuntu-ports\}"/);
+    assert.match(setup, /amd64\) mirror="\$\{SHELLFOX_UBUNTU_MIRROR:-https:\/\/archive\.ubuntu\.com\/ubuntu\}"/);
+    assert.match(setup, /arm64\) mirror="\$\{SHELLFOX_UBUNTU_PORTS_MIRROR:-https:\/\/ports\.ubuntu\.com\/ubuntu-ports\}"/);
   });
   it('uses a separate preview build and never a debug-signed release fallback', () => {
     const gradle = readFileSync('mobile/android/app/build.gradle', 'utf8');

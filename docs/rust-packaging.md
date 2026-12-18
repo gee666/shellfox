@@ -141,6 +141,8 @@ Supplemental inputs are in `scripts/rust-package-license-inputs.json` and `scrip
 
 ### Security policy
 
+CI downloads the native cargo-audit binary from RustSec and verifies the SHA-256 pinned in `.github/scripts/install-audit.sh` before extraction. A checksum mismatch fails the job. If the download is unavailable, CI builds the same locked version from source. Update the script and its checksums when changing the tool version.
+
 `rust-package-security.mjs` uses cargo-audit 0.22.2 and a project-local RustSec database pinned at commit `6413a3611e3b8c6c8aadd8a7cfb732a0f32cdc77`. Acquisition is explicit through `fetch-db`; audits use `--no-fetch`, reject a database commit older than 90 days and do not edit global advisory configuration. Missing/error JSON reports, advisory-ignore lists and severity filters fail closed. The release workflow runs the gate through `package-rust.mjs` on every package runner. Update the pin before a release; a fixed snapshot can't cover later advisories.
 
 ```sh

@@ -18,6 +18,12 @@ On Linux the script runs the command under `xvfb-run` when that is installed, ot
 
 Use `cargo test --locked -p shellfox-cli` for CLI and host integration, and `cargo test --locked -p shellfox-terminal --features test-support` for PTYs. See [native prerequisites](rust-packaging.md#commands-and-prerequisites). On Windows, `pnpm test:native` covers the ElevatedTerminal helper only. For Android and iOS, see [mobile tests](mobile.md#local-android-build).
 
+## GitHub Actions
+
+Automatic checks cancel an older run of the same workflow on the same branch or pull request. Manual runs and releases are separate. macOS runs the workspace, Files UI and installer checks together per architecture. iOS has its own workflow. Windows, Linux and macOS checks cache compiled Rust dependencies, not Shellfox binaries. Release jobs build from source.
+
+If GitHub cannot allocate a runner, use **Re-run failed jobs** once the workflow finishes. This keeps successful packages from the same run. Download retries do not rerun failing tests.
+
 ## No focus in test runs
 
 With `SHELLFOX_TEST_NO_FOCUS=1`, and always in the desktop's unit tests, the desktop never activates a window: on Windows the main window shows without activation, host notices stay hidden, forwarded launches and the quit dialog don't bring the window forward, and the host's "window keeps closing" message box is only logged. `crates/shellfox-desktop/tests/support` sets it for every desktop it starts on Windows. Linux keeps normal activation because the X11 tests type into the focused window.

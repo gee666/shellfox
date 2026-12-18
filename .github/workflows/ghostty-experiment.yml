@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/ghostty-experiment.yml
+      - .github/scripts/retry-download.sh
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
@@ -14,14 +15,24 @@ on:
     branches: [main]
     paths:
       - .github/workflows/ghostty-experiment.yml
+      - .github/scripts/retry-download.sh
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
       - crates/**
       - vendor/portable-pty/**
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
 permissions:
   contents: read
+
+env:
+  CARGO_NET_RETRY: '5'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
 
 jobs:
   windows:
@@ -31,7 +42,12 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Use worktree Rust pin
-        run: rustup show
+        shell: bash
+        run: bash .github/scripts/retry-download.sh rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Verify retained upstream inputs
         run: node crates/ghostty-vt-sys/build-support/prepare.mjs verify
       - name: Test preparation rules

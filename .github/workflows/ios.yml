@@ -1,0 +1,227 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/ios.yml
+      - .github/scripts/retry-download.sh
+      - .github/actions/pinned-ghostty/**
+      - .github/actions/go-modules/**
+      - Cargo.*
+      - rust-toolchain.toml
+      - crates/**
+      - '!crates/shellfox-desktop/**'
+      - crates/shellfox-desktop/Cargo.toml
+      - vendor/**
+      - scripts/**
+      - '!scripts/macos-p4-*'
+      - native/mobile/**
+      - native/tailscale/**
+      - native/wsl/**
+      - mobile/**
+      - '!mobile/android/**'
+      - mobile/android/build.gradle
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_NET_RETRY: '5'
+
+jobs:
+  ios:
+    name: iOS app, native contracts and native v1 simulator
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/tmp/apple-ios/target
+      CARGO_BUILD_JOBS: '4'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.22.1
+      - name: Create the job's iPad simulator and start its first boot
+        id: simulator
+        # One device serves the native contracts and the UI fixture. Its first
+        # boot migrates data for several minutes, so it runs during the builds.
+        run: echo "udid=$(node mobile/ios/scripts/simulator.mjs create iPad)" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: ./.github/actions/go-modules
+        timeout-minutes: 10
+      - name: Rust pin
+        run: bash .github/scripts/retry-download.sh rustup show
+      - name: Install dependencies and test RN native contracts
+        run: |
+          bash .github/scripts/retry-download.sh pnpm install --frozen-lockfile --ignore-scripts
+          node --test mobile/ios/scripts/contracts.test.mjs mobile/ios/scripts/simulator.test.mjs \
+            scripts/confirmed-network-outage.test.mjs
+        timeout-minutes: 10
+      - name: Identify the Xcode SDK
+        id: sdk
+        run: echo "key=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 2
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-frameworks
+        with:
+          path: |
+            tmp/mobile-rust/ios/
+            tmp/mobile-native/ios/
+            tmp/ios-rust-build/*-link.txt
+          key: >-
+            apple-ios-frameworks-v2-${{ runner.arch }}-${{ steps.sdk.outputs.key }}-${{ hashFiles(
+            'Cargo.*', 'rust-toolchain.toml', 'crates/*.rs', 'crates/ghostty-vt*/**',
+            'crates/shellfox-client/**', 'crates/shellfox-core/**', 'crates/shellfox-mobile/**', 'crates/shellfox-protocol/**',
+            'native/mobile/**', 'native/tailscale/go.*', 'native/tailscale/controlurl/**', 'native/tailscale/nethealth/**',
+            'native/tailscale/peername/**',
+            'native/tailscale/TAILSCALE-LICENSE', 'mobile/ios/scripts/build-rust.mjs',
+            'scripts/mobile-native.mjs', 'scripts/child-process.mjs', 'scripts/rust-package-prereqs.mjs', 'package.json') }}
+      - name: Cached Zig archive
+        if: steps.ios-frameworks.outputs.cache-hit != 'true'
+        id: zig
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/zig-archives
+          key: zig-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/ghostty-vt-sys/build-support/zig-*.json') }}
+      - name: Build Rust static libraries for device and simulator
+        id: ios-rust
+        if: steps.ios-frameworks.outputs.cache-hit != 'true'
+        run: |
+          bash .github/scripts/retry-download.sh rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+          node mobile/ios/scripts/build-rust.mjs --fetch-zig
+        timeout-minutes: 35
+      - name: Save Zig archive
+        if: steps.ios-rust.outcome == 'success' && steps.zig.outputs.cache-hit != 'true' && hashFiles('tmp/zig-archives/*') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: tmp/zig-archives
+          key: ${{ steps.zig.outputs.cache-primary-key }}
+      - name: Build embedded Go transport
+        if: steps.ios-frameworks.outputs.cache-hit != 'true'
+        run: |
+          node scripts/mobile-native.mjs setup
+          node scripts/mobile-native.mjs build ios
+        timeout-minutes: 25
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.ios-frameworks.outputs.cache-hit != 'true'
+        with:
+          path: |
+            tmp/mobile-rust/ios/
+            tmp/mobile-native/ios/
+            tmp/ios-rust-build/*-link.txt
+          key: ${{ steps.ios-frameworks.outputs.cache-primary-key }}
+      - name: Install Pods with the native XCTest target
+        id: pods
+        working-directory: mobile/ios
+        env:
+          SHELLFOX_IOS_NATIVE_TESTS: '1'
+        run: pod install
+        timeout-minutes: 15
+      - name: Build unsigned simulator application
+        id: simulator-app
+        shell: bash
+        run: |
+          xcodebuild -workspace mobile/ios/ShellfoxMobile.xcworkspace \
+            -scheme ShellfoxMobile -sdk iphonesimulator -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath tmp/ios-derived \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build 2>&1 | tee tmp/ios-app-build.log
+        timeout-minutes: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.simulator-app.outcome == 'failure'
+        with:
+          name: ios-simulator-build-failure
+          path: tmp/ios-app-build.log
+      - name: Run native contracts on the job's simulator
+        id: native-contracts
+        shell: bash
+        env:
+          simulator: ${{ steps.simulator.outputs.udid }}
+        run: |
+          node mobile/ios/scripts/simulator.mjs wait "$simulator"
+          xcodebuild -workspace mobile/ios/ShellfoxMobile.xcworkspace \
+            -scheme ShellfoxRustNative -sdk iphonesimulator -configuration Debug \
+            -destination "platform=iOS Simulator,id=$simulator" -derivedDataPath tmp/ios-derived \
+            -resultBundlePath tmp/ios-native-tests.xcresult -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee tmp/ios-native-tests.log
+        # Up to 20 minutes of first boot if the builds were cached, then the tests.
+        timeout-minutes: 40
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure() && steps.native-contracts.outcome == 'failure'
+        with:
+          name: ios-native-contracts-failure
+          path: tmp/ios-native-tests.log
+      - name: Prepare static Ghostty for the host
+        if: ${{ !cancelled() && steps.pods.outcome == 'success' }}
+        uses: ./.github/actions/pinned-ghostty
+        timeout-minutes: 35
+      - name: Build isolated Rust host and loopback testcontrol
+        id: ui-host
+        if: ${{ !cancelled() && steps.pods.outcome == 'success' }}
+        run: |
+          mkdir -p tmp/apple-ios
+          node scripts/tailscale.mjs build
+          (cd native/tailscale && go build -mod=readonly -o ../../tmp/apple-ios/testcontrol ./cmd/testcontrol)
+        timeout-minutes: 25
+      - name: Build the Rust headless CLI
+        id: ui-cli
+        if: ${{ !cancelled() && steps.ui-host.outcome == 'success' }}
+        run: cargo build --locked -p shellfox-cli --bin shellfox-cli
+        timeout-minutes: 20
+      - name: Build unsigned native v1 UI fixture
+        id: ui-app
+        if: ${{ !cancelled() && steps.ui-cli.outcome == 'success' }}
+        run: |
+          ruby -e 'require "xcodeproj"' || gem install xcodeproj --version 1.27.0 --no-document
+          ruby mobile/ios/scripts/prepare-native-v1-fixture.rb
+          xcodebuild -workspace mobile/ios/ShellfoxMobile.xcworkspace \
+            -scheme ShellfoxNativeV1UI -sdk iphonesimulator -configuration Release \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath tmp/ios-fixture-derived \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build-for-testing
+        timeout-minutes: 25
+      - name: Native v1 pairing, PTY, rotation, live outage, foreground recovery and file save
+        if: ${{ !cancelled() && steps.ui-app.outcome == 'success' }}
+        env:
+          SHELLFOX_IOS_SIMULATOR: ${{ steps.simulator.outputs.udid }}
+        run: node mobile/ios/scripts/native-v1-simulator.mjs
+        timeout-minutes: 30
+      - name: Export UI screenshots from the XCTest result
+        if: always()
+        run: |
+          if [ -f tmp/ios-native-v1-results/native-v1.xcresult/Info.plist ]; then
+            xcrun xcresulttool export attachments --path tmp/ios-native-v1-results/native-v1.xcresult \
+              --output-path tmp/ios-native-v1-results/screenshots
+          fi
+        timeout-minutes: 3
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ios-simulator-results
+          path: |
+            tmp/ios-derived/Build/Products/Debug-iphonesimulator/ShellfoxMobile.app
+            tmp/ios-native-tests.xcresult
+            tmp/ios-native-v1-results/
+            tmp/ios-rust-build/*-link.txt
+          if-no-files-found: ignore
+      - name: Delete the job's simulator
+        if: always() && steps.simulator.outputs.udid != ''
+        run: node mobile/ios/scripts/simulator.mjs delete "${{ steps.simulator.outputs.udid }}"
+        timeout-minutes: 5
+      - name: Remove Cargo build directory
+        if: always()
+        run: rm -rf -- "$CARGO_TARGET_DIR"
+        timeout-minutes: 5

@@ -1,5 +1,5 @@
 import { spawnSync } from './child-process.mjs';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { treePackages } from './rust-package-audit.mjs';
@@ -25,9 +25,16 @@ export const reviewedAdvisories = [
 export function fetchAdvisories() {
   mkdirSync(scratchRoot, { recursive: true });
   if (!existsSync(database)) {
-    run('git', ['init', database]);
-    run('git', ['-C', database, 'fetch', '--depth=1', databaseUrl, advisoryDbCommit]);
-    run('git', ['-C', database, 'checkout', '--detach', advisoryDbCommit]);
+    // A failed fetch must not leave an empty repository for the next attempt.
+    const staging = mkdtempSync(path.join(scratchRoot, 'advisories-'));
+    try {
+      run('git', ['init', staging]);
+      run('git', ['-C', staging, 'fetch', '--depth=1', databaseUrl, advisoryDbCommit], { timeout: 120_000 });
+      run('git', ['-C', staging, 'checkout', '--detach', advisoryDbCommit]);
+      renameSync(staging, database);
+    } finally {
+      rmSync(staging, { force: true, recursive: true });
+    }
   }
   const actual = run('git', ['-C', database, 'rev-parse', 'HEAD']).trim();
   if (actual !== advisoryDbCommit) throw new Error(`Advisory DB commit mismatch: ${actual}`);

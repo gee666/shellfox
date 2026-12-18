@@ -31,4 +31,4 @@ Signing is ad hoc by default. To sign with a certificate already in a keychain, 
 
 The packages still contain two C helpers from `native/darwin/` in `resources/terminal-native/`. The Rust host doesn't run them. The headless package keeps them because a 0.9 installation checks for them when it updates (see [headless deployment](headless.md#building-the-package)).
 
-CI builds and tests macOS in `.github/workflows/apple-platforms.yml` and packages releases in `release.yml`. `apple-platforms.yml` also builds the iOS app; see [Mobile](mobile.md).
+CI builds and tests macOS in `.github/workflows/apple-platforms.yml` and packages releases in `release.yml`. The [iOS workflow](../.github/workflows/ios.yml) runs separately so mobile-only changes do not queue desktop builds.

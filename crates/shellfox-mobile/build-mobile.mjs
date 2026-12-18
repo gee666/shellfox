@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, mkdtempSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawnSync } from '../../scripts/child-process.mjs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { androidTargets, beginAndroidOutput, finishAndroidOutput, stageAndroidAbi, sha256 } from './android-artifacts.mjs';
@@ -105,7 +105,7 @@ export function build(recipe, zig, options = {}) {
     run('cargo', ['build', '--locked', '--offline', '-p', 'shellfox-mobile', '--release', '--target', recipe.target], env, 1_800_000);
     return;
   }
-  const args = ['rustc', '--locked', '--offline', '--lib', '-j', '1', '-p', 'shellfox-mobile', '--release', '--target', recipe.target,
+  const args = ['rustc', '--locked', '--offline', '--lib', '-j', env.CARGO_BUILD_JOBS ?? '1', '-p', 'shellfox-mobile', '--release', '--target', recipe.target,
     '--', '--print', 'native-static-libs'];
   const output = buildCapture('cargo', args, env);
   const nativeStaticLibraries = output.match(/native-static-libs:\s*([^\r\n]+)/)?.[1];

@@ -17,6 +17,7 @@ on:
       - 'scripts/darwin-supervisor-model-test.mjs'
       - 'native/darwin/tests/darwin-supervisor-model.c'
       - '.github/workflows/unix-terminal-native.yml'
+      - '.github/scripts/retry-download.sh'
       - '.github/actions/pinned-ghostty/**'
   pull_request:
     paths:
@@ -32,10 +33,18 @@ on:
       - 'scripts/darwin-supervisor-model-test.mjs'
       - 'native/darwin/tests/darwin-supervisor-model.c'
       - '.github/workflows/unix-terminal-native.yml'
+      - '.github/scripts/retry-download.sh'
       - '.github/actions/pinned-ghostty/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
+
+env:
+  CARGO_NET_RETRY: '5'
 
 jobs:
   native-ownership:
@@ -45,7 +54,7 @@ jobs:
         include:
           - { os: ubuntu-24.04, arch: x64 }
           - { os: ubuntu-24.04-arm, arch: arm64 }
-          - { os: macos-15, arch: arm64 }
+          - { os: macos-26, arch: arm64 }
           - { os: macos-15-intel, arch: x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -59,7 +68,7 @@ jobs:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: node -e 'if (process.arch !== process.env.EXPECTED_ARCH) throw new Error("Runner architecture does not match the target")'
       - name: Install pinned Rust
-        run: rustup show
+        run: bash .github/scripts/retry-download.sh rustup show
       - name: zsh for the completion tabs
         if: runner.os == 'Linux'
         run: command -v zsh || { sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh; }
@@ -114,8 +123,8 @@ jobs:
     steps:
       - name: Container prerequisites
         run: |
-          apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends sudo git ca-certificates curl xz-utils zstd
+          apt-get -o Acquire::Retries=3 update
+          DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 install -y --no-install-recommends sudo git ca-certificates curl xz-utils zstd
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pinned rustup
@@ -137,7 +146,7 @@ jobs:
         run: |
           test "$(id -u)" = 0
           test ! -d /run/systemd/system
-          rustup toolchain install 1.97.1 --profile minimal
+          bash .github/scripts/retry-download.sh rustup toolchain install 1.97.1 --profile minimal
       - name: Build dependencies
         run: |
           bash .github/scripts/setup-ubuntu-apt.sh
