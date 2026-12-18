@@ -23,7 +23,6 @@ pub(super) fn scope(cli: &Path, arguments: &[OsString]) -> Option<Command> {
 
 /// Linux: a transient scope of its own with OOMPolicy=continue, so an OOM
 /// kill of the UI (whose app scope systemd may stop) leaves the host alone.
-
 #[cfg(target_os = "linux")]
 pub(super) fn scope(cli: &Path, arguments: &[OsString]) -> Option<Command> {
     let runner = Path::new("/usr/bin/systemd-run");
