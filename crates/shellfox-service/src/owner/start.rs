@@ -51,6 +51,7 @@ impl ServiceOwner {
         supervisor: PathBuf,
         lost: CancellationToken,
         lifetime: shellfox_transport::RootLifetimeGuard,
+        stop: crate::local::LocalBootStop,
         dispatcher: D,
     ) -> std::result::Result<(), StartError> {
         if slot.is_some() {
@@ -60,7 +61,7 @@ impl ServiceOwner {
             directory,
             supervisor,
             lost,
-            Some(lifetime),
+            Some((lifetime, stop)),
             dispatcher,
         )?);
         let owner = slot.as_mut().context("Original service owner missing")?;

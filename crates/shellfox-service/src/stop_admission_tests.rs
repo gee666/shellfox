@@ -19,6 +19,8 @@ fn stop_fences_queued_resource_mutations_before_cleanup_and_never_reopens() {
     let before = service.host().snapshot().unwrap();
     service.execute(LocalApiRequest::Stop {}, 1).unwrap();
     assert!(service.stopping);
+    service.activity.next_poll_ms = 0;
+    assert!(!service.owner_pass_timeout().is_zero());
     assert!(service.start_terminal(tab).is_err());
     assert!(service
         .execute(

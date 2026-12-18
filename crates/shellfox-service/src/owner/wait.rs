@@ -64,7 +64,9 @@ impl Service {
     /// transitions, debounced activity persistence, session and upload retention,
     /// and close, start and capture deadlines.
     pub(crate) fn owner_pass_timeout(&self) -> Duration {
-        if self.automation.needs_polling() {
+        // During shutdown, expired work deadlines must not spin the owner
+        // while the listener drains the last clients.
+        if self.stopping || self.automation.needs_polling() {
             return AUTOMATION_POLL;
         }
         let activity = &self.activity;

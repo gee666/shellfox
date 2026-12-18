@@ -134,9 +134,8 @@ impl PrivateOwner {
                 epoch,
                 reply,
             } => {
-                // A failed metadata flush may leave a stopping owner available
-                // for authenticated final reads/Stop retry. Program admission is
-                // fenced separately at the actual mutation handlers.
+                // An opening lifetime can race listener shutdown. Mutation
+                // handlers enforce the stop fence independently.
                 let result = service.assert_owned().and_then(|()| {
                     if client_id.is_nil()
                         || epoch.is_nil()

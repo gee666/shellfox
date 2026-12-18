@@ -45,9 +45,6 @@ impl PrivateRequest {
         };
         Ok((header.client_id, request))
     }
-    pub(crate) fn requested_stop(&self) -> bool {
-        matches!(self, Self::LocalApi(LocalApiRequest::Stop {}))
-    }
 }
 fn payload<T: serde::de::DeserializeOwned + Validate>(bytes: &[u8]) -> Result<T> {
     let envelope: Envelope<T> = serde_json::from_slice(bytes)?;

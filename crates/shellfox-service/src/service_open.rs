@@ -31,6 +31,7 @@ impl Service {
             uploads: Default::default(),
             ownership_lost: shellfox_protocol::CancellationToken::new(),
             stopping: false,
+            local_stop: None,
             metadata_closing: false,
             closing: None,
             automation: owner_automation::AutomationState::new(supervisor.to_owned()),

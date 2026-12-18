@@ -5,7 +5,7 @@ use zbus::{
 };
 
 pub struct Lease {
-    session: Option<(Connection, u32)>,
+    session: Option<Connection>,
     // The open descriptor owns the logind inhibitor. Closing it releases the request.
     inhibitor: Option<OwnedFd>,
     lid: Option<OwnedFd>,
@@ -20,12 +20,12 @@ fn screensaver(connection: &Connection) -> Result<Proxy<'_>, PowerError> {
     )
     .map_err(|e| PowerError::operation("ScreenSaver proxy", e))
 }
-fn acquire_display() -> Result<(Connection, u32), PowerError> {
+fn acquire_display() -> Result<Connection, PowerError> {
     let session = Connection::session().map_err(|e| PowerError::operation("session bus", e))?;
-    let cookie: u32 = screensaver(&session)?
+    let _: u32 = screensaver(&session)?
         .call("Inhibit", &("org.shellfox.Shellfox", "Keep awake"))
         .map_err(|e| PowerError::operation("ScreenSaver Inhibit", e))?;
-    Ok((session, cookie))
+    Ok(session)
 }
 pub fn acquire() -> Result<Lease, PowerError> {
     let mut reasons = Vec::new();
@@ -77,14 +77,20 @@ pub fn acquire() -> Result<Lease, PowerError> {
 }
 impl PowerLease for Lease {
     fn release(&mut self) -> Result<(), PowerError> {
-        if let Some((session, cookie)) = &self.session {
-            screensaver(session)?
-                .call::<_, _, ()>("UnInhibit", &(*cookie,))
-                .map_err(|e| PowerError::operation("ScreenSaver UnInhibit", e))?;
-            self.session = None;
-        }
         self.inhibitor = None;
         self.lid = None;
+        // The freedesktop Idle Inhibition spec releases the request on
+        // disconnect. This bus connection belongs only to this lease, and
+        // the original ScreenSaver may already be gone after logout.
+        if let Some(session) = &self.session {
+            if !session.is_closed() {
+                session
+                    .clone()
+                    .close()
+                    .map_err(|e| PowerError::operation("Close display inhibitor", e))?;
+            }
+            self.session = None;
+        }
         Ok(())
     }
     fn partial_reason(&self) -> Option<&str> {
@@ -94,5 +100,27 @@ impl PowerLease for Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         let _ = self.release();
+    }
+}
+
+#[test]
+#[ignore = "run under dbus-run-session without a ScreenSaver service"]
+fn release_needs_no_desktop_service_and_closes_only_its_own_connection() {
+    let other = Connection::session().unwrap();
+    for disconnected in [false, true] {
+        let session = Connection::session().unwrap();
+        let mut lease = Lease {
+            session: Some(session.clone()),
+            inhibitor: None,
+            lid: None,
+            partial_reason: None,
+        };
+        if disconnected {
+            session.clone().close().unwrap();
+        }
+        lease.release().unwrap();
+        assert!(session.is_closed());
+        assert!(!other.is_closed());
+        lease.release().unwrap();
     }
 }

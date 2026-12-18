@@ -73,7 +73,10 @@ impl ServiceOwner {
         directory: PathBuf,
         supervisor: PathBuf,
         lost: CancellationToken,
-        lifetime: Option<shellfox_transport::RootLifetimeGuard>,
+        host: Option<(
+            shellfox_transport::RootLifetimeGuard,
+            crate::local::LocalBootStop,
+        )>,
         mut dispatcher: D,
     ) -> Result<Self> {
         let (sender, incoming) = mpsc::sync_channel(CAPACITY);
@@ -97,6 +100,7 @@ impl ServiceOwner {
                     let _ = finished.send(cleanup::committed());
                     return;
                 }
+                let (lifetime, stop) = host.unzip();
                 let mut service = match Self::open_for_actor(
                     &directory,
                     &supervisor,
@@ -123,6 +127,7 @@ impl ServiceOwner {
                     let _ = finished.send(cleanup::finish(service));
                     return;
                 }
+                service.local_stop = stop;
                 service.runtime_handle = runtime_handle;
                 service.owner_health = owner_health.clone();
                 let mut active = false;

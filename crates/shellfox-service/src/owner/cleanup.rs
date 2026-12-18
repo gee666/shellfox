@@ -21,7 +21,7 @@ pub(super) fn finish(service: Service) -> ShutdownOutcome {
         attempts += 1;
         if attempts % LOG_EVERY == 0 {
             eprintln!(
-                "Shellfox host: service cleanup not confirmed after {} s: {error}. Still retrying.",
+                "Shellfox host: service cleanup not confirmed after {} s: {error:?}. Still retrying.",
                 attempts / 10
             );
         }
@@ -42,7 +42,7 @@ fn finish_with(
             Err(error) => {
                 let resource_failure = matches!(error, ShutdownFailure::ResourceCleanup(_));
                 if previous != Some(resource_failure) {
-                    eprintln!("{}", error); // Distinguishes stopped processes from pending metadata.
+                    eprintln!("Shellfox host: {error:?}");
                     previous = Some(resource_failure);
                 }
                 retained(&mut service, &error);

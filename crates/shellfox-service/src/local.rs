@@ -256,7 +256,6 @@ async fn run_started(
         client: client.clone(),
         lost: lost.clone(),
         stop: server.stop.clone(),
-        orderly: server.orderly.clone(),
         slots: server.lifetime_slots.clone(),
         polls: polls.clone(),
     };

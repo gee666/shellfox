@@ -56,6 +56,12 @@ pub struct LocalBootStop {
     orderly: shellfox_protocol::CancellationToken,
 }
 impl LocalBootStop {
+    pub(super) fn for_server(server: &ServerState) -> Self {
+        Self {
+            closing: server.stop.clone(),
+            orderly: server.orderly.clone(),
+        }
+    }
     pub fn request(&self) {
         self.orderly.cancel();
         self.closing.cancel();
@@ -81,10 +87,7 @@ impl LocalBootstrap {
         preparation::retain_error(error, &self.boot.private)
     }
     pub fn stop_handle(&self) -> LocalBootStop {
-        LocalBootStop {
-            closing: self.boot.server.stop.clone(),
-            orderly: self.boot.server.orderly.clone(),
-        }
+        LocalBootStop::for_server(&self.boot.server)
     }
     pub async fn run_with_dispatcher<D: crate::OwnerDispatcher + 'static>(
         &mut self,

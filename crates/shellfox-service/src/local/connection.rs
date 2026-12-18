@@ -43,7 +43,6 @@ pub(super) struct Shared {
     pub client: OwnerClient,
     pub lost: CancellationToken,
     pub stop: CancellationToken,
-    pub orderly: CancellationToken,
     pub slots: Arc<Semaphore>,
     pub polls: Arc<super::long_poll::LongPolls>,
 }
@@ -56,7 +55,6 @@ pub(super) async fn serve_connection(
         client,
         lost,
         stop,
-        orderly,
         slots,
         polls,
     } = shared;
@@ -139,7 +137,6 @@ pub(super) async fn serve_connection(
                 } else {
                     shellfox_protocol::MAX_RESPONSE_BYTES
                 };
-                let requested_stop = request.requested_stop();
                 let original = client.for_private_client(client_id);
                 let output_read = super::long_poll::LongPolls::output_read(&request);
                 let operation = async {
@@ -160,13 +157,7 @@ pub(super) async fn serve_connection(
                     polls.answered_output(client_id, read, value);
                 }
                 let reply = match result {
-                    Ok(value) => {
-                        if requested_stop {
-                            orderly.cancel();
-                            stop.cancel();
-                        }
-                        shellfox_protocol::Reply::Success(value)
-                    }
+                    Ok(value) => shellfox_protocol::Reply::Success(value),
                     Err(error) => failure(error),
                 };
                 let bytes = serde_json::to_vec(&reply)?;

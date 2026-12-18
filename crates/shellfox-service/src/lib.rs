@@ -123,6 +123,7 @@ pub struct Service {
     uploads: terminal_uploads::TerminalUploads,
     ownership_lost: shellfox_protocol::CancellationToken,
     stopping: bool,
+    local_stop: Option<local::LocalBootStop>,
     metadata_closing: bool,
     closing: Option<close::Closing>,
     automation: owner_automation::AutomationState,

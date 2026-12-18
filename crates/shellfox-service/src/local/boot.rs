@@ -1,6 +1,6 @@
 //! Every resource acquired after the Go lock stays here until explicit cleanup.
 use super::preparation::Preparation;
-use super::{LocalBootStatus, Record, NAMESPACE, TRANSPORT_VERSION};
+use super::{LocalBootStatus, LocalBootStop, Record, NAMESPACE, TRANSPORT_VERSION};
 use crate::{owner::ServiceOwner, platform, security::PrivateDirectory, OwnerDispatcher};
 use anyhow::{Context, Result};
 use std::time::Duration;
@@ -130,6 +130,7 @@ impl BootGuard {
             },
             ownership.lost(),
             ownership.root_lifetime(),
+            LocalBootStop::for_server(&self.server),
             dispatcher,
         )
         .await

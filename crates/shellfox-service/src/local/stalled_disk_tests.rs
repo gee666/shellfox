@@ -18,7 +18,7 @@ fn save(size: u32) -> LocalApiRequest {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn reads_answer_while_the_disk_fails_and_a_change_answers_once_it_is_saved() {
+async fn stalled_disk_allows_reads_then_saved_change_and_shutdown_on_recovery() {
     let data = scratch();
     let (helper, digest) = helper();
     let store = data.path().join(shellfox_host::STORE_FILENAME);
@@ -67,6 +67,14 @@ async fn reads_answer_while_the_disk_fails_and_a_change_answers_once_it_is_saved
                 .await
                 .expect("a snapshot answers while the disk fails")
                 .unwrap();
+            // Stop cannot confirm the journal flush yet. No second Stop or
+            // surviving UI should be needed once the disk recovers.
+            let error = tokio::time::timeout(Duration::from_secs(10), client.execute(LocalApiRequest::Stop {}))
+                .await
+                .expect("first stop attempt answers")
+                .unwrap_err();
+            assert!(error.to_string().contains("metadata isn't saved"), "{error:#}");
+            assert!(!host.is_finished());
             rusqlite::Connection::open(&store)
                 .unwrap()
                 .execute_batch("DROP TRIGGER stalled")
@@ -81,7 +89,12 @@ async fn reads_answer_while_the_disk_fails_and_a_change_answers_once_it_is_saved
                 .query_row("SELECT value FROM global_settings", [], |r| r.get(0))
                 .unwrap();
             assert!(saved.contains("\"historyPageSize\":42"), "{saved}");
-            assert!(!host.is_finished());
+            tokio::time::timeout(Duration::from_secs(30), host)
+                .await
+                .expect("host retries cleanup without another client")
+                .unwrap()
+                .unwrap();
+            shellfox_host::Host::open(data.path()).expect("metadata lock released");
         })
         .await;
 }

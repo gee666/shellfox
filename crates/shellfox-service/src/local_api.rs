@@ -419,7 +419,14 @@ impl Service {
                 LocalApiResponse::Done {}
             }
             Stop {} => {
-                self.shutdown()?;
+                // Only an admitted Stop ends the listener. The boot guard drains
+                // this reply and retries cleanup even if the caller disappears.
+                if let Some(stop) = &self.local_stop {
+                    stop.request();
+                }
+                self.shutdown().inspect_err(|error| {
+                    eprintln!("Shellfox host: initial stop failed: {error:?}");
+                })?;
                 LocalApiResponse::Done {}
             }
         };
