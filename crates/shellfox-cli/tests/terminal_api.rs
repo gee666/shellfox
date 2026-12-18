@@ -99,6 +99,15 @@ async fn run(host: &Fixture, helper: &std::path::Path, digest: [u8; 32]) -> Resu
         ensure!(Instant::now() < deadline, "The tab never showed as open.");
         tokio::time::sleep(Duration::from_millis(200)).await;
     };
+    // The replay checked below needs output: wait for the shell's first, usually its prompt.
+    loop {
+        let read = host.json(&["terminals", "read", tab, "--json"])?;
+        if read["lastSequence"].as_u64().is_some_and(|last| last > 0) {
+            break;
+        }
+        ensure!(Instant::now() < deadline, "The shell never wrote output.");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
     let identity = json!({ "tabId": tab, "generation": generation });
 
     // While another view controls it, 0.9 answered "blocked" and refused input.

@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::mpsc;
 
 fn admitted(value: Value, attempts: usize) -> usize {
     let mut h = Harness::new();
@@ -82,8 +83,19 @@ fn a_snapshot_larger_than_its_tier_loads_with_one_host_call() {
 }
 #[test]
 fn results_over_the_budget_hold_admission_until_they_are_read() {
+    unsafe extern "C" fn wake(context: *mut c_void, _: u64) {
+        let woken = unsafe { &*context.cast::<mpsc::Sender<()>>() };
+        let _ = woken.send(());
+    }
+    // Declared before the harness so it outlives the waker that close clears.
+    let (woken, wakes) = mpsc::channel::<()>();
     let mut h = Harness::new();
     h.connect();
+    let context = ptr::from_ref(&woken).cast_mut().cast();
+    assert_eq!(
+        unsafe { sfm_client_set_waker(h.handle, Some(wake), context) },
+        0
+    );
     // Two full reads stay in flight; three snapshots each deliver ~7.5 MB.
     let read = json!({"method":"readFile","payload":{"path":"/work/notes.txt"}});
     let snapshot = json!({"method":"getSnapshot","payload":{}});
@@ -101,12 +113,22 @@ fn results_over_the_budget_hold_admission_until_they_are_read() {
     for request in &requests {
         assert_eq!(h.complete(request, &large), 0);
     }
-    // Wait until all three are queued, then admission stays closed.
-    let start = Instant::now();
+    // Decoding three 7.5 MB results takes seconds on slow runners, so wait for
+    // the client's own wake rather than a deadline. Dispatch re-arms the waker
+    // before the count is checked, so no queued result can be missed. The
+    // deadline only turns a lost result into a failure instead of a hang.
     let mobile = registry_lookup(h.handle).unwrap();
-    while mobile.state.lock().unwrap().events.len() < 3 {
-        assert!(start.elapsed() < Duration::from_secs(5));
-        thread::sleep(Duration::from_millis(1));
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        h.dispatch();
+        if mobile.state.lock().unwrap().events.len() == 3 {
+            break;
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            wakes.recv_timeout(left).is_ok(),
+            "hang guard: the three snapshot results were not queued within 120 s"
+        );
     }
     {
         let s = mobile.state.lock().unwrap();

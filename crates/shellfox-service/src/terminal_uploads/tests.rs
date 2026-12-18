@@ -14,7 +14,17 @@ const HOUR: Duration = Duration::from_secs(3600);
 fn open(data: &Path) -> Service {
     Service::open_owned(data, &std::env::current_exe().unwrap()).unwrap()
 }
+/// Creates a session and returns it with its tab. Sessions created in the same millisecond
+/// with the same title sort by random id, so the new one is found by id, not position.
 fn session(service: &Service, data: &Path) -> (SessionId, TabId) {
+    let existing: Vec<SessionId> = service
+        .host()
+        .snapshot()
+        .unwrap()
+        .sessions
+        .iter()
+        .map(|session| session.id)
+        .collect();
     let created = service
         .host()
         .create_session(CreateSession {
@@ -24,7 +34,11 @@ fn session(service: &Service, data: &Path) -> (SessionId, TabId) {
             profile_id: default_catalog_profile(),
         })
         .unwrap();
-    let session = &created.sessions[0];
+    let session = created
+        .sessions
+        .iter()
+        .find(|session| !existing.contains(&session.id))
+        .unwrap();
     (session.id, session.tabs[0].id)
 }
 /// Uploads a small file for `tab` through the service's own inbox.
