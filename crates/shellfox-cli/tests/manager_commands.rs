@@ -124,14 +124,6 @@ fn run(host: &Fixture) -> Result<()> {
         host.json(&["session", "env", id, "--input", env, "--json"])?["env"][0]["value"] == "one"
     );
     ensure!(host.json(&["session", "env", id, "--json"])?[0]["name"] == "SHELLFOX_TEST_ENV");
-    let settled = host.json(&["session", "settle", id, "--json"])?;
-    ensure!(
-        settled["settledAt"].is_string() && settled["status"] == "settled",
-        "{settled}"
-    );
-    ensure!(host
-        .plain(&["session", "unsettle", id])?
-        .contains("settled At"));
     ensure!(host.json(&["session", "clear-error", id, "--json"])?["id"] == id);
     ensure!(host.json(&["session", "refresh", id, "--json"])?["id"] == id);
     ensure!(host.json(&["session", "focus", id, "--json"])?["focused"] == true);
@@ -325,6 +317,19 @@ fn run(host: &Fixture) -> Result<()> {
     ensure!(host.json(&["api", "renameSession", "--input", &input, "--json"])?["title"] == "ByApi");
     ensure!(code(&host.reply(&["api", "nope", "--json"])?) == ("VALIDATION", 2));
     ensure!(code(&host.reply(&["api", "installUpdate", "--json"])?) == ("UNSUPPORTED", 1));
+    let settled = host.json(&["session", "settle", id, "--json"])?;
+    ensure!(
+        settled["settledAt"].is_string()
+            && settled["status"] == "settled"
+            && settled["tabs"] == serde_json::json!([])
+            && settled["title"] == "ByApi",
+        "{settled}"
+    );
+    ensure!(host.json(&["terminals", "list", id, "--json"])? == serde_json::json!([]));
+    ensure!(host
+        .plain(&["session", "unsettle", id])?
+        .contains("settled At"));
+    ensure!(host.json(&["terminals", "list", id, "--json"])? == serde_json::json!([]));
     let delete = format!(r#"{{"sessionId":"{id}"}}"#);
     ensure!(
         code(&host.reply(&["api", "deleteSession", "--input", &delete, "--json"])?)

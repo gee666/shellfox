@@ -35,15 +35,15 @@ impl Relaunches {
 /// What the host does once its UI ended without the quit byte.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum AfterUi {
-    /// Logout or display loss: stop as 0.9.x did, shells included.
-    Stop,
+    /// No display for a relaunch. Leave live terminals for a later UI.
+    WaitForUi,
     Relaunch,
     /// The host is stopping anyway.
     Nothing,
 }
 pub(super) fn after_ui(session_ended: bool, routes_launches: impl FnOnce() -> bool) -> AfterUi {
     if session_ended {
-        AfterUi::Stop
+        AfterUi::WaitForUi
     } else if routes_launches() {
         AfterUi::Relaunch
     } else {
@@ -58,7 +58,7 @@ mod tests {
     fn a_lost_ui_is_relaunched_unless_its_session_ended() {
         assert_eq!(
             after_ui(true, || panic!("an ended session never relaunches")),
-            AfterUi::Stop
+            AfterUi::WaitForUi
         );
         assert_eq!(after_ui(false, || true), AfterUi::Relaunch);
         assert_eq!(after_ui(false, || false), AfterUi::Nothing);

@@ -241,15 +241,10 @@ async fn session(
         SessionOp::Env(Some(env)) => call("setSessionEnv", with(json!({ "env": env })))?,
         SessionOp::Rename(title) => call("renameSession", with(json!({ "title": title })))?,
         SessionOp::Pin(pinned) => call("setSessionPinned", with(json!({ "pinned": pinned })))?,
-        SessionOp::Settle { confirm_active } => {
-            if confirm_active {
-                confirm(options.json, options.yes, &format!("session settle {id}"))?;
-            }
-            call(
-                "settleSession",
-                with(json!({ "confirmActive": confirm_active })),
-            )?
-        }
+        SessionOp::Settle { confirm_active } => call(
+            "settleSession",
+            with(json!({ "confirmActive": confirm_active })),
+        )?,
         SessionOp::Unsettle => call("unsettleSession", target)?,
         SessionOp::ClearError => call("clearSessionError", target)?,
         SessionOp::Focus => Call::Focus(id),

@@ -5,7 +5,7 @@ The desktop and headless host use Rust. The desktop uses GPUI and all clients us
 ## Product
 
 - The terminal engine is the official libghostty-vt 1.0.1, with no patches.
-- The desktop UI is a client of a separate host process, `shellfox-cli --desktop-host` ([desktop-host.md](desktop-host.md)). A UI crash, or an OOM kill of one shell, must not kill the other shells or the UI. Logout, shutdown, SIGTERM and SIGHUP stop the host and its shells, as in 0.9.15.
+- The desktop UI is a client of a separate host process, `shellfox-cli --desktop-host` ([desktop-host.md](desktop-host.md)). A UI crash, or an OOM kill of one shell, must not kill the other shells or the UI. A Linux display or login session ending does not authorize the UI to stop the host. Explicit Quit still stops a desktop-owned host.
 - Approved devices get terminal control and full filesystem access for the host account, without elevation.
 - Remote automation runs that aren't elevated are visible read-only to approved devices, like ordinary sessions.
 - Remote Files reconnects an established peer by itself and reattaches only after checking the file scope and revision. It never saves on its own or replays a write.

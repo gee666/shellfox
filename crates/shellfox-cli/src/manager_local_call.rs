@@ -197,7 +197,6 @@ impl Local<'_> {
                     .await;
                 self.after(input.session_id, after).await
             }
-            // As in 0.9, settling never closes terminals, so confirmActive changes nothing here.
             R::SettleSession(input) => {
                 let after = self
                     .view(DesktopRequest::SetSettled {

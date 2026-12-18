@@ -96,6 +96,36 @@ fn a_close_in_flight_lets_reads_through_and_holds_metadata_writes() {
 }
 
 #[test]
+fn settling_then_activating_keeps_an_empty_session_without_relaunching() {
+    let data = scratch();
+    let mut service = Service::open_owned(data.path(), &std::env::current_exe().unwrap()).unwrap();
+    let created = service
+        .host()
+        .create_session(CreateSession {
+            request_id: SessionId::new(),
+            title: None,
+            cwd: data.path().to_string_lossy().into_owned(),
+            profile_id: default_catalog_profile(),
+        })
+        .unwrap();
+    let session = created.sessions[0].id;
+    let action = NativeAction::SetSettled {
+        session,
+        settled: true,
+    };
+    assert!(matches!(
+        action.close_target(),
+        Some(CloseTarget::Settle { explicit: true, .. })
+    ));
+    service.execute_native(action, 1).unwrap();
+    let activated = service.activate_session(session).unwrap();
+    assert!(activated.sessions[0].settled_at.is_some());
+    assert!(activated.sessions[0].tabs.is_empty());
+    assert_eq!(service.active_terminals(), 0);
+    service.shutdown().unwrap();
+}
+
+#[test]
 fn shutdown_fails_a_close_in_flight_and_keeps_its_metadata() {
     let data = scratch();
     let mut service = Service::open_owned(data.path(), &std::env::current_exe().unwrap()).unwrap();

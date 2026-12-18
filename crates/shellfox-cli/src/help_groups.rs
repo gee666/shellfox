@@ -26,7 +26,7 @@ pub(super) const GROUPS: &[Group] = &[
             ("session rename [id] <title>", "Rename a session"),
             ("session pin [id] [--off]", "Pin or unpin a session"),
             ("session env [id] [--input JSON]", "Read or replace saved environment"),
-            ("session settle [id] [--confirm-active]", "Set settled status without closing terminals"),
+            ("session settle [id]", "Close live terminals and keep the session"),
             ("session unsettle [id]", "Clear settled status"),
             ("session delete [id]", "Close owned terminals and delete the session"),
             ("session stats [id] [--all] [filters]", "Show fresh terminal memory and duration"),

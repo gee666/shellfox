@@ -38,6 +38,53 @@ impl Drop for Scratch {
     }
 }
 #[test]
+fn settlement_requires_every_stop_and_persists_an_empty_session() {
+    for explicit in [false, true] {
+        let scratch = Scratch::new();
+        let (host, session, first) = scratch.live();
+        let before = host
+            .add_tab(
+                session,
+                AddTab {
+                    title: None,
+                    cwd: None,
+                    profile_id: ProfileId::default(),
+                },
+            )
+            .unwrap();
+        let second = TerminalIdentity {
+            tab_id: before.selection.tab_id.unwrap(),
+            generation: Generation::new(),
+        };
+        host.register_terminal(second).unwrap();
+        let close = host.prepare_delete_session(session).unwrap();
+        host.terminal_stopped(first).unwrap();
+        assert_eq!(
+            host.commit_settlement(close.token, explicit)
+                .unwrap_err()
+                .code,
+            ErrorCode::CleanupRequired
+        );
+        assert_eq!(host.snapshot().unwrap(), before);
+        host.terminal_stopped(second).unwrap();
+        let after = host.commit_settlement(close.token, explicit).unwrap();
+        assert_eq!(after.revision, before.revision + 1);
+        assert_eq!(after.selection.session_id, Some(session));
+        assert_eq!(after.selection.tab_id, None);
+        let mut expected = before.sessions[0].clone();
+        expected.tabs.clear();
+        expected.settled_at = after.sessions[0].settled_at.clone();
+        assert!(expected.settled_at.is_some());
+        if explicit {
+            expected.updated_at = after.sessions[0].updated_at.clone();
+        }
+        assert_eq!(after.sessions, [expected]);
+        drop(host);
+        assert_eq!(Host::open(&scratch.0).unwrap().snapshot().unwrap(), after);
+    }
+}
+
+#[test]
 fn live_manual_settle_resettle_protects_new_marker_from_stale_or_null_captured_input() {
     let scratch = Scratch::new();
     let (host, session, identity) = scratch.live();

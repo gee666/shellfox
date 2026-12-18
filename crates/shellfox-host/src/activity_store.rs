@@ -45,33 +45,12 @@ impl Host {
         self.activity_transaction(|data, registry| {
             let session = data.session(id)?;
             check_prepared(registry, session)?;
-            let already_settled = session.settled_at.is_some();
-            let marker = if settled && !already_settled {
-                let prior = registry.last_settlement_ms;
-                let next = activity_unix_ms(&now())?.max(
-                    prior
-                        .checked_add(1)
-                        .ok_or_else(|| storage::storage_error("settlement clock overflow"))?,
-                );
-                let marker = activity_utc_timestamp(next)?;
-                registry.last_settlement_ms = next;
-                Some(marker)
-            } else {
-                None
-            };
-            let session = data.session_mut(id)?;
-            if !settled {
-                session.settled_at = None;
-            } else if !already_settled {
-                session.settled_at = marker;
-            }
-            if !explicit {
-                return Ok(settled && !already_settled);
-            }
-            // Electron's explicit mutate always touches activity and publishes a
-            // revision. Repeated settle preserves the existing captured marker.
-            session.updated_at = now();
-            Ok(true)
+            apply_settlement(
+                data.session_mut(id)?,
+                &mut registry.last_settlement_ms,
+                settled,
+                explicit,
+            )
         })
         .map(|(snapshot, _)| snapshot)
     }
@@ -173,6 +152,29 @@ impl Host {
         self.commit(tx, snapshot.revision)?;
         Ok((snapshot, changed))
     }
+}
+pub(super) fn apply_settlement(
+    session: &mut Session,
+    last_ms: &mut u64,
+    settled: bool,
+    explicit: bool,
+) -> Result<bool> {
+    let changed = settled != session.settled_at.is_some();
+    if !settled {
+        session.settled_at = None;
+    } else if changed {
+        let next = activity_unix_ms(&now())?.max(
+            last_ms
+                .checked_add(1)
+                .ok_or_else(|| storage::storage_error("settlement clock overflow"))?,
+        );
+        session.settled_at = Some(activity_utc_timestamp(next)?);
+        *last_ms = next;
+    }
+    if explicit {
+        session.updated_at = now();
+    }
+    Ok(explicit || changed)
 }
 /// Parse validated UTC activity time into unsigned Unix milliseconds.
 /// Sub-millisecond precision is truncated, matching JavaScript Date precision.

@@ -24,7 +24,7 @@ pub enum LocalApiRequest {
         id: SessionId,
         title: String,
     },
-    /// Selects the session and, as in 0.9, opens its shell when none runs.
+    /// Selects the session and opens a shell if none runs, unless settled.
     ActivateSession {
         id: SessionId,
     },

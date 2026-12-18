@@ -21,6 +21,10 @@ pub(crate) enum CloseTarget {
     /// Only if this exact generation is still current.
     Terminal(TerminalIdentity),
     Session(SessionId),
+    Settle {
+        session: SessionId,
+        explicit: bool,
+    },
 }
 /// Receives the close's outcome exactly once, on the owner thread.
 pub(crate) type CloseDone = Box<dyn FnOnce(Result<Snapshot>) + Send>;
@@ -32,13 +36,12 @@ pub(crate) type CommitGate =
 struct Started {
     token: CleanupToken,
     tabs: Vec<TabId>,
-    session: Option<SessionId>,
     terminals: Vec<TerminalIdentity>,
 }
 pub(crate) struct Closing {
     token: CleanupToken,
     tabs: Vec<TabId>,
-    session: Option<SessionId>,
+    target: CloseTarget,
     /// Runtimes asked to stop that haven't confirmed yet.
     waiting: Vec<TerminalIdentity>,
     deadline: Instant,
@@ -91,7 +94,6 @@ impl Service {
             Ok(Started {
                 token,
                 tabs,
-                session,
                 terminals,
             }) => {
                 // A gated close starts inside its caller's authorization check,
@@ -101,7 +103,7 @@ impl Service {
                 self.closing = Some(Closing {
                     token,
                     tabs,
-                    session,
+                    target,
                     waiting: terminals,
                     deadline: Instant::now() + STOP_DEADLINE,
                     gate,
@@ -126,14 +128,13 @@ impl Service {
     fn start_close(&mut self, target: CloseTarget) -> Result<Started> {
         #[cfg(test)]
         tests::panic_if_marked(target);
-        let (tabs, session, prepared) = match target {
-            CloseTarget::Tab(id) => (vec![id], None, self.host.prepare_close_tab(id)?),
+        let (tabs, prepared) = match target {
+            CloseTarget::Tab(id) => (vec![id], self.host.prepare_close_tab(id)?),
             CloseTarget::Terminal(identity) => (
                 vec![identity.tab_id],
-                None,
                 self.host.prepare_close_terminal(identity)?,
             ),
-            CloseTarget::Session(id) => {
+            CloseTarget::Session(id) | CloseTarget::Settle { session: id, .. } => {
                 let tabs = self
                     .host
                     .snapshot()?
@@ -142,7 +143,7 @@ impl Service {
                     .find(|session| session.id == id)
                     .map(|session| session.tabs.iter().map(|tab| tab.id).collect())
                     .unwrap_or_default();
-                (tabs, Some(id), self.host.prepare_delete_session(id)?)
+                (tabs, self.host.prepare_delete_session(id)?)
             }
         };
         let started = tabs
@@ -161,7 +162,6 @@ impl Service {
         Ok(Started {
             token: prepared.token,
             tabs,
-            session,
             terminals: prepared.terminals,
         })
     }
@@ -216,7 +216,13 @@ impl Service {
         // Native loss while waiting must never permit the metadata commit.
         self.assert_owned()?;
         let (host, token) = (&self.host, closing.token);
-        let commit = || host.commit_close(token).map_err(anyhow::Error::from);
+        let commit = || {
+            match closing.target {
+                CloseTarget::Settle { explicit, .. } => host.commit_settlement(token, explicit),
+                _ => host.commit_close(token),
+            }
+            .map_err(anyhow::Error::from)
+        };
         let snapshot = match closing.gate.take() {
             Some(gate) => gate(&commit)?,
             None => commit()?,
@@ -224,7 +230,7 @@ impl Service {
         for tab in &closing.tabs {
             self.forget_closed_external(*tab);
         }
-        if let Some(session) = closing.session {
+        if let CloseTarget::Session(session) = closing.target {
             self.activity.persistence.forget_session(session);
         }
         Ok(Some(snapshot))
@@ -329,6 +335,13 @@ impl NativeAction {
         match self {
             Self::CloseTab { tab } => Some(CloseTarget::Tab(*tab)),
             Self::CloseTerminal(identity) => Some(CloseTarget::Terminal(*identity)),
+            Self::SetSettled {
+                session,
+                settled: true,
+            } => Some(CloseTarget::Settle {
+                session: *session,
+                explicit: true,
+            }),
             Self::DeleteSession { session } => Some(CloseTarget::Session(*session)),
             _ => None,
         }
@@ -413,7 +426,7 @@ impl Service {
         self.closing = Some(Closing {
             token: prepared.token,
             tabs: vec![tab],
-            session: None,
+            target: CloseTarget::Tab(tab),
             waiting: prepared.terminals,
             deadline: Instant::now() + STOP_DEADLINE,
             gate: None,

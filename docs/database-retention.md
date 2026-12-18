@@ -16,9 +16,9 @@ The database has no commands, terminal output, scrollback or screen contents. Th
 
 Closing a tab removes its row once the host has confirmed that the tab's processes are gone. A tab whose shell exits on its own is removed the same way. A tab whose shell failed to start keeps its error, and an automation tab keeps its result. A session whose last tab is removed stays. Deleting a session needs confirmation (`--yes` in the CLI). The host closes its terminals and removes the session and its tabs only after every close is confirmed. If a close fails, the session stays, and terminals that haven't closed keep running.
 
-Settling only records a time, and unsettling clears it. Neither stops terminals or removes anything.
+Settling closes every terminal in the session without confirmation. Once all stops are confirmed, the host removes the tabs and records the settled time in one transaction. The session keeps its ID, name, folder, environment and pin. Unsettling clears the settled time without restarting terminals.
 
-A restart doesn't restore shells. Saved sessions come back with the tabs that were still open, and selecting one opens a fresh shell in its first tab, or in a new tab if it has none. A crash or a stop isn't a shell exit, so it removes no tabs.
+A restart doesn't restore shells. Saved sessions come back with the tabs that were still open. Settled sessions have no tabs to restart. A crash or a stop isn't a shell exit, so it removes no tabs.
 
 Deleting removes database rows. It isn't secure erasure. SQLite free pages, the WAL file and backups can still hold old bytes.
 
@@ -26,7 +26,7 @@ Deleting removes database rows. It isn't secure erasure. SQLite free pages, the 
 
 Settings has **Settle after (hours)** and **Delete settled after (hours)**, 24 and 720 (30 days) by default. Both accept 1 to 87600 hours. Zero or an empty field is refused; a value missing from saved settings uses the default.
 
-A session settles after the first interval without activity. Its terminals keep running. After the second interval, counted from the later of settling and the last activity, the host closes the session's terminals and deletes it, as an explicit delete does. If a close can't be confirmed, the session stays and the host tries again a minute later. Pinned sessions are never settled or deleted automatically, including ones settled by hand.
+A session settles after the first interval without activity. The host closes its terminals and removes its tabs just as it does for manual settlement. After the second interval, counted from the later of settling and the last activity, the host closes the session's terminals and deletes it, as an explicit delete does. If a close can't be confirmed, the session stays and the host tries again a minute later. Pinned sessions are never settled or deleted automatically, including ones settled by hand.
 
 Activity is typed input, paste, mouse clicks and scrolling, terminal output, a change in a shell's processes, a tab exiting, selecting the session, pinning or unpinning it, and renaming it or changing its folder. Focus changes and mouse motion without buttons don't count.
 

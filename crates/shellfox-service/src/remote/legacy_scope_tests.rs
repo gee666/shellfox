@@ -72,6 +72,13 @@ fn legacy_all_elevated_session_metadata_is_authorized_but_private_tab_facts_are_
         .bind(&mut service)
         .authorize_profiles(&RemoteCommand::RenameSession(rename.clone()))
         .unwrap();
+    assert!(state
+        .bind(&mut service)
+        .authorize_profiles(&RemoteCommand::SettleSession(wire::SettleSession {
+            session_id: session,
+            confirm_active: false,
+        }))
+        .is_err());
     let response = state
         .bind(&mut service)
         .rename_session_metadata(rename)

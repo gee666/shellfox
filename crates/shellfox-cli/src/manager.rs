@@ -183,14 +183,7 @@ impl Call {
     pub fn destructive(&self) -> bool {
         matches!(
             self,
-            Self::Remote(
-                RemoteCommand::DeleteSession(_)
-                    | RemoteCommand::CloseTab(_)
-                    | RemoteCommand::SettleSession(shellfox_protocol::SettleSession {
-                        confirm_active: true,
-                        ..
-                    })
-            )
+            Self::Remote(RemoteCommand::DeleteSession(_) | RemoteCommand::CloseTab(_))
         )
     }
 }
@@ -211,7 +204,10 @@ mod tests {
         assert!(parse("deleteSession", json!({ "sessionId": id }))
             .unwrap()
             .destructive());
-        assert!(parse(
+        assert!(!parse("settleSession", json!({ "sessionId": id }))
+            .unwrap()
+            .destructive());
+        assert!(!parse(
             "settleSession",
             json!({ "sessionId": id, "confirmActive": true })
         )

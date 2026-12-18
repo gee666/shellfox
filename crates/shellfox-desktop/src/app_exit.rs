@@ -84,10 +84,12 @@ impl Exit {
         }
         let host_gone = match &self.owner {
             Some(owner) => {
-                crate::system_end::finish(&owner.host, outcome == Outcome::StartupFailed);
-                // A crashed UI leaves the host to relaunch it. Cleanup would only
-                // wait out its timeout on the windows this UI registered.
-                if outcome != Outcome::Panicked {
+                crate::system_end::finish(&owner.host);
+                // A lost display leaves registered windows behind. Let the host
+                // retire their clients on EOF rather than waiting for a close.
+                if deliberate(outcome, quit_requested())
+                    && owner.host.window_count().ok() == Some(0)
+                {
                     owner.cleanup_until_confirmed();
                 }
                 owner.host.is_stopped().unwrap_or(false)

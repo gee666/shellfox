@@ -59,6 +59,9 @@ struct Fixture {
 }
 impl Fixture {
     fn start() -> Result<Self> {
+        Self::with_display(true)
+    }
+    fn with_display(available: bool) -> Result<Self> {
         let (helper, digest) = dev_helper::helper()?;
         let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -73,8 +76,17 @@ impl Fixture {
         std::fs::create_dir(&data)?;
         let marker = scratch.path().join("relaunched.txt");
         let (ui, relaunch) = fake_ui(&marker);
+        let mut command = shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"));
+        // Don't depend on the session or display of the test runner.
+        command
+            .env_remove("XDG_SESSION_ID")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY");
+        if !available {
+            command.env("WAYLAND_DISPLAY", scratch.path().join("gone"));
+        }
         let mut host = OwnedHost(
-            shellfox_test_support::hidden_command(env!("CARGO_BIN_EXE_shellfox-cli"))
+            command
                 .arg(LocalBootstrap::DESKTOP_HOST_FLAG)
                 .arg(&ui)
                 .arg(relaunch.len().to_string())
@@ -229,6 +241,26 @@ fn a_ui_that_quits_is_not_relaunched() -> Result<()> {
         Ok(())
     });
     fixture.finish(&runtime, result)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_missing_display_skips_relaunch_and_releases_an_idle_host() -> Result<()> {
+    let mut fixture = Fixture::with_display(false)?;
+    drop(fixture.ui_pipe.take());
+    ensure!(fixture.host.wait(Duration::from_secs(30))?.success());
+    ensure!(!fixture.marker.exists());
+    ensure!(fixture.crash_reports()?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_idle_host_stops_after_a_relaunched_ui_quits() -> Result<()> {
+    let mut fixture = Fixture::start()?;
+    drop(fixture.ui_pipe.take());
+    ensure!(fixture.host.wait(Duration::from_secs(30))?.success());
+    ensure!(fixture.marker.exists());
+    Ok(())
 }
 
 #[test]

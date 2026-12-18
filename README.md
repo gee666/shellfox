@@ -1,6 +1,6 @@
 # Shellfox
 
-Shellfox is a terminal manager. Saved sessions sit in the left sidebar, and each session holds real terminal tabs on the right. Shells run in a separate host process, so closing or crashing the window doesn't kill them. The same host serves the `shellfox` CLI, other Shellfox desktops and the phone app over an embedded Tailscale node.
+Shellfox is a terminal manager. Saved sessions sit in the left sidebar, and each session holds real terminal tabs on the right. Shells run in a separate host process, so they survive a window crash or lost display. Closing the last window stops a desktop-owned host. The same host serves the `shellfox` CLI, other Shellfox desktops and the phone app over an embedded Tailscale node.
 
 The desktop, CLI and host are written in Rust. The desktop uses GPUI. Android and iOS use React Native. All clients use libghostty-vt for terminals.
 
@@ -25,7 +25,7 @@ The phone app is a remote client. It connects to a desktop or headless host and 
 
 - Click + to create a session in a folder, on this machine or a connected one. Selecting a session shows its tabs. A session with no open terminal (after a restart, say) opens a fresh shell; commands are never restored.
 - The + in the tab strip adds another shell. Right-click it to pick a profile, such as PowerShell, Command Prompt, a WSL distribution or Administrator PowerShell on Windows.
-- Settle marks a session as done without stopping anything. Delete closes its terminals and removes it. By default an inactive session settles after 24 hours and is deleted 30 days later. Pinned sessions are never settled or deleted automatically ([details](docs/database-retention.md#automatic-settling-and-deletion)).
+- Settle closes all terminals without asking and keeps the session with no tabs. Delete removes the session too. By default an inactive session settles after 24 hours and is deleted 30 days later. Pinned sessions are never settled or deleted automatically ([details](docs/database-retention.md#automatic-settling-and-deletion)).
 - The folder icon opens Files beside the terminal: browse, edit, preview Markdown, SVG, HTML and images, upload and download. Linux shows HTML source instead of running the page. Clicking a file path printed in a terminal opens it in Files. See [Files](docs/files-api.md).
 - The eye button keeps the computer awake while Shellfox runs.
 - Settings has General, Terminals, Agents, Remote access and SSH pages.

@@ -68,7 +68,6 @@ shellfox session pin SESSION_UUID --off
 shellfox session env SESSION_UUID
 shellfox session env SESSION_UUID --input '[{"name":"LANG","value":"C"}]'
 shellfox session settle SESSION_UUID
-shellfox session settle SESSION_UUID --confirm-active --yes
 shellfox session unsettle SESSION_UUID
 shellfox session delete SESSION_UUID --yes
 shellfox session rm SESSION_UUID --yes
@@ -101,7 +100,7 @@ shellfox ss rm --yes
 
 `stats` and `processes` require a session ID, current context, or explicit `--all`. They use the same validated `getSessionStats` method locally and remotely. Each request measures the running terminals once: the processes inside each tab's own Job (Windows), cgroup or session (Linux) or session (macOS), run by this user, with their parent PID, resident memory and start time. Nothing is sampled in the background.
 
-`env --input` replaces the entire saved environment. Without `--input`, it reads it. `settle` and `unsettle` change status without closing terminals or stopping agents. If settling active work requires confirmation, use `--confirm-active --yes`. `delete`, `rm`, and `-rm` are the same operation within the session namespace. Noninteractive deletion requires `--yes`; piping `yes` is not a substitute. Interactive deletion inspects the resolved target before prompting and keeps that UUID pinned for the mutation.
+`env --input` replaces the entire saved environment. Without `--input`, it reads it. `settle` closes every terminal in the session without confirmation, including running agents. It removes the tabs but keeps the session and its saved environment. If you run it inside the target session, that shell can close before the command prints its reply. `unsettle` clears the settled status without restarting anything. `delete`, `rm`, and `-rm` are the same operation within the session namespace. Noninteractive deletion requires `--yes`; piping `yes` is not a substitute. Interactive deletion inspects the resolved target before prompting and keeps that UUID pinned for the mutation.
 
 ### Filters and metrics
 

@@ -24,3 +24,46 @@ pub fn hidden_command(program: impl AsRef<OsStr>) -> Command {
     }
     command
 }
+
+#[cfg(windows)]
+pub const DETACHED_FLAGS: u32 =
+    CREATE_NO_WINDOW | windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
+
+/// Isolate both the desktop host and any replacement UI from signals to
+/// the launcher's process group. The caller still owns the standard streams.
+pub fn detached_command(program: impl AsRef<OsStr>) -> Command {
+    let mut command = hidden_command(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(DETACHED_FLAGS);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: setsid is async-signal-safe and touches no parent state.
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setsid() < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+    }
+    command
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn detached_child_leads_its_own_session_and_process_group() {
+    let mut child = detached_command("/bin/cat")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: both calls only query the child, held open by its stdin.
+    let ids = unsafe { (libc::getsid(pid), libc::getpgid(pid)) };
+    assert!(child.wait().unwrap().success());
+    assert_eq!(ids, (pid, pid));
+}

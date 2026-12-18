@@ -244,13 +244,18 @@ impl RemoteService<'_> {
                 checked(self.session(&snapshot, input.session_id)?)
             }
             SettleSession(input) => {
-                self.preflight(input.session_id)?;
-                let snapshot = self
-                    .service
-                    .host()
-                    .set_session_settled(input.session_id, true)
-                    .map_err(host_error)?;
-                checked(self.session(&snapshot, input.session_id)?)
+                let session = input.session_id;
+                self.preflight(session)?;
+                let target = crate::close::CloseTarget::Settle {
+                    session,
+                    explicit: true,
+                };
+                self.start_close(
+                    actor,
+                    SettleSession(input),
+                    target,
+                    super::close::Kind::Settle { session },
+                )
             }
             UnsettleSession(input) => {
                 self.preflight(input.session_id)?;

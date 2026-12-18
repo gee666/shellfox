@@ -216,6 +216,10 @@ impl RemoteService<'_> {
             .find(|s| s.id == input.session_id)
             .ok_or_else(missing)?;
         let private = self.private_tabs(&snapshot);
+        if session.settled_at.is_some() {
+            self.service.touch_session(session.id);
+            return self.launched_session(session.id);
+        }
         let first = session.tabs.iter().find(|t| {
             t.state != TabState::Archived
                 && !private.contains(&t.id)

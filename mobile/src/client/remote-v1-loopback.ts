@@ -40,10 +40,8 @@ async function main() {
   // A second view of the same device, as each one-shot `shellfox --host` call is.
   const oneShot = new RemoteClient('n-host', transport, { createClientId: randomUUID, approvalRetryMs: 50 });
   const received: { data: string; sequence: number }[] = [];
-  const settlements: (string | null)[] = [];
   const remove = client.subscribeTerminal(event => {
     if (event.type === 'data') received.push(event);
-    if (event.type === 'settlement') settlements.push(event.settledAt);
   });
   let changes = 0;
   const removeChanges = client.subscribe(event => { if (event.type === 'changed') changes++; });
@@ -86,10 +84,6 @@ async function main() {
     assert(last !== undefined);
     unwrap(await client.acknowledgeTerminal({ ...identity, sequence: last }));
     unwrap(await client.resizeTerminal({ ...identity, cols: 93, rows: 27 }));
-    unwrap(await client.settleSession({ sessionId: session.id, confirmActive: true }));
-    await until(() => typeof settlements.at(-1) === 'string');
-    unwrap(await client.unsettleSession({ sessionId: session.id }));
-    await until(() => settlements.length >= 2 && settlements.at(-1) === null);
     // The owner taking control again keeps its epoch, as 0.9 did.
     unwrap(await client.takeTerminalControl({ tabId, generation: identity.generation }));
     const upload = unwrap(await client.beginTerminalUpload({ ...identity, fileName: 'phone photo.txt', size: 6 }));
@@ -152,7 +146,16 @@ async function main() {
     assert.equal(unwrap(await oneShot.attachTerminal({ tabId })).control, 'owned');
     const stale = await client.writeTerminal({ ...target, controlEpoch: owner.controlEpoch, data: 'echo stale\r' });
     assert(!stale.ok && ['TERMINAL_CONTROL_REQUIRED', 'TARGET_LOST'].includes(stale.error.code));
-    unwrap(await oneShot.detachTerminal(target));
+    const settled = unwrap(await client.settleSession({ sessionId: session.id, confirmActive: false }));
+    assert(settled.settledAt);
+    assert.deepEqual(settled.tabs, []);
+    assert.deepEqual(unwrap(await client.activateSession({ sessionId: session.id })).tabs, []);
+    const after = unwrap(await client.getSnapshot()).sessions.find(s => s.id === session.id);
+    assert.deepEqual(after?.tabs, []);
+    assert.equal((await client.attachTerminal({ tabId })).ok, false);
+    const restored = unwrap(await client.unsettleSession({ sessionId: session.id }));
+    assert.equal(restored.settledAt, null);
+    assert.deepEqual(restored.tabs, []);
     await writeFile(join(cwd, 'revoke-device'), '');
     await until(() => client.getState().status !== 'connected');
     assert.equal((await client.getSnapshot()).ok, false);

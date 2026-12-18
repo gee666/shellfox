@@ -223,6 +223,9 @@ impl Fixture {
                 self.observations()
             );
             self.service.pump();
+            if done(self) {
+                return;
+            }
             self.service.pump_retention_at(self.now);
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -242,6 +245,7 @@ fn an_idle_session_settles_then_is_deleted() {
     f.run_until(start + 2 * HOUR, |f| {
         f.current().unwrap().settled_at.is_some()
     });
+    assert!(f.current().unwrap().tabs.is_empty());
     // The settled marker is wall time, so the next deadline is an hour from now.
     let settled = f
         .service
@@ -281,10 +285,9 @@ fn the_owner_sleeps_until_the_first_sweep() {
     f.service.shutdown().unwrap();
 }
 
-/// A live shell settles without being closed, then deletion closes it.
 #[cfg(any(windows, target_os = "linux"))]
 #[test]
-fn deleting_closes_live_terminals() {
+fn settling_closes_live_terminals_before_deletion() {
     // Cargo builds the package's binaries next to the test's deps directory.
     let supervisor = std::env::current_exe()
         .unwrap()
@@ -308,7 +311,21 @@ fn deleting_closes_live_terminals() {
     f.run_until(start + 4 * HOUR, |f| {
         f.current().unwrap().settled_at.is_some()
     });
-    assert_eq!(f.service.active_terminals(), 1, "settling keeps the shell");
+    assert_eq!(f.service.active_terminals(), 0);
+    let settled = f.current().unwrap();
+    assert!(settled.tabs.is_empty());
+    let marker = f
+        .service
+        .activity
+        .persistence
+        .logical_ms(settled.settled_at.as_deref().unwrap())
+        .unwrap();
+    let pending = &f.service.activity.persistence;
+    assert_eq!(
+        f.service.retention.next_ms(),
+        next_due(&[settled], &hours(1.0, 1.0), pending)
+    );
+    assert!(f.service.retention.next_ms().unwrap() >= marker + HOUR);
     f.run_until(start + 8 * HOUR, |f| f.current().is_none());
     assert_eq!(f.service.active_terminals(), 0);
     f.service.shutdown().unwrap();

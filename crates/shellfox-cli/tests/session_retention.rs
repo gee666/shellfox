@@ -114,11 +114,11 @@ fn the_host_settles_and_deletes_idle_sessions() -> Result<()> {
                     selected["settledAt"].is_null() && selected["updatedAt"] != LONG_AGO,
                     "Activation was not activity: {selected}"
                 );
-                // Settling keeps the session's tab.
+                // Settling keeps the session without restartable tabs.
                 let idle = find(&sessions, idle).context("idle")?;
                 ensure!(
-                    idle["tabs"].as_array().is_some_and(|tabs| tabs.len() == 1),
-                    "Settling changed tabs: {idle}"
+                    idle["tabs"].as_array().is_some_and(Vec::is_empty),
+                    "Settling retained tabs: {idle}"
                 );
                 ensure!(
                     started.elapsed() >= Duration::from_secs(55),

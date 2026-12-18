@@ -132,6 +132,8 @@ method!(SetSessionPinned, SessionDto, "setSessionPinned");
 pub struct SettleSession {
     #[serde(deserialize_with = "crate::ids::wire_id")]
     pub session_id: SessionId,
+    /// Accepted for compatibility with v1 clients. Settlement never prompts.
+    #[serde(default)]
     pub confirm_active: bool,
 }
 impl Validate for SettleSession {

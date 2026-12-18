@@ -81,6 +81,22 @@ fn the_host_line_is_parsed_back_into_its_typed_error() {
 }
 
 #[test]
+fn a_host_without_a_window_gets_the_full_discovery_budget_when_it_owns_the_lock() {
+    let root = Path::new("/data");
+    let soon = Instant::now();
+    let deadline = soon + Duration::from_secs(27);
+    let occupied = StartupError::HostAlreadyRunning { root: root.into() };
+    assert_eq!(
+        discovery_deadline(&failed(&occupied.to_line(), root), soon, deadline),
+        deadline
+    );
+    assert_eq!(
+        discovery_deadline(&failed("startup failed", root), soon, deadline),
+        soon
+    );
+}
+
+#[test]
 fn every_waiting_window_sees_the_typed_failure_or_the_quit() {
     let typed = StartupError::OtherVersionRunning;
     let error = StartFailure::new(&anyhow::Error::new(typed.clone())).error();

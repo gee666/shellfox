@@ -95,7 +95,7 @@ impl Service {
             None => Ok(after),
         }
     }
-    /// 0.9's activateSession: selects the session and, when none of its shells
+    /// Selects the session and, for unsettled sessions when none of its shells
     /// runs, opens its first tab that a plain start may launch, or a new tab
     /// when it has none, as after its last shell exited. Automation and
     /// Administrator tabs are never started this way.
@@ -105,6 +105,9 @@ impl Service {
         let Some(session) = snapshot.sessions.iter().find(|s| s.id == id) else {
             return Ok(snapshot);
         };
+        if session.settled_at.is_some() {
+            return Ok(snapshot);
+        }
         let running = session.tabs.iter().any(|t| {
             self.terminals
                 .get(&t.id)

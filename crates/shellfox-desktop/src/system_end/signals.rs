@@ -1,5 +1,4 @@
-//! SIGTERM and SIGHUP end the desktop as the OS would, as in 0.9.x. SIGINT
-//! keeps its default.
+//! SIGTERM and SIGHUP end the UI. SIGINT keeps its default.
 pub(super) fn listen(request: fn()) {
     let listen = move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread()

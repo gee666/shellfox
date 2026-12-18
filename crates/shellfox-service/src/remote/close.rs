@@ -1,4 +1,4 @@
-//! Peer closeTab/deleteSession run as the owner's non-blocking close. The
+//! Peer closes and settlements run as the owner's non-blocking close. The
 //! request is answered once the close finishes; its metadata commit runs
 //! inside a fresh authorization check, so a peer revoked meanwhile commits
 //! nothing. While any close is in flight, peer requests other than Poll wait
@@ -13,6 +13,7 @@ const MAX_HELD: usize = 64;
 
 pub(super) enum Kind {
     Tab { session: SessionId },
+    Settle { session: SessionId },
     Session { session: SessionId },
 }
 pub(crate) struct Closing {
@@ -147,6 +148,18 @@ impl RemoteState {
         let outcome = outcome.map_err(|error| error.downcast::<Refused>());
         let response = match (outcome, kind) {
             (Err(Ok(Refused(error))), _) => Err(error),
+            (Ok(snapshot), Kind::Settle { session }) => {
+                // Preflight facts still describe the generations we just stopped.
+                if let Some(facts) = self.facts.sessions.get_mut(&session) {
+                    facts.terminal_lifetime = None;
+                    facts.shell_survival = None;
+                    facts.error = None;
+                    facts.tabs.clear();
+                }
+                self.bind(service)
+                    .session(&snapshot, session)
+                    .and_then(checked)
+            }
             (Ok(snapshot), Kind::Tab { session }) => self
                 .bind(service)
                 .session(&snapshot, session)
@@ -155,7 +168,7 @@ impl RemoteState {
                 self.facts.sessions.remove(&session);
                 checked(wire::Deleted { deleted: true })
             }
-            (Err(_), Kind::Tab { .. }) => Err(failure(
+            (Err(_), Kind::Tab { .. } | Kind::Settle { .. }) => Err(failure(
                 ErrorCode::NativeUnavailable,
                 "Owned cleanup not confirmed; metadata retained.",
             )),

@@ -1,7 +1,5 @@
-//! Whether the graphical login session the desktop runs in has ended: logind
-//! is closing it, or its Wayland or X11 display no longer takes clients. The
-//! desktop UI and its host both ask before treating a lost UI as a crash, so a
-//! logout stops the host and its shells, as 0.9.x did, instead of relaunching.
+//! Linux UI relaunch check. A closing logind session or an unreachable
+//! display means a new window may not open. Neither asks the host to stop.
 #[cfg(any(target_os = "linux", test))]
 use std::path::{Path, PathBuf};
 
@@ -21,9 +19,8 @@ pub fn ended() -> bool {
 }
 
 #[cfg(any(target_os = "linux", test))]
-/// The `STATE=` value of a logind session record.
-fn logind_state(record: &str) -> Option<&str> {
-    record.lines().find_map(|line| line.strip_prefix("STATE="))
+fn session_closing(record: &str) -> bool {
+    record.lines().any(|line| line == "STATE=closing")
 }
 
 #[cfg(any(target_os = "linux", test))]
@@ -70,7 +67,7 @@ mod linux {
             return false;
         }
         match std::fs::read_to_string(sessions.join(id)) {
-            Ok(record) => super::logind_state(&record) == Some("closing"),
+            Ok(record) => super::session_closing(&record),
             Err(error) => error.kind() == ErrorKind::NotFound,
         }
     }
@@ -113,13 +110,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_logind_state() {
-        assert_eq!(
-            logind_state("UID=1000\nSTATE=closing\nACTIVE=0\n"),
-            Some("closing")
-        );
-        assert_eq!(logind_state("STATE=active\n"), Some("active"));
-        assert_eq!(logind_state("UID=1000\n"), None);
+    fn inactive_or_unknown_sessions_are_not_closing() {
+        assert!(session_closing("UID=1000\nSTATE=closing\nACTIVE=0\n"));
+        assert!(!session_closing("STATE=online\nACTIVE=0\n"));
+        assert!(!session_closing("STATE=active\n"));
+        assert!(!session_closing("UID=1000\n"));
     }
 
     #[test]

@@ -35,7 +35,7 @@ impl RemoteService<'_> {
             RenameTab(v) => (Some(v.session_id), Some(v.tab_id), false),
             ReorderTabs(v) => (Some(v.session_id), None, false),
             SetSessionPinned(v) => (Some(v.session_id), None, false),
-            SettleSession(v) => (Some(v.session_id), None, false),
+            SettleSession(v) => (Some(v.session_id), None, true),
             UnsettleSession(v) => (Some(v.session_id), None, false),
             ClearSessionError(v) => (Some(v.session_id), None, false),
             SetSessionEnv(v) => (Some(v.session_id), None, false),
@@ -67,7 +67,7 @@ impl RemoteService<'_> {
             .ok_or_else(|| failure(ErrorCode::NotFound, "Remote target not found."))?;
         if source_operation
             && (tab_id.is_some_and(|id| private.contains(&id))
-                || matches!(command, DeleteSession(_))
+                || matches!(command, DeleteSession(_) | SettleSession(_))
                     && session.tabs.iter().any(|tab| private.contains(&tab.id)))
         {
             return Err(failure(

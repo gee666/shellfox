@@ -10,9 +10,8 @@
 //! the host starts it again with the N relaunch arguments, unless this host is
 //! stopping. A relaunched UI that exits with an error is started again, up to 3
 //! times in 5 minutes (relaunch.rs). Past that, an idle host stops, and one with
-//! shells tells the user through an OS notification (notice.rs). If the login
-//! session ended (logout, display gone) it stops instead, as a logout ended
-//! 0.9.x and its shells. Later UIs attach on their own.
+//! shells tells the user through an OS notification (notice.rs). If the display
+//! or login session goes away, live shells wait for a later UI to attach.
 mod notice;
 mod relaunch;
 use relaunch::{after_ui, AfterUi};
@@ -28,7 +27,7 @@ use std::{
     ffi::OsString,
     io::{Read, Write},
     path::PathBuf,
-    process::{Command, Stdio},
+    process::Stdio,
 };
 
 pub fn run(arguments: &[OsString]) -> i32 {
@@ -158,8 +157,8 @@ impl Serving {
             None => eprintln!("Shellfox host status timed out"),
         }
     }
-    /// A UI that quit on purpose leaves running terminals to later UIs.
-    fn after_quit(&self) {
+    /// A missing display or a UI exit is not a request to close terminals.
+    fn stop_if_idle(&self) {
         if self.routes_launches() && matches!(self.terminals(), Some(Ok(0))) {
             self.stop();
         }
@@ -230,7 +229,7 @@ fn watch_ui(
             return;
         }
         if ui_quit(std::io::stdin().lock()) {
-            return serving.after_quit();
+            return serving.stop_if_idle();
         }
         let mut since = started;
         let mut relaunches = relaunch::Relaunches::default();
@@ -240,7 +239,7 @@ fn watch_ui(
             });
             eprintln!("Shellfox UI ended without quitting: {after:?}");
             match after {
-                AfterUi::Stop => return serving.stop(),
+                AfterUi::WaitForUi => return serving.stop_if_idle(),
                 AfterUi::Nothing => return,
                 AfterUi::Relaunch => {}
             }
@@ -251,7 +250,7 @@ fn watch_ui(
             };
             std::thread::sleep(wait);
             since = std::time::SystemTime::now();
-            let mut command = Command::new(&ui);
+            let mut command = shellfox_terminal::process::detached_command(&ui);
             command.args(&relaunch).arg("--owned-host");
             if let Some(report) = report {
                 command.arg("--crash-report").arg(report);
@@ -272,12 +271,9 @@ fn watch_ui(
                 }
             };
             eprintln!("Shellfox relaunched UI ended: {status}");
-            // A relaunched UI quits with its host and exits 0; anything else is a crash.
+            // A replacement UI has no quit pipe. A clean exit is its quit byte.
             if status.success() {
-                if shellfox_service::desktop_session::ended() {
-                    serving.stop();
-                }
-                return;
+                return serving.stop_if_idle();
             }
         }
     };

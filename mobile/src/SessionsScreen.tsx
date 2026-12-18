@@ -123,31 +123,7 @@ export function SessionsScreen({
         await run(client.request('unsettleSession', { sessionId: session.id }));
         return;
       }
-      const result = await client.request('settleSession', {
-        sessionId: session.id,
-        confirmActive: false,
-      });
-      if (!result.ok && result.error.code === 'SETTLE_CONFIRM_REQUIRED') {
-        Alert.alert(
-          'Settle active session?',
-          'This marks the session settled without stopping its running terminals.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            {
-              text: 'Settle',
-              onPress: () =>
-                act(() =>
-                  run(
-                    client.request('settleSession', { sessionId: session.id, confirmActive: true }),
-                  ),
-                ),
-            },
-          ],
-        );
-      } else {
-        if (!result.ok) throw new Error(result.error.message);
-        await model.refresh(client);
-      }
+      await run(client.request('settleSession', { sessionId: session.id, confirmActive: false }));
     };
     setMenu({
       title: session.title,

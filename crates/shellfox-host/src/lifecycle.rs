@@ -127,6 +127,13 @@ impl Host {
     /// The token is an in-process trusted-adapter capability, never a remote RPC method.
     /// Failure preserves the token and registrations so callers can retry or cancel.
     pub fn commit_close(&self, token: CleanupToken) -> Result<Snapshot> {
+        self.finish_close(token, None)
+    }
+    /// The same session cleanup as deletion, but keep the empty session.
+    pub fn commit_settlement(&self, token: CleanupToken, explicit: bool) -> Result<Snapshot> {
+        self.finish_close(token, Some(explicit))
+    }
+    fn finish_close(&self, token: CleanupToken, settlement: Option<bool>) -> Result<Snapshot> {
         let mut inner = self.lock()?;
         let pending = inner
             .registry
@@ -136,6 +143,7 @@ impl Host {
         let target = pending.target.clone();
         let revision = pending.revision;
         let terminals = pending.terminals.clone();
+        let mut last_ms = inner.registry.last_settlement_ms;
         let snapshot =
             self.update_locked(&mut inner, ChangeReason::Sessions, |data, registry| {
                 if data.state.revision != revision {
@@ -163,16 +171,31 @@ impl Host {
                         }
                         return Err(Error::new(
                             ErrorCode::CleanupRequired,
-                            "Owned cleanup must be confirmed before committing metadata deletion.",
+                            "Owned cleanup must be confirmed before committing a close.",
                         ));
                     }
                 }
-                match target {
-                    CloseTarget::Tab(id) => remove_tab(data, id)?,
-                    CloseTarget::Session(id) => remove_session(data, id),
+                match (target, settlement) {
+                    (CloseTarget::Tab(id), None) => remove_tab(data, id)?,
+                    (CloseTarget::Session(id), None) => remove_session(data, id),
+                    (CloseTarget::Session(id), Some(explicit)) => {
+                        last_ms =
+                            last_ms.max(activity_store::latest_settlement_ms(&data.sessions)?);
+                        let session = data.session_mut(id)?;
+                        session.tabs.clear();
+                        activity_store::apply_settlement(session, &mut last_ms, true, explicit)?;
+                        data.repair_selection();
+                    }
+                    (CloseTarget::Tab(_), Some(_)) => {
+                        return Err(Error::new(
+                            ErrorCode::Conflict,
+                            "Settlement requires a session cleanup token.",
+                        ))
+                    }
                 }
                 Ok(true)
             })?;
+        inner.registry.last_settlement_ms = last_ms;
         inner.registry.pending.remove(&token);
         Ok(snapshot)
     }

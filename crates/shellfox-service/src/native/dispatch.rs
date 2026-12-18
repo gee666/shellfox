@@ -96,9 +96,17 @@ impl crate::Service {
             NativeAction::TabCwd { tab, cwd } => {
                 NativeResponse::Snapshot(self.host().set_tab_cwd(tab, &cwd)?)
             }
-            NativeAction::SetSettled { session, settled } => {
-                NativeResponse::Snapshot(self.host().set_session_settled(session, settled)?)
-            }
+            NativeAction::SetSettled {
+                session,
+                settled: true,
+            } => NativeResponse::Snapshot(self.close_now(crate::close::CloseTarget::Settle {
+                session,
+                explicit: true,
+            })?),
+            NativeAction::SetSettled {
+                session,
+                settled: false,
+            } => NativeResponse::Snapshot(self.host().set_session_settled(session, false)?),
             NativeAction::ClearSessionError { session } => {
                 NativeResponse::Snapshot(self.acknowledge_session_error(session)?)
             }

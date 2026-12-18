@@ -1,4 +1,4 @@
-//! `shellfox session settle` with no ID, typed into a real host terminal: the
+//! `shellfox session inspect` with no ID, typed into a real host terminal: the
 //! tab's SHELLFOX_TERMINAL_MARKER selects its session, as in 0.9. Then
 //! `terminals write` refuses an occupied terminal unless --take.
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -57,7 +57,7 @@ async fn run(host: &Fixture, helper: &std::path::Path, digest: [u8; 32]) -> Resu
         .as_str()
         .context("tab id")?
         .to_owned();
-    let out = host.scratch.path().join("settled.json");
+    let out = host.scratch.path().join("inspect.json");
 
     // Attaching starts the shell; this client then holds its control.
     let client = LocalClient::connect(&host.data, helper, digest).await?;
@@ -73,7 +73,7 @@ async fn run(host: &Fixture, helper: &std::path::Path, digest: [u8; 32]) -> Resu
     };
     let mut line: Vec<String> = vec![quote(env!("CARGO_BIN_EXE_shellfox-cli"))];
     line.extend(
-        host.argv(&["session", "settle", "--json"])
+        host.argv(&["session", "inspect", "--json"])
             .iter()
             .map(|w| quote(w)),
     );
@@ -121,8 +121,6 @@ async fn run(host: &Fixture, helper: &std::path::Path, digest: [u8; 32]) -> Resu
         reply["ok"] == true && reply["value"]["id"] == id.as_str(),
         "{reply}"
     );
-    ensure!(reply["value"]["status"] == "settled", "{reply}");
-    ensure!(host.plain(&["session", "list"])?.contains("settled"));
 
     // The activity feed reports the shell as open shortly after it starts.
     let deadline = Instant::now() + Duration::from_secs(30);

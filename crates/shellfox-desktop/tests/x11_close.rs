@@ -95,8 +95,51 @@ fn closing_the_x11_window_quits_without_a_crash_or_a_relaunch() {
     let host = Host(&desktop);
     desktop.wait_registered(Some(&mut ui));
     desktop.forward(&["add", folder.to_str().unwrap()]);
+    let first = window();
+    wait_for_shell(&first, &folder, &mut ui);
+    // A login hangup isn't a window close. Make the shell do work while
+    // there is no UI, then check its identity after a fresh launch.
+    support::x11::type_line(
+        &first,
+        "echo $$ > before; while [ ! -f resume ]; do sleep 0.1; done; touch offline",
+    );
+    assert!(wait_until(&mut ui, Duration::from_secs(10), || folder
+        .join("before")
+        .exists()));
+    assert!(
+        shellfox_test_support::hidden_command("kill")
+            .args(["-HUP", &ui.0.id().to_string()])
+            .status()
+            .unwrap()
+            .success()
+    );
+    wait_exit(
+        &mut ui,
+        Duration::from_secs(30),
+        "SIGHUP did not end the UI",
+    );
+    assert!(ui.0.wait().unwrap().success());
+    std::fs::write(folder.join("resume"), "").unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while !folder.join("offline").exists() || desktop.registered() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Shell did not survive the UI hangup"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let mut ui = Ui(desktop.command(&[]).spawn().unwrap());
+    desktop.wait_registered(Some(&mut ui));
     let window = window();
     wait_for_shell(&window, &folder, &mut ui);
+    support::x11::type_line(
+        &window,
+        r#"test "$$" = "$(cat before)" && touch same-shell"#,
+    );
+    assert!(wait_until(&mut ui, Duration::from_secs(10), || folder
+        .join("same-shell")
+        .exists()));
+    assert_eq!(desktop.hosts_started(), 1);
     delete_window(&window);
     // The prompt holds the UI open; wait_until fails if it exits.
     wait_until(&mut ui, Duration::from_secs(3), || false);

@@ -287,6 +287,13 @@ describe('compact Sessions screen', () => {
     const calls = vi.mocked(host.client.request).mock.calls.filter(([method]) => method === 'createSession');
     expect(calls).toHaveLength(2); expect(calls[0][1]).not.toEqual(calls[1][1]);
   });
+  it('settles directly from the management menu and refreshes the host', async () => {
+    const host = machine(); const model = fixture([host]); render(ui(model));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Session 1' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Settle session' })); });
+    expect(host.client.request).toHaveBeenCalledWith('settleSession', { sessionId: session().id, confirmActive: false });
+    expect(model.refresh).toHaveBeenCalledWith(host.client);
+  });
   it('retains the management menu, environment editor, and pin action', async () => {
     const host = machine(); const model = fixture([host]); render(ui(model));
     fireEvent.click(screen.getByRole('button', { name: 'Manage Session 1' }));

@@ -117,7 +117,8 @@ fn start_and_discover(
                         deadline = Instant::now() + Duration::from_secs(30);
                         continue;
                     }
-                    (false, soon, Some(error))
+                    let until = discovery_deadline(&error, soon, deadline);
+                    (false, until, Some(error))
                 }
             };
         loop {
@@ -140,6 +141,15 @@ fn start_and_discover(
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
         }
+    }
+}
+
+/// A host can outlive its window lock. If it owns the directory, give
+/// discovery the full startup budget before reporting a competing host.
+fn discovery_deadline(error: &anyhow::Error, soon: Instant, deadline: Instant) -> Instant {
+    match StartupError::find(error) {
+        Some(StartupError::HostAlreadyRunning { .. }) => deadline,
+        _ => soon,
     }
 }
 

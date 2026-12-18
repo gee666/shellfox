@@ -143,7 +143,7 @@ fn sort_ranks_match_0_9_protocol_and_visible_dot_orders() {
 }
 
 #[test]
-fn inactivity_settles_without_closing_then_gives_a_full_delete_grace() {
+fn inactivity_settles_then_gives_a_full_delete_grace() {
     let settings = Settings {
         session_settle_hours: 1.0,
         session_delete_hours: 2.0,

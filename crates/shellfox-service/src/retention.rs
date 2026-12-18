@@ -1,7 +1,4 @@
-//! Automatic session lifecycle, as in 0.9. An unpinned session settles after
-//! `sessionSettleHours` without activity; a settled one is deleted, its
-//! terminals closed first, after `sessionDeleteHours` more. The owner sleeps
-//! until the earliest due time computed from the stored sessions.
+//! Automatic settlement closes all tabs and keeps the empty session until deletion.
 use crate::{
     activity::{
         integration::ActivityPersistence, ExpiryAction, SessionActivity, SessionAging,
@@ -41,7 +38,7 @@ pub(crate) struct Retention {
     /// one interval after a failed attempt.
     not_before_ms: u64,
     refresh: Option<Refresh>,
-    deleting: Option<mpsc::Receiver<anyhow::Result<Snapshot>>>,
+    closing: Option<mpsc::Receiver<anyhow::Result<Snapshot>>>,
 }
 impl Retention {
     pub(crate) fn new(now_ms: u64) -> Self {
@@ -50,7 +47,7 @@ impl Retention {
             due_ms: None,
             not_before_ms: now_ms.saturating_add(LIFECYCLE_INTERVAL_MS),
             refresh: None,
-            deleting: None,
+            closing: None,
         }
     }
     fn next_ms(&self) -> Option<u64> {
@@ -120,8 +117,12 @@ impl Service {
     /// When the owner must run the next sweep. None while a close or
     /// shutdown holds metadata; its end wakes the owner.
     pub(crate) fn retention_deadline(&self) -> Option<Instant> {
-        if self.stopping || self.metadata_closing || self.retention.deleting.is_some() {
+        if self.stopping || self.metadata_closing {
             return None;
+        }
+        // A session without live terminals can finish during the sweep itself.
+        if self.retention.closing.is_some() {
+            return Some(Instant::now());
         }
         let at = self.retention.next_ms()?;
         Some(
@@ -141,17 +142,17 @@ impl Service {
         if self.stopping || self.metadata_closing || self.ownership_lost.is_cancelled() {
             return;
         }
-        if let Some(deleting) = &self.retention.deleting {
-            match deleting.try_recv() {
+        if let Some(closing) = &self.retention.closing {
+            match closing.try_recv() {
                 Err(TryRecvError::Empty) => return,
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => {
-                    eprintln!("Automatic session deletion failed; it will retry: {error:#}");
+                    eprintln!("Automatic session cleanup failed; it will retry: {error:#}");
                     self.retention.retry_later(now_ms);
                 }
                 Err(TryRecvError::Disconnected) => self.retention.retry_later(now_ms),
             }
-            self.retention.deleting = None;
+            self.retention.closing = None;
         }
         let revision = self.host.revision();
         if self.retention.revision != Some(revision) {
@@ -204,33 +205,31 @@ impl Service {
             if !due.iter().any(|(due, _)| *due == id) {
                 continue;
             }
-            match action {
-                ExpiryAction::Settle => {
-                    if let Err(error) = self.host.settle_idle_session(id) {
-                        eprintln!("Automatic session settling failed; it will retry: {error}");
-                        self.retention.retry_later(now_ms);
-                    }
-                }
-                // One deletion at a time; the rest follow once it commits.
-                ExpiryAction::Delete if self.retention.deleting.is_none() => {
-                    let (send, receive) = mpsc::channel();
-                    self.retention.deleting = Some(receive);
-                    self.begin_close(
-                        CloseTarget::Session(id),
-                        Box::new(move |result| {
-                            let _ = send.send(result);
-                        }),
-                    );
-                }
-                _ => {}
-            }
+            let target = match action {
+                ExpiryAction::Settle => CloseTarget::Settle {
+                    session: id,
+                    explicit: false,
+                },
+                ExpiryAction::Delete => CloseTarget::Session(id),
+                ExpiryAction::None => continue,
+            };
+            // Recheck the remaining sessions after this close commits.
+            let (send, receive) = mpsc::channel();
+            self.retention.closing = Some(receive);
+            self.begin_close(
+                target,
+                Box::new(move |result| {
+                    let _ = send.send(result);
+                }),
+            );
+            break;
         }
         let next = self.retention_inputs().and_then(|(snapshot, settings)| {
             next_due(&snapshot.sessions, &settings, &self.activity.persistence)
         });
         self.retention.revision = Some(self.host.revision());
         self.retention.due_ms = next;
-        if self.retention.deleting.is_none() && next.is_some_and(|at| at <= now_ms) {
+        if self.retention.closing.is_none() && next.is_some_and(|at| at <= now_ms) {
             self.retention.retry_later(now_ms);
         }
     }

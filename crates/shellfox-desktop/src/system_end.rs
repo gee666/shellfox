@@ -1,8 +1,6 @@
-//! The OS ending the desktop: logout, shutdown, SIGTERM or SIGHUP from a
-//! service manager, or the display going away. As 0.9.x did, Shellfox then
-//! quits without asking and a desktop-started host stops with its shells, so
-//! the host neither keeps them nor relaunches the UI. Windows gets the same
-//! from WM_ENDSESSION (accessibility/windows_end_session.rs).
+//! On Linux, a display crash can end the entire graphical login, including
+//! signals to the UI. Only an explicit window close or Quit stops its host.
+//! macOS power-off and Windows WM_ENDSESSION still close the whole app.
 use crate::{app_host::AppHost, root::Root};
 use gpui::App;
 use std::{
@@ -17,9 +15,9 @@ use tokio::sync::oneshot;
 static ENDING: AtomicBool = AtomicBool::new(false);
 static ASKED: Mutex<Option<oneshot::Sender<()>>> = Mutex::new(None);
 
-/// The OS asked this UI to end.
+/// Whether the OS request authorizes closing the shells too.
 pub(crate) fn requested() -> bool {
-    ENDING.load(Ordering::SeqCst)
+    ENDING.load(Ordering::SeqCst) && !cfg!(target_os = "linux")
 }
 
 #[cfg(unix)]
@@ -34,8 +32,7 @@ fn request() {
     }
 }
 
-/// Closes the windows as an approved Quit once the OS asks. app_exit.rs stops
-/// the host if the app ends for an OS reason without having stopped it.
+/// A Linux session signal quits the UI without entering the window close path.
 pub(crate) fn watch(cx: &mut App) {
     let (sender, asked) = oneshot::channel();
     *ASKED.lock().unwrap_or_else(|error| error.into_inner()) = Some(sender);
@@ -43,6 +40,10 @@ pub(crate) fn watch(cx: &mut App) {
     let executor = cx.background_executor().clone();
     cx.spawn(async move |cx| {
         if asked.await.is_err() {
+            return;
+        }
+        if !requested() {
+            let _ = cx.update(crate::app_exit::quit);
             return;
         }
         let _ = cx.update(close_windows);
@@ -70,17 +71,12 @@ fn close_windows(cx: &mut App) {
 }
 
 /// Runs once as the app ends (app_exit.rs).
-/// `init_failed` means Shellfox quit on a startup error, not the OS.
-pub(crate) fn finish(host: &AppHost, init_failed: bool) {
-    let running = !host.is_external()
-        && !host.is_stopped().unwrap_or(true)
-        && !crate::host_process::quit_announced();
-    if !stops_host(
-        running,
-        requested(),
-        init_failed,
-        shellfox_service::desktop_session::ended,
-    ) {
+pub(crate) fn finish(host: &AppHost) {
+    if !requested()
+        || host.is_external()
+        || host.is_stopped().unwrap_or(true)
+        || crate::host_process::quit_announced()
+    {
         return;
     }
     let stopped = tokio::runtime::Builder::new_current_thread()
@@ -91,16 +87,6 @@ pub(crate) fn finish(host: &AppHost, init_failed: bool) {
     if let Err(error) = stopped {
         eprintln!("Shellfox host stop at session end failed: {error:#}");
     }
-}
-
-/// The event loop also ends when the display goes away, with no request.
-fn stops_host(
-    running: bool,
-    requested: bool,
-    init_failed: bool,
-    session_ended: impl FnOnce() -> bool,
-) -> bool {
-    running && (requested || !init_failed && session_ended())
 }
 
 #[cfg(target_os = "macos")]
@@ -114,31 +100,4 @@ fn listen() {
     signals::listen(request);
     #[cfg(target_os = "macos")]
     macos::listen(request);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::stops_host;
-    #[test]
-    fn only_an_os_end_stops_a_running_host() {
-        assert!(
-            stops_host(true, true, true, || false),
-            "a signal or power-off request"
-        );
-        assert!(
-            stops_host(true, false, false, || true),
-            "the display went away"
-        );
-        assert!(
-            !stops_host(true, false, false, || false),
-            "a crash-like end leaves the shells"
-        );
-        assert!(!stops_host(true, false, true, || panic!(
-            "a startup error is not checked"
-        )));
-        assert!(
-            !stops_host(false, true, false, || true),
-            "stopped, quitting or `host run`"
-        );
-    }
 }
