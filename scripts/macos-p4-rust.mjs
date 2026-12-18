@@ -298,7 +298,9 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
     await press('Select session P4 peer A');
     // A transport failure after the listener cycle may re-pair the peer while the
     // draft is hidden. Files then keeps the draft off the new connection instead.
-    const retired = rows => named(rows, 'Discard old draft and switch Files');
+    // The retired panel also shows while the reselected tab attaches; only the
+    // revalidated conflict offers Resume draft, so wait for that settled state.
+    const retired = rows => named(rows, 'Resume draft');
     const returned = await eventually('draft returned to its source', tree,
       rows => retired(rows) || named(rows, 'File contents')?.value === draft);
     if (retired(returned)) {

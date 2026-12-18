@@ -24,6 +24,9 @@ pub(super) enum Control {
     Upload,
     Download,
     CancelTransfer,
+    ResumeDraft,
+    CancelOriginal,
+    DiscardDraft,
 }
 
 impl Control {
@@ -46,7 +49,7 @@ impl Control {
         Self::CancelTransfer,
     ];
 
-    fn key(self) -> &'static str {
+    pub(super) fn key(self) -> &'static str {
         match self {
             Self::Browse => "files/browse",
             Self::SubmitPath => "files/submit-path",
@@ -64,6 +67,9 @@ impl Control {
             Self::Upload => "files/upload",
             Self::Download => "files/download",
             Self::CancelTransfer => "files/cancel-transfer",
+            Self::ResumeDraft => "files/resume-draft",
+            Self::CancelOriginal => "files/cancel-original",
+            Self::DiscardDraft => "files/discard-draft",
         }
     }
 
@@ -105,9 +111,11 @@ impl Root {
         if !matches!(action.kind, SemanticActionKind::Click)
             || self.settings.open
             || self.dialogs.current.is_some()
-            || !self.files_source_current()
         {
             return false;
+        }
+        if !self.files_source_current() {
+            return self.handle_retired_files_control(action, cx);
         }
         let Some(files) = self
             .files

@@ -13,6 +13,7 @@ use controls::Control;
 pub(crate) mod confirmation;
 mod document;
 pub(super) mod picker;
+mod retired;
 mod transfer_view;
 
 fn control(
@@ -176,18 +177,7 @@ impl Root {
             return div().into_any_element();
         };
         if !self.files_source_current() {
-            return div().p(px(8.)).flex().flex_col().gap(px(6.))
-                .child("Document source retired. The original draft is retained; it will not be saved to the selected source.")
-                .when_some(files.document_error.clone(), |panel, error| panel.child(error))
-                .when(self.can_resume_file_draft(cx), |panel| {
-                    panel.child(
-                        text_button("resume-file-draft", "Resume draft", palette)
-                            .on_click(cx.listener(|root, _, _, cx| root.resume_file_draft(cx))),
-                    )
-                })
-                .when(files.busy(),|panel|panel.child(text_button("cancel-retired-files","Cancel original operation",palette).on_click(cx.listener(|root,_,_,cx|root.cancel_file_operation(cx)))))
-                .when(!files.busy(),|panel|panel.child(text_button("discard-retired-files","Discard old draft and switch Files",palette).on_click(cx.listener(|root,_,_,cx|root.discard_retired_files(cx)))))
-                .into_any_element();
+            return self.retired_files_panel(files, palette, cx);
         }
         let narrow = self.files_narrow(window);
         let width = self.files_width(files, window);
