@@ -29,26 +29,32 @@ test('waits for the owned window after a transient accessibility failure', async
   assert.equal(reads, 2);
 });
 
-/** A panel whose Go To sheet takes `delay` reads to open and whose Return
- * either selects the typed file (Open enabled) or opens it directly. */
-function goToPanel(file, { delay = 0, opensDirectly = false } = {}) {
-  const state = { log: [], sheet: false, reads: 0, text: '', selected: false, visible: true };
+/** A panel whose Go To sheet takes `focusDelay` reads to focus its field and
+ * `resolveDelay` reads to resolve a new value into its "path" list. Return
+ * either selects the resolved file (Open enabled) or opens it directly. */
+function goToPanel(file, { focusDelay = 0, resolveDelay = 0, opensDirectly = false } = {}) {
+  const state = { log: [], sheet: false, reads: 0, text: '/Users/runner/tmp', resolved: '/Users/runner/tmp',
+    sinceSet: 0, selected: false, visible: true };
   const search = { role: 'AXTextField', subrole: 'AXSearchField', focused: false, value: '' };
   const action = (name, ...values) => {
     if (name === 'dialogs') {
       if (!state.visible) return [];
-      const field = state.sheet && ++state.reads > delay
-        ? [{ role: 'AXTextField', focused: true, value: state.text }] : [];
-      return [openPanel, cancel, search, ...field, { role: 'AXButton', title: 'Open', enabled: state.selected }];
+      if (!state.sheet || ++state.reads <= focusDelay) {
+        return [openPanel, cancel, search, { role: 'AXButton', title: 'Open', enabled: state.selected }];
+      }
+      if (state.text !== state.resolved && ++state.sinceSet > resolveDelay) state.resolved = state.text;
+      const names = state.resolved.split('/').filter(Boolean).map(value => ({ role: 'AXStaticText', value }));
+      return [openPanel, cancel, search, { role: 'AXSheet' }, { role: 'AXTextField', focused: true, value: state.text },
+        { role: 'AXStaticText', value: 'Go to:' }, { role: 'AXList', description: 'path' }, ...names,
+        { role: 'AXButton', title: 'Open', enabled: false }];
     }
     state.log.push([name, ...values]);
     if (name === 'dialog-key' && values[0] === 5) state.sheet = true;
-    else if (name === 'dialog-key' && values[0] === 0) state.text = '';
-    else if (name === 'dialog-type') {
-      assert.ok(state.sheet && state.reads > delay, 'typed before the Go To field had focus');
-      state.text += values[0];
+    else if (name === 'dialog-set-text') {
+      assert.ok(state.sheet && state.reads > focusDelay, 'set before the Go To field had focus');
+      state.text = values[0];
     } else if (name === 'dialog-key' && values[0] === 36) {
-      assert.equal(state.text, file);
+      assert.equal(state.resolved, file, 'Return pressed before the sheet resolved the file');
       state.sheet = false;
       if (opensDirectly) state.visible = false;
       else state.selected = true;
@@ -61,17 +67,17 @@ function goToPanel(file, { delay = 0, opensDirectly = false } = {}) {
   return { state, picker: nativePicker(action) };
 }
 
-test('chooses a file by path through the Go To sheet and presses Open', async () => {
-  const file = '/runner/upload/fixture.bin';
-  const { state, picker } = goToPanel(file, { delay: 2 });
+test('chooses a file through the Go To sheet once it resolved that file, then presses Open', async () => {
+  const file = '/Users/runner/upload/fixture.bin';
+  const { state, picker } = goToPanel(file, { focusDelay: 2, resolveDelay: 2 });
   await picker.choose(file);
   assert.equal(state.visible, false);
-  assert.deepEqual(state.log, [['dialog-key', 5, 'cs'], ['dialog-key', 0, 'c'], ['dialog-type', file],
-    ['dialog-key', 36, '-'], ['press', 'Open']]);
+  assert.deepEqual(state.log, [['dialog-key', 5, 'cs'], ['dialog-set-text', file], ['dialog-key', 36, '-'],
+    ['press', 'Open']]);
 });
 
 test('accepts a panel that opens the Go To file directly', async () => {
-  const file = '/runner/upload/fixture.bin';
+  const file = '/Users/runner/upload/fixture.bin';
   const { state, picker } = goToPanel(file, { opensDirectly: true });
   await picker.choose(file);
   assert.equal(state.visible, false);

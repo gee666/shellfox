@@ -21,7 +21,7 @@ export async function eventually(label, read, predicate, ms = 20_000) {
 
 const label = row => row.title || row.description;
 // macOS virtual key codes.
-const keys = { a: 0, g: 5, return: 36 };
+const keys = { g: 5, return: 36 };
 
 export function nativePicker(action) {
   const read = () => action('dialogs');
@@ -43,14 +43,30 @@ export function nativePicker(action) {
   };
   const goTo = rows => rows.find(row => row.focused === true && ['AXTextField', 'AXComboBox'].includes(row.role) &&
     row.subrole !== 'AXSearchField');
+  // The Go To sheet shows what Return will open as a "path" list of names.
+  const resolved = rows => {
+    const start = rows.findIndex(row => row.role === 'AXList' && row.description === 'path');
+    const names = [];
+    for (const row of start < 0 ? [] : rows.slice(start + 1)) {
+      if (row.role !== 'AXStaticText') break;
+      names.push(row.value);
+    }
+    return names;
+  };
   // Clicking a file row depends on the view mode, scrolling and on the pointer
-  // reaching the panel. The Go To sheet (Cmd-Shift-G) selects a file by path.
+  // reaching the panel, and synthetic typing into the Go To sheet (Cmd-Shift-G)
+  // drops characters. Set its field through accessibility instead and press
+  // Return only once the sheet has resolved that exact file.
   const choose = async file => {
+    const parts = file.split('/').filter(Boolean);
     action('dialog-key', keys.g, 'cs');
     await eventually('native Go To field focused', read, rows => Boolean(goTo(rows)));
-    action('dialog-key', keys.a, 'c');
-    action('dialog-type', file);
-    await eventually(`native Go To field holds ${file}`, read, rows => goTo(rows)?.value === file);
+    action('dialog-set-text', file);
+    await eventually(`native Go To resolved ${file}`, read, rows => {
+      const names = resolved(rows);
+      return goTo(rows)?.value === file && names.length > 0 &&
+        names.every((name, index) => name === parts[parts.length - names.length + index]);
+    });
     action('dialog-key', keys.return, '-');
     // AppKit either selects the file in the panel or opens it directly.
     const rows = await eventually(`native picker selected ${path.basename(file)}`, read,

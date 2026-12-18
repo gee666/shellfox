@@ -122,41 +122,32 @@ func editTextControl(_ window: AXUIElement, _ name: String, value: String?) thro
     }
 }
 
-/// Keyboard input for the owned native picker, posted through WindowServer to
-/// the key window. AppKit may host the panel in its own process, so either it
-/// or the fixture must be frontmost.
+/// Posts a key chord through WindowServer to the native picker's key window.
+/// AppKit may host the panel in its own process, so either it or the fixture
+/// must be frontmost.
 @MainActor
-func dialogInput(_ owner: pid_t, _ args: ArraySlice<String>, text: Bool) throws {
+func dialogKey(_ owner: pid_t, _ args: ArraySlice<String>) throws {
     guard let dialog = nativeDialogs(owner).last else { throw ProbeError("No owned native picker") }
     var modalPID: pid_t = 0
     guard AXUIElementGetPid(dialog, &modalPID) == .success, modalPID > 1 else {
         throw ProbeError("No native modal attached to the owned application")
     }
     try requireFrontmost([owner, modalPID])
-    if !text { return try key(owner, args, throughWindowServer: true) }
-    guard args.count == 1, let value = args.first else { throw ProbeError("Expected one text argument") }
-    try typeText(value)
+    try key(owner, args, throughWindowServer: true)
 }
 
-/// Types text as Unicode keyboard events, so the keyboard layout does not matter.
-private func typeText(_ text: String) throws {
-    let source = CGEventSource(stateID: .hidSystemState)
-    // One keyboard event carries at most 20 UTF-16 units; never split a character.
-    var chunks = [[UniChar]]()
-    for character in text {
-        let units = Array(String(character).utf16)
-        if let last = chunks.last, last.count + units.count <= 20 { chunks[chunks.count - 1] += units }
-        else { chunks.append(units) }
-    }
-    for chunk in chunks {
-        for down in [true, false] {
-            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else {
-                throw ProbeError("Could not create keyboard event")
-            }
-            event.flags = []
-            event.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: chunk)
-            event.post(tap: .cghidEventTap)
-        }
+/// Sets the focused text field of the native picker (not its search field)
+/// through accessibility. Rapid synthetic typing there drops characters.
+func setDialogText(_ owner: pid_t, _ value: String) throws {
+    let dialogs = nativeDialogs(owner)
+    guard let field = findAX(dialogs, { element in
+        let role: String? = attribute(element, kAXRoleAttribute)
+        let subrole: String? = attribute(element, kAXSubroleAttribute)
+        let focused: Bool? = attribute(element, kAXFocusedAttribute)
+        return (role == kAXTextFieldRole || role == kAXComboBoxRole) && subrole != kAXSearchFieldSubrole && focused == true
+    }) else { throw ProbeError("No focused text field in the owned native picker") }
+    guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value as CFString) == .success else {
+        throw ProbeError("Could not set the native picker text field")
     }
 }
 
