@@ -136,47 +136,40 @@ func dialogKey(_ owner: pid_t, _ args: ArraySlice<String>) throws {
     try key(owner, args, throughWindowServer: true)
 }
 
-/// Sets the focused text field of the native picker (not its search field)
-/// through accessibility. Rapid synthetic typing there drops characters.
-func setDialogText(_ owner: pid_t, _ value: String) throws {
-    let dialogs = nativeDialogs(owner)
-    guard let field = findAX(dialogs, { element in
+private func focusedDialogText(_ owner: pid_t) throws -> AXUIElement {
+    guard let field = findAX(nativeDialogs(owner), { element in
         let role: String? = attribute(element, kAXRoleAttribute)
         let subrole: String? = attribute(element, kAXSubroleAttribute)
         let focused: Bool? = attribute(element, kAXFocusedAttribute)
         return (role == kAXTextFieldRole || role == kAXComboBoxRole) && subrole != kAXSearchFieldSubrole && focused == true
     }) else { throw ProbeError("No focused text field in the owned native picker") }
-    guard AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, value as CFString) == .success else {
+    return field
+}
+
+/// Sets the focused text field of the native picker (not its search field)
+/// through accessibility. Rapid synthetic typing there drops characters.
+func setDialogText(_ owner: pid_t, _ value: String) throws {
+    guard AXUIElementSetAttributeValue(try focusedDialogText(owner), kAXValueAttribute as CFString,
+                                       value as CFString) == .success else {
         throw ProbeError("Could not set the native picker text field")
     }
 }
 
-@MainActor
-private func clickDialogPoint(_ owner: pid_t, _ dialog: AXUIElement, _ target: CGRect) throws {
-    var modalPID: pid_t = 0
-    guard AXUIElementGetPid(dialog, &modalPID) == .success, modalPID > 1 else {
-        throw ProbeError("No native modal attached to the owned application")
+/// Confirms the focused picker text field (AXConfirm, the accessibility Return).
+/// Posted key events can miss the out-of-process panel when it is not key.
+func confirmDialogText(_ owner: pid_t) throws {
+    let result = AXUIElementPerformAction(try focusedDialogText(owner), kAXConfirmAction as CFString)
+    guard result == .success else {
+        throw ProbeError("AXConfirm on the native picker text field failed with \(result.rawValue)")
     }
-    try click(owner, [String(Double(target.midX)), String(Double(target.midY))][...], dialog, modal: modalPID)
 }
 
+/// AXPress, never a posted click: posted mouse events can miss the
+/// out-of-process AppKit panels. Callers verify the outcome, because a press
+/// that opens a modal sheet (Save -> Replace) may report a timeout.
 @MainActor
 func pressControl(_ owner: pid_t, _ name: String, modal: Bool) throws {
     let dialogs = modal ? nativeDialogs(owner) : []
-    if name == "Save", let dialog = dialogs.last {
-        guard let button = findAX([dialog], { element in
-            let role: String? = attribute(element, kAXRoleAttribute)
-            guard role == kAXButtonRole else { return false }
-            let title: String? = attribute(element, kAXTitleAttribute)
-            let enabled: Bool? = attribute(element, kAXEnabledAttribute)
-            return title == name && enabled == true
-        }), let target = rectangle(button) else {
-            throw ProbeError("No enabled Save button in the owned native dialog")
-        }
-        // AXPress can wait for the overwrite sheet it just opened. Send one click instead.
-        try clickDialogPoint(owner, dialog, target)
-        return
-    }
     var queue = modal ? dialogs : ownedWindows(owner)
     var visited = 0
     var failure: AXError?
@@ -262,7 +255,7 @@ func key(_ owner: pid_t, _ args: ArraySlice<String>, throughWindowServer: Bool =
 }
 
 @MainActor
-func click(_ owner: pid_t, _ args: ArraySlice<String>, _ window: AXUIElement, modal: pid_t? = nil) throws {
+func click(_ owner: pid_t, _ args: ArraySlice<String>, _ window: AXUIElement) throws {
     let values = try args.map(number)
     guard values.count == 2 else { throw ProbeError("Expected x y") }
     let point = CGPoint(x: values[0], y: values[1])
@@ -276,11 +269,10 @@ func click(_ owner: pid_t, _ args: ArraySlice<String>, _ window: AXUIElement, mo
               let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return false }
         return frame.contains(point)
     }
-    let allowed = [owner] + (modal.map { [$0] } ?? [])
-    guard let targetPID = target?[kCGWindowOwnerPID as String] as? pid_t, allowed.contains(targetPID) else {
+    guard let targetPID = target?[kCGWindowOwnerPID as String] as? pid_t, targetPID == owner else {
         throw ProbeError("The owned fixture is not the topmost window at the click position")
     }
-    try requireFrontmost(allowed)
+    try requireFrontmost([owner])
     let source = CGEventSource(stateID: .hidSystemState)
     // Let WindowServer translate screen coordinates into AppKit window coordinates.
     for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {

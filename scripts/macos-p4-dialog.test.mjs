@@ -30,7 +30,7 @@ test('waits for the owned window after a transient accessibility failure', async
 });
 
 /** A panel whose Go To sheet takes `focusDelay` reads to focus its field and
- * `resolveDelay` reads to resolve a new value into its "path" list. Return
+ * `resolveDelay` reads to resolve a new value into its "path" list. Confirm
  * either selects the resolved file (Open enabled) or opens it directly. */
 function goToPanel(file, { focusDelay = 0, resolveDelay = 0, opensDirectly = false } = {}) {
   const state = { log: [], sheet: false, reads: 0, text: '/Users/runner/tmp', resolved: '/Users/runner/tmp',
@@ -53,8 +53,8 @@ function goToPanel(file, { focusDelay = 0, resolveDelay = 0, opensDirectly = fal
     else if (name === 'dialog-set-text') {
       assert.ok(state.sheet && state.reads > focusDelay, 'set before the Go To field had focus');
       state.text = values[0];
-    } else if (name === 'dialog-key' && values[0] === 36) {
-      assert.equal(state.resolved, file, 'Return pressed before the sheet resolved the file');
+    } else if (name === 'dialog-confirm') {
+      assert.equal(state.resolved, file, 'confirmed before the sheet resolved the file');
       state.sheet = false;
       if (opensDirectly) state.visible = false;
       else state.selected = true;
@@ -72,7 +72,7 @@ test('chooses a file through the Go To sheet once it resolved that file, then pr
   const { state, picker } = goToPanel(file, { focusDelay: 2, resolveDelay: 2 });
   await picker.choose(file);
   assert.equal(state.visible, false);
-  assert.deepEqual(state.log, [['dialog-key', 5, 'cs'], ['dialog-set-text', file], ['dialog-key', 36, '-'],
+  assert.deepEqual(state.log, [['dialog-key', 5, 'cs'], ['dialog-set-text', file], ['dialog-confirm'],
     ['press', 'Open']]);
 });
 
@@ -100,4 +100,24 @@ test('verifies the real overwrite sheet when AppKit does not acknowledge Save', 
   await picker.save(name);
   await picker.replace(true);
   assert.equal(step, 'closed');
+});
+
+test('declining the overwrite sheet cancels the sheet, then the Save panel', async () => {
+  const name = 'fixture.txt';
+  const savePanel = [{ role: 'AXWindow', title: 'Save' }, { role: 'AXTextField', value: name }, cancel];
+  let step = 'save';
+  const presses = [];
+  const picker = nativePicker((action, value) => {
+    if (action === 'dialogs') {
+      if (step === 'confirm') return [...savePanel, { role: 'AXButton', title: 'Replace' }];
+      return step === 'closed' ? [] : savePanel;
+    }
+    assert.equal(action, 'press');
+    presses.push(value);
+    if (value === 'Save') step = 'confirm';
+    else step = step === 'confirm' ? 'panel' : 'closed';
+  });
+  await picker.save(name);
+  await picker.replace(false);
+  assert.deepEqual(presses, ['Save', 'Cancel', 'Cancel']);
 });

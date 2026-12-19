@@ -146,6 +146,7 @@ private struct WindowProbe {
             case "dialog-set-text":
                 guard values.count == 1, let text = values.first else { throw ProbeError("Expected one text value") }
                 try setDialogText(owner, text); return
+            case "dialog-confirm": try confirmDialogText(owner); return
             case "activate":
                 guard app.activate(options: []) else { throw ProbeError("Could not activate the owned app") }
                 return

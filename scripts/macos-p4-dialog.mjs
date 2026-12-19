@@ -21,7 +21,7 @@ export async function eventually(label, read, predicate, ms = 20_000) {
 
 const label = row => row.title || row.description;
 // macOS virtual key codes.
-const keys = { g: 5, return: 36 };
+const keys = { g: 5 };
 
 export function nativePicker(action) {
   const read = () => action('dialogs');
@@ -55,8 +55,8 @@ export function nativePicker(action) {
   };
   // Clicking a file row depends on the view mode, scrolling and on the pointer
   // reaching the panel, and synthetic typing into the Go To sheet (Cmd-Shift-G)
-  // drops characters. Set its field through accessibility instead and press
-  // Return only once the sheet has resolved that exact file.
+  // drops characters. Set its field through accessibility instead and confirm
+  // it (AXConfirm, not a posted Return) only once the sheet resolved that file.
   const choose = async file => {
     const parts = file.split('/').filter(Boolean);
     action('dialog-key', keys.g, 'cs');
@@ -67,7 +67,7 @@ export function nativePicker(action) {
       return goTo(rows)?.value === file && names.length > 0 &&
         names.every((name, index) => name === parts[parts.length - names.length + index]);
     });
-    action('dialog-key', keys.return, '-');
+    action('dialog-confirm');
     // AppKit either selects the file in the panel or opens it directly.
     const rows = await eventually(`native picker selected ${path.basename(file)}`, read,
       rows => rows.length === 0 || (!goTo(rows) && openEnabled(rows)));
