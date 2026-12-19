@@ -7,14 +7,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileHash, run } from './rust-package-common.mjs';
 import { marker, original, updated } from './macos-p4-fixture.mjs';
 import { eventually, nativePicker } from './macos-p4-dialog.mjs';
-import { exerciseTransfers, startTransfer } from './macos-p4-transfers.mjs';
-import { peerEnv, startRustPeer, viewerFlags } from './macos-p4-rust-peer.mjs';
+import { startTransfer } from './macos-p4-transfers.mjs';
+import { peerEnv, viewerFlags } from './macos-p4-rust-peer.mjs';
+import { named, observed, runPeerTransfers } from './macos-p4-rust-transfers.mjs';
 
 const keyboard = { a: 0, s: 1, z: 6, x: 7, c: 8, b: 11, e: 14,
   escape: 53, right: 124, up: 126 };
-const named = (tree, name) => tree.find(node => node.title === name || node.description === name ||
-  (node.role === 'AXStaticText' && node.value === name));
-const observed = (shot, value) => shot.lines.find(row => row.text.toLowerCase().includes(value.toLowerCase()));
 
 export async function runRust({ binary, cli, helper, testcontrol, project, dir, env, window, checkNetwork, section }) {
   const data = path.join(dir, 'host');
@@ -250,87 +248,8 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
     }
 
     assert.equal(section, 'transfers');
-    await press('Close file sidebar');
-    await node('File sidebar', value => !value);
-    peer = await startRustPeer({ cli, helper, testcontrol, env, parent: dir, viewerData: data });
-    await peer.connect();
-    await press('Select session P4 peer A');
-    await press('Files');
-    await go(peer.a, peer.a);
-    await exerciseTransfers({ parent: dir, home: env.HOME, remote: peer.a, picker, shot,
-      openUpload: () => transfer('Upload file'),
-      openDownload: () => transfer('Download selected file'),
-      async selectRemote(name) {
-        await go(path.join(peer.a, name), peer.a);
-        await shot('20-peer-binary', capture => observed(capture, 'Binary file'));
-      },
-      pressUpload: () => press('Upload file'),
-      waitUploading: () => node('Cancel transfer', value => value?.enabled === true),
-      cancelUpload: () => press('Cancel transfer'),
-      idle: () => node('Upload file', value => value?.enabled === true),
-    });
-    await go(path.join(peer.a, 'scope.txt'), peer.a);
-    // Every peer Files request so far, upload chunks and the lookups after the
-    // cancelled upload included, must answer within 2 s (the UI log names slower ones).
-    const slow = (await readFile(path.join(`${data}.logs`, 'ui.log'), 'utf8')).split('\n').filter(line => line.includes('Peer file request'));
-    assert.deepEqual(slow, [], 'Peer file requests answered slowly');
-    await focusEditor('Draft on peer A\n');
-    const draft = 'Unsaved P4 peer draft\n';
-    key('a', 'c');
-    action('paste', draft);
-    await editor(draft);
-    await press('Select session P4 peer B');
-    await go(peer.b, peer.b);
-    // Ordinary tabs on one peer share Files. Browsing B must keep A's draft.
-    await editor(draft);
-    assert.equal(await readFile(path.join(peer.b, 'scope.txt'), 'utf8'), 'Original on peer B\n');
-    await press('Local sessions');
-    await press('Select session P4 peer A');
-    await go(peer.a, peer.a);
-    await editor(draft);
-    const peerSession = 'Select session P4 peer A';
-    await node(peerSession);
-    await peer.cycleListener(async () => {
-      await eventually('desktop observed the stopped peer listener', tree,
-        rows => named(rows, 'Peer connection') && !named(rows, peerSession), 75_000);
-      await shot('24-peer-listener-offline');
-    });
-    await node(peerSession);
-    await editor(draft);
-    const savedPeerFile = path.join(peer.a, 'scope.txt');
-    assert.equal(await readFile(savedPeerFile, 'utf8'), 'Draft on peer A\n');
-    await shot('24-peer-draft-retained');
-    await press('Local sessions');
-    const external = 'Written by the isolated peer host while the draft was hidden\n';
-    await writeFile(savedPeerFile, external);
-    await press('Select session P4 peer A');
-    // A transport failure after the listener cycle may re-pair the peer while the
-    // draft is hidden. Files then keeps the draft off the new connection instead.
-    // The retired panel also shows while the reselected tab attaches; only the
-    // revalidated conflict offers Resume draft, so wait for that settled state.
-    const retired = rows => named(rows, 'Resume draft');
-    const returned = await eventually('draft returned to its source', tree,
-      rows => retired(rows) || named(rows, 'File contents')?.value === draft);
-    if (retired(returned)) {
-      await shot('25-peer-draft-conflict', capture => observed(capture, 'changed while disconnected'));
-      assert.equal(await readFile(savedPeerFile, 'utf8'), external);
-      await press('Discard old draft and switch Files');
-      await node('Folder path');
-      await press('Close file sidebar');
-    } else {
-      const conflict = rows => rows.some(row => [row.title, row.description, row.value].some(label =>
-        typeof label === 'string' && /changed on disk|file conflict/i.test(label)));
-      const visible = await eventually('draft revision checked after returning to the source', tree,
-        rows => conflict(rows) || named(rows, 'Save file')?.enabled);
-      if (!conflict(visible)) await press('Save file');
-      await eventually('conflict refused the stale draft', tree, conflict);
-      await shot('25-peer-draft-conflict');
-      assert.equal(await readFile(savedPeerFile, 'utf8'), external);
-      await press('Close file sidebar');
-      await press('Discard changes');
-    }
-    await node('File sidebar', value => !value);
-    await press('Local sessions');
+    await runPeerTransfers({ cli, helper, testcontrol, env, dir, data, picker, action, tree, key,
+      press, node, editor, focusEditor, go, shot, transfer, onPeer: started => { peer = started; } });
   } catch (error) {
     failure = error;
     try { action('capture', path.join(dir, 'last-screen.png')); } catch { /* Best effort. */ }
