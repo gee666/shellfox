@@ -54,6 +54,7 @@ pub use link_search::{
     LinkMemory, LinkQuery, LinkResolution, LINK_CHOICES, LINK_CONTEXT_BYTES, LINK_CONTEXT_LINES,
     LINK_DIRECTORIES,
 };
+pub use paths::home_relative;
 pub use read_result::ReadResult;
 pub use service::{FileService, NativeCommitFence};
 pub use transfer_contracts::*;

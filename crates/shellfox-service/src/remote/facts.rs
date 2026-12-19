@@ -1,6 +1,8 @@
 //! Bounded async fact collection from immutable owner evidence, never &Service.
 mod commands;
 #[cfg(test)]
+mod home_tests;
+#[cfg(test)]
 mod tests;
 use super::*;
 pub(super) use commands::requires_facts;

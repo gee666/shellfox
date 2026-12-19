@@ -2,7 +2,7 @@
 
 ## Using the panel
 
-The folder icon opens or hides Files. It starts in the selected session's working directory, or the host's home directory. Terminal file links open in the same panel, including source positions such as `#L12C3` and `:12:3`. The path entry is shared with the new-session folder picker.
+The folder icon opens or hides Files. It starts in the selected session's working directory, or the host's home directory. File requests may name `~` or `~/…`; the host resolves them to its own account home, so a phone or CLI never needs to know that path first. Terminal file links open in the same panel, including source positions such as `#L12C3` and `:12:3`. The path entry is shared with the new-session folder picker.
 
 ### Finding a linked file
 

@@ -84,6 +84,17 @@ fn run(host: &Fixture) -> Result<()> {
     )?;
     ensure!(missing.1["error"]["code"] == "NOT_FOUND", "{:?}", missing.1);
 
+    // `~` names the host account's home, with or without a session.
+    let home = std::fs::canonicalize(std::env::home_dir().context("home")?)?;
+    for input in [
+        json!({ "path": "~" }),
+        json!({ "sessionId": id, "path": "~" }),
+    ] {
+        let listed = ok(host, "listFiles", input)?;
+        let path = listed["path"].as_str().context("path")?;
+        ensure!(std::fs::canonicalize(path)? == home, "{listed}");
+    }
+
     // A link printed under a folder header resolves through that folder.
     let render = project.join("out").join("render");
     std::fs::create_dir_all(&render)?;

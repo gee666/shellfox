@@ -1,8 +1,29 @@
 use super::{failure, host_error};
 use crate::Service;
 use shellfox_protocol::{self as wire, AppError, ErrorCode, SessionId, TabId};
-use shellfox_remote::{file_ops, Actor};
+use shellfox_remote::{capability_unavailable, file_ops, Actor};
 use std::path::Path;
+
+#[cfg(test)]
+mod tests;
+
+/// `~` and `~/…` name the host account's home for every client and file command.
+fn expand_home(path: &mut String, home: Option<&str>) -> Result<(), AppError> {
+    let Some(rest) = shellfox_files::home_relative(path) else {
+        return Ok(());
+    };
+    let home = home.ok_or_else(|| capability_unavailable("home directory"))?;
+    *path = if rest.is_empty() {
+        home.to_owned()
+    } else {
+        Path::new(home)
+            .join(rest)
+            .to_str()
+            .ok_or_else(|| failure(ErrorCode::Validation, "File path is not UTF-8."))?
+            .to_owned()
+    };
+    Ok(())
+}
 
 /// The session's directory and, for a tab, that tab's launch directory.
 fn launch_directories(
@@ -45,10 +66,12 @@ fn launch_directories(
 
 fn resolve_path(
     service: &Service,
+    home: Option<&str>,
     session: Option<SessionId>,
     tab: Option<TabId>,
     path: &mut String,
 ) -> Result<(), AppError> {
+    expand_home(path, home)?;
     let Some((session_cwd, tab_cwd)) = launch_directories(service, session, tab)? else {
         return Ok(());
     };
@@ -104,66 +127,116 @@ pub fn resolve_link(
 }
 pub fn list(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::ListFiles,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     file_ops::list(actor, &input.path)
 }
 pub fn read(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::ReadFile,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     file_ops::read(actor, &input.path)
 }
 pub fn write(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::files::WriteFile,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     file_ops::write(actor, &input)
 }
 pub fn directory(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::CreateDirectory,
-    home: Option<&str>,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     shellfox_remote::directories::create(actor, &input, home)
 }
 pub fn asset(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::ReadFileAsset,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     shellfox_remote::assets::read(actor, &input)
 }
 pub fn image(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut input: wire::WriteImageFile,
 ) -> Result<serde_json::Value, AppError> {
-    resolve_path(service, input.session_id, input.tab_id, &mut input.path)?;
+    resolve_path(
+        service,
+        home,
+        input.session_id,
+        input.tab_id,
+        &mut input.path,
+    )?;
     shellfox_remote::assets::write(actor, &input)
 }
 pub fn transfer(
     service: &Service,
+    home: Option<&str>,
     actor: &Actor,
     mut command: wire::RemoteCommand,
     transfers: &mut Option<shellfox_remote::RemoteTransfers>,
 ) -> Result<serde_json::Value, AppError> {
     match &mut command {
-        wire::RemoteCommand::BeginFileRead(input) => {
-            resolve_path(service, input.session_id, input.tab_id, &mut input.path)?
-        }
-        wire::RemoteCommand::BeginFileWrite(input) => {
-            resolve_path(service, input.session_id, input.tab_id, &mut input.path)?
-        }
+        wire::RemoteCommand::BeginFileRead(input) => resolve_path(
+            service,
+            home,
+            input.session_id,
+            input.tab_id,
+            &mut input.path,
+        )?,
+        wire::RemoteCommand::BeginFileWrite(input) => resolve_path(
+            service,
+            home,
+            input.session_id,
+            input.tab_id,
+            &mut input.path,
+        )?,
         _ => {}
     }
     transfers

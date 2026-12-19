@@ -48,17 +48,21 @@ pub(super) fn capabilities_only(command: &OwnerCommand) -> bool {
         | CreateSession(_)
         | AddTab(_)
         | ActivateSession(_) => true,
-        ListFiles(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        ReadFile(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        WriteFile(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        ReadFileAsset(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        WriteImageFile(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        BeginFileRead(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        BeginFileWrite(v) => v.session_id.is_some() || v.tab_id.is_some(),
-        CreateDirectory(v) => v.session_id.is_some() || v.tab_id.is_some(),
+        ListFiles(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        ReadFile(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        WriteFile(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        ReadFileAsset(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        WriteImageFile(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        BeginFileRead(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        BeginFileWrite(v) => file_facts(v.session_id, v.tab_id, &v.path),
+        CreateDirectory(v) => file_facts(v.session_id, v.tab_id, &v.path),
         ResolveFileLink(v) => v.session_id.is_some() || v.tab_id.is_some(),
         _ => false,
     }
+}
+/// A session scope needs its launch facts; a `~` path needs the collected host home.
+fn file_facts(session: Option<SessionId>, tab: Option<wire::TabId>, path: &str) -> bool {
+    session.is_some() || tab.is_some() || shellfox_files::home_relative(path).is_some()
 }
 pub(super) fn recollects_when_stale(command: &OwnerCommand) -> bool {
     use wire::RemoteCommand::*;

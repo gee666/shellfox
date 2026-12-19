@@ -29,6 +29,15 @@ impl Local<'_> {
         tab: Option<TabId>,
         path: String,
     ) -> Result<String> {
+        let path = match shellfox_files::home_relative(&path) {
+            Some("") => home()?,
+            Some(rest) => Path::new(&home()?)
+                .join(rest)
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| CliError::usage("File path is not UTF-8."))?,
+            None => path,
+        };
         let Some(id) = session else {
             if tab.is_some() {
                 return Err(CliError::usage("File tab requires a session."));

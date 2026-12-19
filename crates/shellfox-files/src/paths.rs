@@ -48,6 +48,15 @@ pub(crate) fn validate(path: &str) -> Result<()> {
     Ok(())
 }
 
+/// The part of a `~` or `~/…` path below the account home; `~\…` also on Windows.
+pub fn home_relative(path: &str) -> Option<&str> {
+    if path == "~" {
+        return Some("");
+    }
+    path.strip_prefix("~/")
+        .or_else(|| path.strip_prefix("~\\").filter(|_| cfg!(windows)))
+}
+
 /// Walks one component at a time from `dir`. Every component must be a real directory: a
 /// symlink, junction or other reparse point is refused, never followed. The name is opened
 /// twice and both handles must be the same object, so a swap during the walk is a conflict.

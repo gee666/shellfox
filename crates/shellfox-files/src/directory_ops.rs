@@ -81,10 +81,7 @@ impl FileService {
     pub fn resolve_location(&self, input: &Location, context: &FileContext) -> Result<Location> {
         self.require_path_resolution()?;
         paths::validate(&input.path)?;
-        let path = if input.path == "~"
-            || input.path.starts_with("~/")
-            || cfg!(windows) && input.path.starts_with("~\\")
-        {
+        let path = if let Some(rest) = paths::home_relative(&input.path) {
             let home = context.home.as_deref().ok_or_else(|| {
                 FileError::new(
                     ErrorCode::Unsupported,
@@ -95,7 +92,7 @@ impl FileService {
             if !Path::new(home).is_absolute() {
                 return Err(FileError::denied());
             }
-            Path::new(home).join(input.path.get(2..).unwrap_or(""))
+            Path::new(home).join(rest)
         } else if Path::new(&input.path).is_absolute() {
             PathBuf::from(&input.path)
         } else {
@@ -121,10 +118,7 @@ impl FileService {
         };
         if let Some(context) = context {
             self.resolve_location(&location, context)
-        } else if value == "~"
-            || value.starts_with("~/")
-            || cfg!(windows) && value.starts_with("~\\")
-        {
+        } else if paths::home_relative(value).is_some() {
             Err(FileError::new(
                 ErrorCode::Unsupported,
                 "Supply the host-authoritative home context.",

@@ -110,6 +110,9 @@ impl RemoteService<'_> {
             .map_err(host_error)?;
         checked(self.session(&snapshot, input.session_id)?)
     }
+    fn home(&self) -> Option<&str> {
+        self.state.home.as_ref().map(|home| home.cwd.as_str())
+    }
     fn preflight(&self, id: SessionId) -> Result<(), AppError> {
         self.session(&self.snapshot()?, id).map(|_| ())
     }
@@ -197,31 +200,26 @@ impl RemoteService<'_> {
             | BeginFileWrite(_)
             | WriteFileChunk(_)
             | FinishFileWrite(_)
-            | CancelFileTransfer(_)) => {
-                files::transfer(self.service, actor, command, &mut self.state.transfers)
-            }
-            ResolveDirectory(input) => shellfox_remote::directories::resolve(
-                actor,
-                &input,
-                self.state.home.as_ref().map(|home| home.cwd.as_str()),
-            ),
-            CompleteDirectory(input) => shellfox_remote::directories::complete(
-                actor,
-                &input,
-                self.state.home.as_ref().map(|home| home.cwd.as_str()),
-            ),
-            CreateDirectory(input) => files::directory(
+            | CancelFileTransfer(_)) => files::transfer(
                 self.service,
-                actor,
-                input,
                 self.state.home.as_ref().map(|home| home.cwd.as_str()),
+                actor,
+                command,
+                &mut self.state.transfers,
             ),
+            ResolveDirectory(input) => {
+                shellfox_remote::directories::resolve(actor, &input, self.home())
+            }
+            CompleteDirectory(input) => {
+                shellfox_remote::directories::complete(actor, &input, self.home())
+            }
+            CreateDirectory(input) => files::directory(self.service, self.home(), actor, input),
             ResolveFileLink(input) => files::resolve_link(self.service, actor, input),
-            ListFiles(input) => files::list(self.service, actor, input),
-            ReadFile(input) => files::read(self.service, actor, input),
-            ReadFileAsset(input) => files::asset(self.service, actor, input),
-            WriteImageFile(input) => files::image(self.service, actor, input),
-            WriteFile(input) => files::write(self.service, actor, input),
+            ListFiles(input) => files::list(self.service, self.home(), actor, input),
+            ReadFile(input) => files::read(self.service, self.home(), actor, input),
+            ReadFileAsset(input) => files::asset(self.service, self.home(), actor, input),
+            WriteImageFile(input) => files::image(self.service, self.home(), actor, input),
+            WriteFile(input) => files::write(self.service, self.home(), actor, input),
             RenameSession(input) => self.rename_session_metadata(input),
             RenameTab(input) => {
                 self.preflight(input.session_id)?;
