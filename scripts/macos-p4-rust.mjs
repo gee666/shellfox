@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from './child-process.mjs';
-import { createWriteStream } from 'node:fs';
+import { createWriteStream, writeFileSync } from 'node:fs';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -32,7 +32,17 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
   exited.catch(() => {});
   const action = (...args) => window(child.pid, binary, '--data-dir', data, ...args);
   const tree = () => action('tree');
-  const picker = nativePicker(action);
+  let pickerSteps = 0;
+  const picker = nativePicker(action, step => {
+    // Evidence only: a failed read or capture must not change the run.
+    const name = path.join(dir, `picker-${String(++pickerSteps).padStart(2, '0')}-${step}`);
+    const evidence = {};
+    for (const [key, read] of [['dialogs', () => action('dialogs')], ['window', tree]]) {
+      try { evidence[key] = read(); } catch (error) { evidence[key] = String(error); }
+    }
+    try { writeFileSync(`${name}.json`, JSON.stringify(evidence, null, 2)); } catch { /* Best effort. */ }
+    try { action('capture', `${name}.png`); } catch { /* Best effort. */ }
+  });
   const key = (id, modifiers = '-') => action('key', keyboard[id], modifiers);
   const click = ({ x, y }) => action('click', x, y);
   const node = (name, apply = value => Boolean(value)) => eventually(name,
@@ -254,10 +264,8 @@ export async function runRust({ binary, cli, helper, testcontrol, project, dir, 
         await go(path.join(peer.a, name), peer.a);
         await shot('20-peer-binary', capture => observed(capture, 'Binary file'));
       },
-      async startCancellationProbe() {
-        await press('Upload file');
-        await node('Cancel transfer', value => value?.enabled === true);
-      },
+      pressUpload: () => press('Upload file'),
+      waitUploading: () => node('Cancel transfer', value => value?.enabled === true),
       cancelUpload: () => press('Cancel transfer'),
       idle: () => node('Upload file', value => value?.enabled === true),
     });

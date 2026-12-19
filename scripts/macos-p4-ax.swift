@@ -122,48 +122,6 @@ func editTextControl(_ window: AXUIElement, _ name: String, value: String?) thro
     }
 }
 
-/// Posts a key chord through WindowServer to the native picker's key window.
-/// AppKit may host the panel in its own process, so either it or the fixture
-/// must be frontmost.
-@MainActor
-func dialogKey(_ owner: pid_t, _ args: ArraySlice<String>) throws {
-    guard let dialog = nativeDialogs(owner).last else { throw ProbeError("No owned native picker") }
-    var modalPID: pid_t = 0
-    guard AXUIElementGetPid(dialog, &modalPID) == .success, modalPID > 1 else {
-        throw ProbeError("No native modal attached to the owned application")
-    }
-    try requireFrontmost([owner, modalPID])
-    try key(owner, args, throughWindowServer: true)
-}
-
-private func focusedDialogText(_ owner: pid_t) throws -> AXUIElement {
-    guard let field = findAX(nativeDialogs(owner), { element in
-        let role: String? = attribute(element, kAXRoleAttribute)
-        let subrole: String? = attribute(element, kAXSubroleAttribute)
-        let focused: Bool? = attribute(element, kAXFocusedAttribute)
-        return (role == kAXTextFieldRole || role == kAXComboBoxRole) && subrole != kAXSearchFieldSubrole && focused == true
-    }) else { throw ProbeError("No focused text field in the owned native picker") }
-    return field
-}
-
-/// Sets the focused text field of the native picker (not its search field)
-/// through accessibility. Rapid synthetic typing there drops characters.
-func setDialogText(_ owner: pid_t, _ value: String) throws {
-    guard AXUIElementSetAttributeValue(try focusedDialogText(owner), kAXValueAttribute as CFString,
-                                       value as CFString) == .success else {
-        throw ProbeError("Could not set the native picker text field")
-    }
-}
-
-/// Confirms the focused picker text field (AXConfirm, the accessibility Return).
-/// Posted key events can miss the out-of-process panel when it is not key.
-func confirmDialogText(_ owner: pid_t) throws {
-    let result = AXUIElementPerformAction(try focusedDialogText(owner), kAXConfirmAction as CFString)
-    guard result == .success else {
-        throw ProbeError("AXConfirm on the native picker text field failed with \(result.rawValue)")
-    }
-}
-
 /// AXPress, never a posted click: posted mouse events can miss the
 /// out-of-process AppKit panels. Callers verify the outcome, because a press
 /// that opens a modal sheet (Save -> Replace) may report a timeout.

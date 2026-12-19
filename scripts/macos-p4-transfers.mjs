@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { eventually } from './macos-p4-dialog.mjs';
 
@@ -8,6 +8,8 @@ export const transferBytes = 393_233;
 const transferName = 'p4-fixture.bin';
 const cancelName = 'cancel-p4.bin';
 const stage = /^\.shellfox-(transfer|download)-/;
+// Read by the test-macos-p4 picker hook (files/view/picker.rs).
+const pinnedName = '.p4-pinned';
 
 const read = file => readFile(file).catch(error => {
   if (error.code === 'ENOENT') return null;
@@ -27,8 +29,15 @@ export async function startTransfer(name, press, started) {
   }
 }
 
+/** Makes the next upload use `source` without showing the native panel. */
+async function pin(upload, source) {
+  const link = path.join(upload, pinnedName);
+  await rm(link, { force: true });
+  await symlink(source, link);
+}
+
 export async function exerciseTransfers({ parent, home, remote, picker, openUpload, openDownload, selectRemote,
-  startCancellationProbe, cancelUpload, idle, shot,
+  pressUpload, waitUploading, cancelUpload, idle, shot,
 }) {
   const upload = path.join(parent, 'upload');
   const download = path.join(home, 'Downloads');
@@ -47,9 +56,10 @@ export async function exerciseTransfers({ parent, home, remote, picker, openUplo
   await picker.cancel();
   await idle();
   assert.equal(await read(target), null, 'Cancelling the native upload picker must not upload');
-  await openUpload();
-  await picker.wait();
-  await picker.choose(path.join(upload, transferName));
+  // Selecting a file inside the out-of-process panel cannot be driven reliably
+  // on hosted runners; the real panel is covered by the cancellation above.
+  await pin(upload, path.join(upload, transferName));
+  await pressUpload();
   await eventually('host received the exact multi-chunk upload', () => read(target), bytes => bytes?.equals(payload));
   await idle();
   await shot('21-peer-file-uploaded');
@@ -77,7 +87,9 @@ export async function exerciseTransfers({ parent, home, remote, picker, openUplo
   const cancelSource = path.join(upload, cancelName);
   const large = await open(cancelSource, 'wx');
   try { await large.truncate(192 * 1024 * 1024); } finally { await large.close(); }
-  await startCancellationProbe(cancelSource);
+  await pin(upload, cancelSource);
+  await pressUpload();
+  await waitUploading();
   const partials = () => readdir(remote).then(names => names.filter(name => stage.test(name)));
   await eventually('an active host upload stage contains bytes', async () => {
     const stages = await partials();

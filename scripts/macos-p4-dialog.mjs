@@ -20,10 +20,10 @@ export async function eventually(label, read, predicate, ms = 20_000) {
 }
 
 const label = row => row.title || row.description;
-// macOS virtual key codes.
-const keys = { g: 5 };
 
-export function nativePicker(action) {
+/** `record(step)` saves best-effort evidence after each picker action, so a
+ * failed run shows the panel state between steps. */
+export function nativePicker(action, record = () => {}) {
   const read = () => action('dialogs');
   const cancelButton = rows => rows.some(row => row.role === 'AXButton' && label(row) === 'Cancel');
   const dialog = rows => cancelButton(rows) && rows.some(row =>
@@ -36,68 +36,45 @@ export function nativePicker(action) {
     await eventually('native Open enabled', read, openEnabled, ms);
     try { action('press', 'Open'); }
     catch (error) {
+      record('open-pressed');
       await dismissed().catch(() => { throw error; });
       return;
     }
+    record('open-pressed');
     await dismissed();
   };
-  const goTo = rows => rows.find(row => row.focused === true && ['AXTextField', 'AXComboBox'].includes(row.role) &&
-    row.subrole !== 'AXSearchField');
-  // The Go To sheet shows what Return will open as a "path" list of names.
-  const resolved = rows => {
-    const start = rows.findIndex(row => row.role === 'AXList' && row.description === 'path');
-    const names = [];
-    for (const row of start < 0 ? [] : rows.slice(start + 1)) {
-      if (row.role !== 'AXStaticText') break;
-      names.push(row.value);
-    }
-    return names;
-  };
-  // Clicking a file row depends on the view mode, scrolling and on the pointer
-  // reaching the panel, and synthetic typing into the Go To sheet (Cmd-Shift-G)
-  // drops characters. Set its field through accessibility instead and confirm
-  // it (AXConfirm, not a posted Return) only once the sheet resolved that file.
-  const choose = async file => {
-    const parts = file.split('/').filter(Boolean);
-    action('dialog-key', keys.g, 'cs');
-    await eventually('native Go To field focused', read, rows => Boolean(goTo(rows)));
-    action('dialog-set-text', file);
-    await eventually(`native Go To resolved ${file}`, read, rows => {
-      const names = resolved(rows);
-      return goTo(rows)?.value === file && names.length > 0 &&
-        names.every((name, index) => name === parts[parts.length - names.length + index]);
-    });
-    action('dialog-confirm');
-    // AppKit either selects the file in the panel or opens it directly.
-    const rows = await eventually(`native picker selected ${path.basename(file)}`, read,
-      rows => rows.length === 0 || (!goTo(rows) && openEnabled(rows)));
-    if (rows.length) await confirmOpen();
-  };
   return {
-    wait: () => eventually('owned native file dialog', read, dialog, 60_000),
+    async wait() {
+      const rows = await eventually('owned native file dialog', read, dialog, 60_000);
+      record('shown');
+      return rows;
+    },
     visible: () => dialog(read()),
-    cancel: async () => { action('press', 'Cancel'); await dismissed(); },
-    choose,
+    cancel: async () => { action('press', 'Cancel'); record('cancel-pressed'); await dismissed(); },
     confirmOpen,
     async save(name) {
       // The collapsed AppKit save panel can hide the suffix. Verify the
       // actual path, including its extension, after confirming the save.
       await eventually('sanitize and prefill download filename', read, rows => rows.some(row =>
         row.role === 'AXTextField' && (row.value === name || (row.focused && row.value === path.parse(name).name))));
-      try { action('press', 'Save'); }
+      try { action('press', 'Save'); record('save-pressed'); }
       catch (error) {
+        record('save-press-failed');
         // AppKit can display the overwrite sheet without completing AXPress.
         await eventually('native Save opened the overwrite sheet', read, confirmation).catch(() => { throw error; });
       }
     },
     async replace(accept) {
       await eventually('native overwrite confirmation', read, confirmation);
+      record('replace-shown');
       if (accept) action('press', 'Replace');
       else {
         action('press', 'Cancel');
+        record('replace-declined');
         const remaining = await eventually('overwrite confirmation dismissed', read, rows => !confirmation(rows));
         if (dialog(remaining)) action('press', 'Cancel');
       }
+      record(accept ? 'replace-pressed' : 'save-cancelled');
       await dismissed();
     },
     dismissed,

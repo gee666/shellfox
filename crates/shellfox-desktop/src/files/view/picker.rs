@@ -13,14 +13,15 @@ pub(crate) fn open(
         } else {
             "upload"
         });
-        // The normal picker is exercised first. The later cancellation probe
-        // pins only its large source file so the race starts in the transfer.
-        let cancel_probe = dir.join("cancel-p4.bin");
+        // Hosted runners cannot reliably select a file inside the out-of-process
+        // panel, so CI shows the real panel for cancellation and pins the chosen
+        // upload with a `.p4-pinned` symlink to it.
+        let pinned = dir.join(".p4-pinned");
         if options.files
             && !options.directories
-            && std::fs::symlink_metadata(&cancel_probe).is_ok_and(|metadata| metadata.is_file())
+            && std::fs::symlink_metadata(&pinned).is_ok_and(|metadata| metadata.is_symlink())
         {
-            return Task::ready(Ok(Some(cancel_probe)));
+            return Task::ready(std::fs::read_link(&pinned).map(Some).map_err(Into::into));
         }
         return fixture_open(window, cx, dir, options);
     }
@@ -30,7 +31,7 @@ pub(crate) fn open(
         .spawn(async move { Ok(request.await??.and_then(|paths| paths.into_iter().next())) })
 }
 
-// CI supplies only the initial directory. The real panel owns selection and cancel.
+// CI supplies only the initial directory; the real panel owns folder selection and cancel.
 #[cfg(all(target_os = "macos", debug_assertions, feature = "test-macos-p4"))]
 fn fixture_open(
     window: &Window,

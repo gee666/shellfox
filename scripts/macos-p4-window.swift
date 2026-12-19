@@ -142,11 +142,6 @@ private struct WindowProbe {
                 let text = values.dropFirst().first
                 guard args[2] != "fill-text" || text != nil else { throw ProbeError("Missing text control value") }
                 try editTextControl(ownedWindow(owner), name, value: text); return
-            case "dialog-key": try dialogKey(owner, values); return
-            case "dialog-set-text":
-                guard values.count == 1, let text = values.first else { throw ProbeError("Expected one text value") }
-                try setDialogText(owner, text); return
-            case "dialog-confirm": try confirmDialogText(owner); return
             case "activate":
                 guard app.activate(options: []) else { throw ProbeError("Could not activate the owned app") }
                 return
