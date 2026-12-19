@@ -84,7 +84,9 @@ pub enum VictimKey {
         pid: u32,
         birth: u64,
     },
-    /// A process in a WSL distribution, carrying the tab's marker.
+    /// A process in a WSL distribution, carrying the tab's marker. Only
+    /// Windows has WSL; the victim rules still cover it everywhere.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Guest {
         target: GuestTarget,
         pid: u32,
