@@ -64,7 +64,7 @@ test('all packaging jobs verify pinned RustSec executables or build the locked t
     }
   }
   const check = installer.indexOf('fileHash(process.argv[1]) !== process.argv[2]');
-  assert.ok(check > 0 && check < installer.indexOf('tar -xzf') && check < installer.indexOf('unzip -qj'));
+  assert.ok(check > 0 && check < installer.indexOf('tar -xzf') && check < installer.indexOf('System32/tar.exe" -xf'));
   assert.match(installer, /export CC=clang CXX=clang\+\+; fi\s+cargo install cargo-audit --locked --version "\$version"/);
 });
 

@@ -25,7 +25,9 @@ if [[ -n "$sha" ]] && bash .github/scripts/retry-download.sh curl --proto '=http
   node --input-type=module -e "import { fileHash } from './scripts/rust-package-common.mjs';
     if (fileHash(process.argv[1]) !== process.argv[2]) throw Error('cargo-audit checksum mismatch')" "$archive" "$sha"
   if [[ "$ext" == zip ]]; then
-    unzip -qj "$archive" "$name/cargo-audit.exe" -d "$tools/bin"
+    # Git Bash has no unzip; Windows' own bsdtar reads zip archives.
+    "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$archive" -C "$tools" "$name/cargo-audit.exe"
+    mv "$tools/$name/cargo-audit.exe" "$tools/bin/"
   else
     tar -xzf "$archive" -C "$tools/bin" --strip-components=1 "$name/cargo-audit"
   fi
