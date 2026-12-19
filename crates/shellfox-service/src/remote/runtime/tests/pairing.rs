@@ -50,6 +50,9 @@ async fn connect(control: &RemoteControl) -> Uuid {
 #[tokio::test]
 async fn an_instantly_answering_peer_is_polled_at_most_once_per_floor() {
     let (_scratch, control, network, mut runtime) = ready().await;
+    // The floor counts from just before each request, the fake records a moment later.
+    // On a real clock a preempted thread shrinks the measured gap; a paused one can't.
+    tokio::time::pause();
     // After these instant replies the fake falls back to its blocking long
     // poll, so even a loop without a floor stops spinning.
     const INSTANT: usize = 5;
@@ -63,7 +66,7 @@ async fn an_instantly_answering_peer_is_polled_at_most_once_per_floor() {
     })
     .await
     .unwrap();
-    // A sleep never ends early, so every gap is at least the floor.
+    // Paused time only moves to the next timer, so every gap is at least the floor.
     let starts = network.poll_starts.lock().unwrap().clone();
     for pair in starts.windows(2) {
         assert!(pair[1] - pair[0] >= super::super::peers::MIN_POLL_INTERVAL);

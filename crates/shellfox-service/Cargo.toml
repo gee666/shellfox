@@ -51,6 +51,7 @@ zbus = { version = "=5.19.0", features = ["blocking-api"] }
 shellfox-test-support = { path = "../shellfox-test-support" }
 rusqlite = { version = "=0.41.0", features = ["bundled"] }
 shellfox-mobile = { path = "../shellfox-mobile" }
+tokio = { version = "1", features = ["test-util"] }
 
 [[bin]]
 name = "shellfox-test-supervisor"
