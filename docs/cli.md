@@ -233,6 +233,7 @@ shellfox host run
 shellfox host run --json
 shellfox host status --json
 shellfox host keep-awake on
+shellfox host resource-guard --json
 shellfox host stop --yes --json
 shellfox host service install
 shellfox host service install --startup
@@ -243,7 +244,7 @@ An existing desktop-owned or headless-owned host handles commands without openin
 
 `host run` stays in the foreground until stopped or signaled. With `--json`, it writes one readiness record and stays running; a later fatal error is a separate error record.
 
-A host that cannot start exits with code 3 and says what went wrong and what to do. With `--json`, the error record's `startup` object carries the stable `code`, its facts, `recovery` and `recoverable`. A data directory holding items Shellfox did not create is refused before any permission changes. On a terminal, `host run` lists them and asks whether to move them aside to `<data dir>-unexpected-<time>`, delete them, or quit. In scripts, start again with `--repair-data-dir=move` or `--repair-data-dir=delete` before the command. Either acts only on the items the refusal names. `host status` reports ownership mode, PID, start time and capabilities. `host stop` waits for shutdown and requires confirmation or `--yes`.
+A host that cannot start exits with code 3 and says what went wrong and what to do. With `--json`, the error record's `startup` object carries the stable `code`, its facts, `recovery` and `recoverable`. A data directory holding items Shellfox did not create is refused before any permission changes. On a terminal, `host run` lists them and asks whether to move them aside to `<data dir>-unexpected-<time>`, delete them, or quit. In scripts, start again with `--repair-data-dir=move` or `--repair-data-dir=delete` before the command. Either acts only on the items the refusal names. `host status` reports ownership mode, PID, start time and capabilities. `host resource-guard` reports the [resource guard](resource-guard.md)'s levels, recent actions and held messages. `host stop` waits for shutdown and requires confirmation or `--yes`.
 
 `host service` uses the installer shipped with either the desktop CLI or headless package. Linux uses systemd user services, macOS a LaunchAgent, and Windows a same-user limited Scheduled Task, not an SCM service. Without `--startup`, Windows installation is login autostart. The startup option requires elevated registration and uses the current account, never LocalSystem. See [headless deployment](headless.md) for boot-time, account, credential and network limitations. No test or ordinary status command installs OS startup.
 

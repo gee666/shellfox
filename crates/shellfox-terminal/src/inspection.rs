@@ -1,4 +1,5 @@
-//! Transient read-only evidence from this PTY's retained ownership boundary.
+//! Transient evidence from this PTY's retained ownership boundary, and a kill
+//! limited to verified members of it other than the tab's shell.
 //! No process text in this module implements Debug or Serialize.
 use std::ffi::OsString;
 
@@ -27,6 +28,8 @@ pub struct RawProcessEvidence {
     pub parent_pid: Option<u32>,
     pub memory_bytes: Option<u64>,
     pub started_ms: Option<u64>,
+    /// Cumulative bytes the process wrote, as the OS counts them.
+    pub written_bytes: Option<u64>,
 }
 pub struct RawOwnedEvidence {
     pub platform: InspectionPlatform,
@@ -99,6 +102,24 @@ impl InspectionCapability {
             Err(InspectionFailure::Unsupported)
         }
     }
+    /// Kills (SIGKILL / TerminateProcess) each target that is still a member of
+    /// this PTY's ownership boundary with exactly the given birth. Never the
+    /// tab's root shell or its supervisor. Returns the targets actually
+    /// signalled; the rest (gone, reused PID, outside the boundary) are skipped.
+    pub fn terminate(
+        &self,
+        targets: &[RawProcessIdentity],
+    ) -> Result<Vec<RawProcessIdentity>, InspectionFailure> {
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        {
+            self.0.terminate(targets)
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = targets;
+            Err(InspectionFailure::Unsupported)
+        }
+    }
     #[cfg(windows)]
     pub(crate) fn from_authenticated_child(
         job: windows_sys::Win32::Foundation::HANDLE,
@@ -111,8 +132,9 @@ impl InspectionCapability {
 }
 #[cfg(not(target_os = "linux"))]
 impl crate::PtySession {
-    /// Clones read-only handles already authenticated before READY. No PID lookup,
-    /// command-line read, worker wait, or process-control authority is exposed.
+    /// Clones handles already authenticated before READY. No PID lookup,
+    /// command-line read or worker wait happens here; the only process control
+    /// is `InspectionCapability::terminate`.
     pub fn inspection_capability(&self) -> Result<InspectionCapability, InspectionFailure> {
         #[cfg(windows)]
         {

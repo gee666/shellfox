@@ -126,6 +126,14 @@ impl RuntimeInspectionState {
                 .retain(|target| entries.values().any(|e| e.guest.as_ref() == Some(target)));
         }
     }
+    /// Where a WSL tab's processes run, or a Windows tab's nested `wsl`.
+    pub fn guest_target(&self, identity: Identity) -> Option<&GuestTarget> {
+        self.entries
+            .get(&identity.tab_id)
+            .filter(|entry| entry.identity == identity)?
+            .guest
+            .as_ref()
+    }
     /// Late completion of an older request cannot satisfy an expiry refresh.
     pub fn require_fresh(&mut self, identities: &[Identity], since_ms: u64) {
         for identity in identities.iter().take(MAX_WATCHES) {

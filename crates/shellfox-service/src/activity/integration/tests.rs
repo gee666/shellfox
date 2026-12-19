@@ -36,6 +36,7 @@ fn raw(identity: Identity) -> ProcessInspection {
                 parent_pid: None,
                 memory_bytes: None,
                 started_ms: None,
+                written_bytes: None,
             }],
         },
     }

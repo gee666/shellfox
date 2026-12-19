@@ -30,6 +30,7 @@ impl Root {
             close: close::CloseState::new(cx),
             semantics: semantics::Semantics::new(crate::desktop_windows::caption(cx).into()),
             power: power::PowerUi::default(),
+            resource_guard: Default::default(),
             update_ui: Default::default(),
             window_tracker: None,
             fixture: None,
@@ -130,6 +131,7 @@ impl Root {
                                             root.notifications.release(&Condition::Settings);
                                             let size = settings.history_page_size as usize;
                                             root.apply_history_page_size(size);
+                                            root.apply_resource_guard(settings.resource_guard.enabled, window, cx);
                                             root.refresh_snapshot(window, cx);
                                             root.refresh_catalog(window, cx);
                                         }

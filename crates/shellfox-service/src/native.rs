@@ -48,6 +48,8 @@ pub enum NativeAction {
     SessionRecords,
     ReadWindowState,
     ReadTabActivity,
+    /// The resource guard's levels, log and held messages.
+    ResourceGuard,
     SetVisibleSessions(shellfox_protocol::SetVisibleSessions),
     SaveWindowState(shellfox_core::window_state::WindowState),
     TerminalProfiles,
@@ -217,6 +219,7 @@ pub enum NativeResponse {
     SessionRecords(Vec<shellfox_protocol::SessionDto>),
     WindowState(Option<shellfox_core::window_state::WindowState>),
     TabActivity(Vec<crate::NativeTabActivity>),
+    ResourceGuard(Box<crate::resource_guard::ResourceGuardStatus>),
     Power(crate::power::PowerReport),
     TerminalProfiles(Box<crate::NativeLaunchCatalog>),
     TabStats(Vec<shellfox_protocol::TabStat>),

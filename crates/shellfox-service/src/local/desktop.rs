@@ -28,6 +28,7 @@ pub enum DesktopRequest {
     TabStats,
     ReadWindowState,
     ReadTabActivity,
+    ResourceGuard,
     SetVisibleSessions(shellfox_protocol::SetVisibleSessions),
     Provider(DesktopProviderRequest),
     SaveWindowState(WindowState),
@@ -124,7 +125,7 @@ macro_rules! native_actions {
         }
     };
 }
-native_actions!(Status, SessionRecords, TerminalProfiles, TabStats, ReadWindowState, ReadTabActivity, SetVisibleSessions: visibility, SaveWindowState: state,
+native_actions!(Status, SessionRecords, TerminalProfiles, TabStats, ReadWindowState, ReadTabActivity, ResourceGuard, SetVisibleSessions: visibility, SaveWindowState: state,
     Metadata: request, Settings: request, CreationRequestReceipt { request_id }, SelectTab { tab },
     SetSettled { session, settled }, ClearSessionError { session }, ChangedSince { revision },
     CloseTab { tab }, CloseTerminal: identity, DeleteSession { session }, Attach { tab, takeover }, Detach { tab, attachment },
@@ -161,6 +162,7 @@ pub enum DesktopReply {
     SessionRecords(Vec<shellfox_protocol::SessionDto>),
     WindowState(Option<WindowState>),
     TabActivity(Vec<crate::NativeTabActivity>),
+    ResourceGuard(Box<crate::resource_guard::ResourceGuardStatus>),
     TerminalProfiles(Box<NativeLaunchCatalog>),
     TabStats(Vec<shellfox_protocol::TabStat>),
     Snapshot(Snapshot),
@@ -193,6 +195,7 @@ impl TryFrom<NativeResponse> for DesktopReply {
             NativeResponse::SessionRecords(value) => Self::SessionRecords(value),
             NativeResponse::WindowState(value) => Self::WindowState(value),
             NativeResponse::TabActivity(value) => Self::TabActivity(value),
+            NativeResponse::ResourceGuard(value) => Self::ResourceGuard(value),
             NativeResponse::TerminalProfiles(value) => Self::TerminalProfiles(value),
             NativeResponse::TabStats(value) => Self::TabStats(value),
             NativeResponse::Snapshot(value) => Self::Snapshot(value),
@@ -227,6 +230,7 @@ impl From<DesktopReply> for NativeResponse {
             DesktopReply::SessionRecords(value) => Self::SessionRecords(value),
             DesktopReply::WindowState(value) => Self::WindowState(value),
             DesktopReply::TabActivity(value) => Self::TabActivity(value),
+            DesktopReply::ResourceGuard(value) => Self::ResourceGuard(value),
             DesktopReply::TerminalProfiles(value) => Self::TerminalProfiles(value),
             DesktopReply::TabStats(value) => Self::TabStats(value),
             DesktopReply::Snapshot(value) => Self::Snapshot(value),
@@ -266,6 +270,11 @@ impl Validate for DesktopReply {
                                 .as_deref()
                                 .is_none_or(|title| shellfox_core::validation::title(title).is_ok())
                     }),
+            ),
+            Self::ResourceGuard(status) => ensure(
+                status.resources.len() <= 256
+                    && status.log.len() <= 256
+                    && status.held.len() <= 1000,
             ),
             Self::Snapshot(snapshot) => crate::local_api::validate_snapshot(snapshot),
             Self::Settings(settings) => settings.validate().map_err(|_| ValidationError),

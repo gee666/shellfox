@@ -46,6 +46,8 @@ pub enum Action {
     HostStop,
     /// `host keep-awake [on|off]`; None reads it.
     KeepAwake(Option<bool>),
+    /// `host resource-guard`: levels, log and held messages.
+    ResourceGuard,
     Service {
         install: bool,
         startup: bool,
@@ -372,6 +374,7 @@ fn action(args: &[String], json: bool, remote: bool) -> Result<Action> {
         ["host", "status"] => Action::HostStatus,
         ["host", "stop"] => Action::HostStop,
         ["host", "keep-awake"] => Action::KeepAwake(None),
+        ["host", "resource-guard"] => Action::ResourceGuard,
         ["host", "keep-awake", state @ ("on" | "off")] => Action::KeepAwake(Some(*state == "on")),
         ["host", "service", "install"] => Action::Service {
             install: true,

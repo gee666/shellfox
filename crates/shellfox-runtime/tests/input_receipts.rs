@@ -310,3 +310,20 @@ fn authoritative_parser_replies_never_enter_the_user_prewrite_hook() {
     assert!(String::from_utf8_lossy(&host.output).contains("RUNTIME_QUERY_FINAL"));
     assert_eq!(observer.calls.load(Ordering::Relaxed), 0);
 }
+#[test]
+fn host_input_types_without_a_lease_or_an_activity_callback() {
+    let (mut host, observer) = host("--child-echo");
+    host.until(|h| String::from_utf8_lossy(&h.output).contains("RUNTIME_READY"));
+    let lease = host.lease;
+    for bytes in [b"from the host".to_vec(), b"\r".to_vec()] {
+        assert!(matches!(
+            host.request(Command::HostInput { bytes }).unwrap(),
+            Response::Applied
+        ));
+    }
+    host.until(|h| h.exited);
+    let text = String::from_utf8_lossy(&host.output);
+    assert!(text.contains("RUNTIME_ECHO=from the host"), "{text}");
+    assert_eq!(observer.calls.load(Ordering::Relaxed), 0);
+    assert_eq!(host.lease, lease, "control is unchanged");
+}

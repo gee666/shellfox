@@ -33,6 +33,8 @@ impl Service {
             step(self, Step::Retention);
             self.pump_retention();
             self.pump_uploads();
+            step(self, Step::ResourceGuard);
+            self.pump_resource_guard();
         }
         step(self, Step::Frames);
         self.native_capture_frames();

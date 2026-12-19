@@ -157,7 +157,8 @@ fn merge(target: &mut SettingsPatch, patch: SettingsPatch) {
         session_delete_hours,
         upload_delete_hours,
         auto_update,
-        terminal_env
+        terminal_env,
+        resource_guard
     );
 }
 fn preserve_external(
@@ -178,7 +179,8 @@ fn preserve_external(
         session_delete_hours,
         upload_delete_hours,
         auto_update,
-        terminal_env
+        terminal_env,
+        resource_guard
     );
     if sent.terminal_profile_id.is_none() {
         keep!(shell_id, shell_executable);

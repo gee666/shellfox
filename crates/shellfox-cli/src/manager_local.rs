@@ -231,6 +231,9 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
     fields
         .entry("uploadDeleteHours")
         .or_insert(json!(shellfox_core::UPLOAD_DELETE_HOURS));
+    fields
+        .entry("resourceGuard")
+        .or_insert(json!(shellfox_core::ResourceGuardSettings::default()));
     // 0.9 wrote whole hours as integers.
     for key in ["sessionSettleHours", "sessionDeleteHours"] {
         if let Some(hours) = fields
@@ -244,7 +247,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
     if fields.get("terminalProfileId").is_none_or(Value::is_null) {
         fields.insert("terminalProfileId".into(), json!(default_profile));
     }
-    const ORDER: [&str; 15] = [
+    const ORDER: [&str; 16] = [
         "version",
         "terminalEnv",
         "autoUpdate",
@@ -260,6 +263,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
         "sessionSettleHours",
         "sessionDeleteHours",
         "uploadDeleteHours",
+        "resourceGuard",
     ];
     let mut ordered = serde_json::Map::new();
     for key in ORDER {

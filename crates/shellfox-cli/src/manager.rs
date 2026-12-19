@@ -121,7 +121,23 @@ pub fn parse(method: &str, payload: Value) -> Result<Call> {
         "refreshSessionMembership" => {
             Call::Refresh(input::<SessionInput>(method, payload)?.session_id)
         }
-        "saveSettings" => Call::SaveSettings(Box::new(input(method, settings_patch(payload))?)),
+        "saveSettings" => {
+            let patch: shellfox_core::SettingsPatch = input(method, settings_patch(payload))?;
+            // The host checks it too, but its reply can't name the line.
+            if let Some(Err(error)) = patch
+                .resource_guard
+                .as_ref()
+                .filter(|guard| guard.config.is_some())
+                .map(shellfox_core::ResourceGuardSettings::parsed)
+            {
+                return Err(CliError::coded(
+                    "VALIDATION",
+                    format!("Resource guard config: {error}"),
+                    false,
+                ));
+            }
+            Call::SaveSettings(Box::new(patch))
+        }
         "getKeepAwake" => {
             input::<Empty>(method, payload)?;
             Call::GetKeepAwake

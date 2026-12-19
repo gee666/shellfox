@@ -52,6 +52,7 @@ pub struct Root {
     pub(crate) close: close::CloseState,
     pub(crate) semantics: semantics::Semantics,
     pub(crate) power: power::PowerUi,
+    pub(crate) resource_guard: crate::resource_guard::GuardUi,
     pub(crate) update_ui: crate::update::view::UpdateUi,
     pub(crate) window_tracker: Option<crate::desktop_geometry::WindowTracker>,
     pub(crate) fixture: Option<Entity<TerminalView>>,

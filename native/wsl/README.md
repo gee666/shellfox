@@ -14,6 +14,14 @@ The tab is an ordinary ConPTY tab. Its Windows Job holds `wsl.exe`. Shellfox doe
 
 A Windows tab where the user typed `wsl` gets the same status. Its `wsl.exe` inherits the tab's marker and passes it on through `WSLENV`. While the tab's process tree holds a `wsl.exe`, the host lists every distribution in `wsl.exe --list --running --quiet`, in parallel and as each one's default user, the way 0.9 did. Processes another user runs there (`wsl -u root`) aren't seen.
 
+## Resource guard
+
+`guard-sample.py` gives the resource guard its view of a distribution (`crates/shellfox-terminal/src/wsl/guard.rs`). It runs like `guest-processes.py`, as the tab's account with `--exec`, no arguments, an 8-second deadline and an 8 MiB limit, and falls back to `guard-sample.sh` with the same output. It prints `SHELLFOX_GUARD_1`, then `M` with `MemTotal` and `MemAvailable` in kB (the WSL2 VM's memory, shared by all distributions), `P` with the `some` and `full` avg10 of `/proc/pressure/memory` or `P - -`, and `D` with the total and available bytes of the guest's `/`. One `R` row follows per live process of that account that carries `SHELLFOX_TERMINAL_MARKER`: PID, parent PID, start ticks, resident bytes, `write_bytes` from `/proc/<pid>/io` or `-`, then the marker entries, name, executable (or `-`) and command line in base64. `E` marks a process that could not be read, and `END` closes the output. The host rejects the whole sample on any other line.
+
+`guard-kill.sh` kills what the guard chose. The host runs `/bin/sh -c <script> sh pid:ticks:marker ...`, with arguments it built from numbers and a checked marker only. The script sends SIGKILL to a PID only while its start ticks match and its environment holds exactly that one marker, checking the ticks again right before `kill`. It prints `K <pid>` per process signalled. Without a pidfd in sh, a PID reused between that last check and `kill` is the remaining race.
+
+The guard also reads each distribution's `BasePath` from `HKCU\Software\Microsoft\Windows\CurrentVersion\Lxss` to check free space on the Windows drive that holds its `ext4.vhdx`.
+
 ## Guest guardian (not wired in)
 
 `bootstrap.py`, `wire.py`, `tree.py`, `child.py` and `guardian.py` make up a guest-side guardian that would own a tab's Linux processes. `crates/shellfox-terminal/src/wsl/` embeds them and has the Rust side (`WslGuestGuardian`, `WslSession`), but no Shellfox code starts it. To enable it, the bundle would need to be provisioned, a Python path configured, and the points below tested on a real distribution.

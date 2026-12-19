@@ -404,6 +404,7 @@ impl Service {
             | SessionRecords
             | ReadWindowState
             | ReadTabActivity
+            | ResourceGuard
             | ChangedSince { .. }
             | TabStats => true,
             Frame { tab, .. }

@@ -138,6 +138,76 @@ fn session_inspection_lists_the_shell_and_its_children() {
 }
 
 #[test]
+fn session_terminate_kills_a_member_but_not_the_shell_a_stale_birth_or_an_outsider() {
+    use shellfox_terminal::inspection::RawProcessIdentity;
+    session();
+    let fixture = Fixture::new();
+    let config = fixture.shell("sleep 30 & printf 'KIDS\\n'; read value");
+    let mut session = PtySession::spawn(config).unwrap();
+    let mut output = Vec::new();
+    until(|| {
+        while let Ok(Some(PtyOutput::Data(bytes))) = session.try_read() {
+            output.extend(bytes);
+        }
+        String::from_utf8_lossy(&output).contains("KIDS")
+    });
+    let capability = session.inspection_capability().unwrap();
+    let mut found = None;
+    until(|| {
+        let Ok(evidence) = capability.capture() else {
+            return false;
+        };
+        let root = evidence.root;
+        found = evidence
+            .processes
+            .into_iter()
+            .find(|p| {
+                p.parent_pid == Some(root.pid)
+                    && p.process_name.as_deref() == Some("sleep".as_ref())
+            })
+            .map(|member| (root, member));
+        found.is_some()
+    });
+    let (root, member) = found.unwrap();
+    assert!(member.written_bytes.is_some());
+    let member = member.identity;
+    let stale = RawProcessIdentity {
+        birth: member.birth + 1,
+        ..member
+    };
+    let mut outsider = shellfox_test_support::hidden_command("/bin/sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    let outside = RawProcessIdentity {
+        pid: outsider.id(),
+        birth: start_ticks(outsider.id()),
+    };
+    assert!(capability
+        .terminate(&[root, stale, outside])
+        .unwrap()
+        .is_empty());
+    let pinned = pidfd(member.pid as libc::pid_t);
+    assert!(capability.terminate(&[member]).unwrap() == [member]);
+    assert!(exited(&pinned), "the member outlived terminate");
+    assert!(capability.capture().unwrap().root_alive);
+    assert!(
+        outsider.try_wait().unwrap().is_none(),
+        "outsider was killed"
+    );
+    outsider.kill().unwrap();
+    outsider.wait().unwrap();
+    session.shutdown().unwrap();
+}
+
+/// Field 22 of /proc/<pid>/stat, the birth the capability uses.
+fn start_ticks(pid: u32) -> u64 {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let (_, tail) = stat.rsplit_once(") ").unwrap();
+    tail.split_whitespace().nth(19).unwrap().parse().unwrap()
+}
+
+#[test]
 fn session_automation_run_reports_output_and_exit() {
     session();
     let fixture = raw::Fixture::new();

@@ -35,10 +35,13 @@ fn main() -> anyhow::Result<()> {
             println!("FLOOD_FINAL");
         }
         Some("--leave-child") => {
-            std::process::Command::new(std::env::current_exe()?)
-                .arg("--delayed-child")
-                .spawn()?;
+            spawn_self("--delayed-child")?;
             println!("ROOT_EXITING");
+        }
+        Some("--hold-child") => {
+            println!("CHILD={}", spawn_self("--idle")?.id());
+            io::stdout().flush()?;
+            std::thread::sleep(Duration::from_secs(30));
         }
         Some("--delayed-child") => {
             std::thread::sleep(Duration::from_secs(2));
@@ -51,4 +54,11 @@ fn main() -> anyhow::Result<()> {
         _ => anyhow::bail!("unknown helper mode"),
     }
     Ok(())
+}
+
+/// A child in the same Job and pseudoconsole.
+fn spawn_self(mode: &str) -> io::Result<std::process::Child> {
+    std::process::Command::new(std::env::current_exe()?)
+        .arg(mode)
+        .spawn()
 }

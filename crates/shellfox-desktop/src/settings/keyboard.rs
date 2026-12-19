@@ -18,6 +18,7 @@ impl SettingsPanel {
             .environment
             .as_ref()
             .is_some_and(|env| env.text.read(cx).is_composing())
+            || self.resource_guard.text.read(cx).is_composing()
         {
             return;
         }
@@ -53,6 +54,14 @@ impl SettingsPanel {
             && self.environment.is_some()
         {
             self.save_environment(cx);
+            window.prevent_default();
+            cx.stop_propagation();
+        } else if key == "enter"
+            && event.keystroke.modifiers.control
+            && !event.keystroke.modifiers.alt
+            && self.resource_guard.text.read(cx).is_focused(window)
+        {
+            self.save_resource_guard(cx);
             window.prevent_default();
             cx.stop_propagation();
         }

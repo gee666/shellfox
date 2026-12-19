@@ -64,6 +64,7 @@ impl SettingsPanel {
             && let Some(draft) = &self.draft
         {
             self.forms.sync(&draft.value, cx);
+            self.sync_resource_guard(cx);
         }
         self.set_palette(
             Palette::new(&settings.accent_color, &settings.background_color),

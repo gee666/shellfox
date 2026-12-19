@@ -8,6 +8,11 @@ mod config;
 mod discovery;
 #[path = "wsl/discovery_process.rs"]
 mod discovery_process;
+#[cfg(windows)]
+#[path = "wsl/distribution_paths.rs"]
+mod distribution_paths;
+#[path = "wsl/guard.rs"]
+mod guard;
 #[path = "wsl/guest_processes.rs"]
 mod guest_processes;
 #[path = "wsl/protocol.rs"]
@@ -27,6 +32,11 @@ pub use config::{
     GuestCommand, GuestSettings, NativeWslCapability, WslConfig, WslConsent, WslSecret,
 };
 pub use discovery::{decode_distro_list, OsWsl, WslProfileId};
+#[cfg(windows)]
+pub use distribution_paths::distribution_base_paths;
+pub use guard::{
+    parse_guard_kill, parse_guard_sample, GuardProcess, GuardSample, MAX_GUARD_KILL_TARGETS,
+};
 pub use guest_processes::{parse_guest_processes, GuestProcess, GuestProcesses};
 pub use protocol::{GuardianAnchor, GuestIdentity, GuestStatus, RecoveryEvidence, WslError};
 pub use session::{WslGuestGuardian, WslSession, WslSpawnError};

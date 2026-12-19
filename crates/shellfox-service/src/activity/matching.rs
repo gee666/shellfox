@@ -47,7 +47,7 @@ const NODE_FLAGS: &[&str] = &[
     "--test",
 ];
 
-pub(super) fn basename(path: &str, windows: bool) -> &str {
+pub(crate) fn basename(path: &str, windows: bool) -> &str {
     if windows {
         path.rsplit(['/', '\\']).next().unwrap_or(path)
     } else {
@@ -249,7 +249,7 @@ fn script_slot<'a>(executable: &str, argv: &'a [String], windows: bool) -> Scrip
     ScriptSlot::None
 }
 /// Counts identities, not matching rules. Diagnostic text never contains argv.
-pub(super) fn match_agent(
+pub(crate) fn match_agent(
     executable: &str,
     process_name: Option<&str>,
     argv: Option<&[String]>,

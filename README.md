@@ -28,6 +28,7 @@ The phone app is a remote client. It connects to a desktop or headless host and 
 - Settle closes all terminals without asking and keeps the session with no tabs. Delete removes the session too. By default an inactive session settles after 24 hours and is deleted 30 days later. Pinned sessions are never settled or deleted automatically ([details](docs/database-retention.md#automatic-settling-and-deletion)).
 - The folder icon opens Files beside the terminal: browse, edit, preview Markdown, SVG, HTML and images, upload and download. Linux shows HTML source instead of running the page. Clicking a file path printed in a terminal opens it in Files. See [Files](docs/files-api.md).
 - The eye button keeps the computer awake while Shellfox runs.
+- Settings > Agents > Resource guard, off by default, warns agents when memory or disk runs short and kills what they started before the machine runs out. See [Resource guard](docs/resource-guard.md).
 - Settings has General, Terminals, Agents, Remote access and SSH pages.
 - Right-click a folder and choose Open in Shellfox to start a session there: Explorer on Windows (Show more options on Windows 11), and Files, Nemo, Dolphin, Thunar or Caja with the `.deb` or the portable `.tar.gz`. As in 0.9, every launch adds or repairs this entry and the `shellfox` command; there is no toggle. Uninstalling removes them. macOS has no Finder entry.
 

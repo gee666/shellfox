@@ -173,6 +173,7 @@ mod tests {
             parent_pid: Some(parent),
             memory_bytes: memory,
             started_ms: Some(1_000),
+            written_bytes: None,
         }
     }
     #[test]

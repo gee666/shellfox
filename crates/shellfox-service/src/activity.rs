@@ -3,7 +3,7 @@ mod guest;
 pub(crate) mod hooks;
 mod inspection;
 pub mod integration;
-mod matching;
+pub(crate) mod matching;
 pub(crate) mod native;
 mod process;
 pub(crate) mod service;

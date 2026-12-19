@@ -119,6 +119,7 @@ impl Root {
                         .when(cfg!(windows), |title| title.relative().top(px(1.)))
                         .child(visible_title),
                 )
+                .children(self.resource_guard_held_marker(id, palette))
                 .on_click(
                     cx.listener(move |root, event: &gpui::ClickEvent, window, cx| {
                         if event.click_count() > 1 && reorder.is_some() {
@@ -142,7 +143,12 @@ impl Root {
                         };
                         let mut node = SemanticNode::new(node_id, Some(parent), Role::Tab, name);
                         node.data.set_selected(active);
-                        node.data.set_description(self.tab_status_label(id, state));
+                        let status = self.tab_status_label(id, state);
+                        node.data
+                            .set_description(match self.resource_guard_held_label(id) {
+                                Some(held) => format!("{status}. {held}"),
+                                None => status,
+                            });
                         if reorder.is_some() {
                             node.data.set_keyboard_shortcut("Alt+Left, Alt+Right");
                         }

@@ -52,7 +52,14 @@ impl SettingsPanel {
             Category::General => [Input::History, Input::Settle, Input::Delete]
                 .iter()
                 .any(|key| self.forms.fields[key].entity_id() == id),
-            Category::Agents => self.forms.fields[&Input::Agent].entity_id() == id,
+            Category::Agents => {
+                self.forms.fields[&Input::Agent].entity_id() == id
+                    || self.resource_guard.text.entity_id() == id
+                        && self
+                            .draft
+                            .as_ref()
+                            .is_some_and(|draft| draft.value.resource_guard.enabled)
+            }
             Category::Terminals => false,
             Category::RemoteAccess => {
                 let Some(state) = &self.remote.state else {

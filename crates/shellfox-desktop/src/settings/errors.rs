@@ -9,6 +9,7 @@ pub(super) enum Field {
     Accent,
     Background,
     Agents,
+    ResourceGuard,
 }
 impl Field {
     pub fn from_patch(patch: &SettingsPatch) -> Self {
@@ -26,6 +27,8 @@ impl Field {
             Self::Accent
         } else if patch.background_color.is_some() {
             Self::Background
+        } else if patch.resource_guard.is_some() {
+            Self::ResourceGuard
         } else {
             Self::Agents
         }
@@ -47,7 +50,7 @@ impl Field {
             | Self::Accent
             | Self::Background => Category::General,
             Self::Shell => Category::Terminals,
-            Self::Agents => Category::Agents,
+            Self::Agents | Self::ResourceGuard => Category::Agents,
         }
     }
 }

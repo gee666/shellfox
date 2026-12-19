@@ -247,9 +247,11 @@ fn run(host: &Fixture) -> Result<()> {
                 "sessionSettleHours",
                 "sessionDeleteHours",
                 "uploadDeleteHours",
+                "resourceGuard",
             ]
             && updated["historyPageSize"] == 30
             && updated["uploadDeleteHours"] == 24
+            && updated["resourceGuard"] == serde_json::json!({"enabled": false})
             && updated["sessionSettleHours"].is_i64()
             && updated["terminalProfileId"].is_string(),
         "{updated}"
@@ -264,6 +266,52 @@ fn run(host: &Fixture) -> Result<()> {
         );
     }
     ensure!(keys(&host.json(&["settings", "read", "--json"])?) == keys(&updated));
+    // The resource guard is off by default; an invalid config names its line.
+    let guard = host.json(&[
+        "settings",
+        "update",
+        "--input",
+        r#"{"resourceGuard":{"enabled":true,"config":"check_interval_seconds: 9"}}"#,
+        "--json",
+    ])?;
+    ensure!(
+        guard["resourceGuard"]
+            == serde_json::json!({"enabled": true, "config": "check_interval_seconds: 9"}),
+        "{guard}"
+    );
+    let invalid = host.reply(&[
+        "settings",
+        "update",
+        "--input",
+        r#"{"resourceGuard":{"enabled":true,"config":"kill:\n  unknown: maybe"}}"#,
+        "--json",
+    ])?;
+    ensure!(invalid.1.to_string().contains("Line 2"), "{invalid:?}");
+    // Once on, the host reports its first check.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        let status = host.json(&["host", "resource-guard", "--json"])?;
+        if status["enabled"] == true && status["resources"][0]["label"] == "Memory" {
+            break;
+        }
+        ensure!(std::time::Instant::now() < deadline, "{status}");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    host.json(&[
+        "settings",
+        "update",
+        "--input",
+        r#"{"resourceGuard":{"enabled":false}}"#,
+        "--json",
+    ])?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while host.json(&["host", "resource-guard", "--json"])?["enabled"] != false {
+        ensure!(
+            std::time::Instant::now() < deadline,
+            "the guard kept running"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
 
     // 0.9 usage errors: JSON records with VALIDATION and exit 2.
     for words in [

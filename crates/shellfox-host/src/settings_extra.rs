@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use shellfox_core::{Result, Settings};
 
 const UPLOAD_DELETE_HOURS: &str = "uploadDeleteHours";
+const RESOURCE_GUARD: &str = "resourceGuard";
 
 /// Runs at every open, so a store an older build created gains the table too.
 pub(crate) fn create(db: &Connection) -> Result<()> {
@@ -16,25 +17,46 @@ pub(crate) fn create(db: &Connection) -> Result<()> {
     .map_err(storage_error)
 }
 pub(crate) fn write(db: &Connection, settings: &Settings) -> Result<()> {
-    db.execute(
-        "INSERT INTO host_settings VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-        (UPLOAD_DELETE_HOURS, settings.upload_delete_hours.to_string()),
-    )
-    .map_err(storage_error)?;
+    let guard = serde_json::to_string(&settings.resource_guard).map_err(storage_error)?;
+    for (key, value) in [
+        (
+            UPLOAD_DELETE_HOURS,
+            settings.upload_delete_hours.to_string(),
+        ),
+        (RESOURCE_GUARD, guard),
+    ] {
+        db.execute(
+            "INSERT INTO host_settings VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+        .map_err(storage_error)?;
+    }
     Ok(())
 }
 /// Missing rows keep the defaults `settings` already has.
 pub(crate) fn read(db: &Connection, settings: &mut Settings) -> Result<()> {
-    let hours: Option<String> = db
-        .query_row(
+    let value = |key: &str| -> Result<Option<String>> {
+        db.query_row(
             "SELECT value FROM host_settings WHERE key=?1",
-            [UPLOAD_DELETE_HOURS],
+            [key],
             |row| row.get(0),
         )
         .optional()
-        .map_err(storage_error)?;
-    if let Some(hours) = hours {
+        .map_err(storage_error)
+    };
+    if let Some(hours) = value(UPLOAD_DELETE_HOURS)? {
         settings.upload_delete_hours = hours.parse().map_err(storage_error)?;
+    }
+    if let Some(guard) = value(RESOURCE_GUARD)? {
+        let mut guard: shellfox_core::ResourceGuardSettings =
+            serde_json::from_str(&guard).map_err(storage_error)?;
+        // A config a later build saved may not parse here. The store must still open,
+        // so the guard falls back to the shipped config.
+        if let Some(Err(error)) = guard.config.is_some().then(|| guard.parsed()) {
+            eprintln!("Shellfox host: the saved resource guard config is invalid ({error}); using the default.");
+            guard.config = None;
+        }
+        settings.resource_guard = guard;
     }
     Ok(())
 }

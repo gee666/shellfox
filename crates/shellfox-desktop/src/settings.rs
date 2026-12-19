@@ -51,6 +51,7 @@ mod remote_page;
 mod remote_peer_row;
 mod remote_peers;
 mod remote_poll;
+mod resource_guard;
 mod rule_edits;
 mod rules;
 mod semantic_control;
@@ -128,6 +129,7 @@ pub struct SettingsPanel {
     environment: Option<forms::Environment>,
     environment_subscription: Option<Subscription>,
     restore_environment_focus: bool,
+    resource_guard: resource_guard::Editor,
     environment_write: Option<environment_rpc::PendingEnvironment>,
     environment_writing: bool,
     catalog: Option<api::Catalog>,
@@ -160,6 +162,7 @@ impl EventEmitter<SettingsEvent> for SettingsPanel {}
 impl SettingsPanel {
     pub fn new(client: HostClient, window: &mut Window, cx: &mut App) -> Entity<Self> {
         let forms = Forms::new(cx);
+        let resource_guard = resource_guard::Editor::new(cx);
         let remote = remote::RemoteView::new(cx);
         let ssh = ssh::SshView::default();
         let services: Arc<dyn SettingsServices> =
@@ -186,6 +189,7 @@ impl SettingsPanel {
             environment: None,
             environment_subscription: None,
             restore_environment_focus: false,
+            resource_guard,
             environment_write: None,
             environment_writing: false,
             catalog: None,
@@ -229,7 +233,11 @@ impl SettingsPanel {
                     },
                 ));
             }
-            for field in [panel.remote.hostname.clone(), panel.remote.auth.clone()] {
+            for field in [
+                panel.remote.hostname.clone(),
+                panel.remote.auth.clone(),
+                panel.resource_guard.text.clone(),
+            ] {
                 panel
                     .subscriptions
                     .push(cx.observe_in(&field, window, |_, _, _, cx| cx.notify()));
@@ -258,6 +266,7 @@ impl SettingsPanel {
             self.remote.hostname.clone(),
             self.remote.auth.clone(),
             self.remote.login_address.clone(),
+            self.resource_guard.text.clone(),
         ]);
         if let Some(environment) = &self.environment {
             fields.push(environment.text.clone());

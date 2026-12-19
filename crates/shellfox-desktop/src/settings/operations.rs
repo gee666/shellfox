@@ -46,7 +46,11 @@ impl SettingsPanel {
     pub(super) fn sync_close_read_only(&self, cx: &mut App) {
         let frozen = self.operations.frozen();
         let mut fields = self.forms.fields.values().cloned().collect::<Vec<_>>();
-        fields.extend([self.remote.hostname.clone(), self.remote.auth.clone()]);
+        fields.extend([
+            self.remote.hostname.clone(),
+            self.remote.auth.clone(),
+            self.resource_guard.text.clone(),
+        ]);
         for field in fields {
             field.update(cx, |field, cx| field.set_read_only(frozen, cx));
         }

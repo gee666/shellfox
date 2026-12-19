@@ -126,6 +126,13 @@ pub fn run(
             let _ = runtime.block_on(client.disconnect());
             print_value(&state?)?;
         }
+        Action::ResourceGuard => {
+            let (runtime, target) = (runtime()?, target()?);
+            let client = runtime.block_on(target.connect()).map_err(|_| unavailable())?;
+            let state = runtime.block_on(crate::host_status::resource_guard(&client));
+            let _ = runtime.block_on(client.disconnect());
+            print_value(&state?)?;
+        }
         Action::HostStop => {
             confirm(json, yes, "Stop the host and all its terminals")?;
             let (runtime, target) = (runtime()?, target()?);

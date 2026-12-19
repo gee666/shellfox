@@ -26,6 +26,13 @@ impl Field {
         field
     }
 
+    /// A textarea inline in a Settings page, so Tab reaches it.
+    pub(crate) fn settings_textarea(text: String, cx: &mut App) -> Entity<Self> {
+        let field = Self::textarea(text, cx);
+        field.update(cx, |field, _| field.settings_input = true);
+        field
+    }
+
     pub(crate) fn select_all_text(&mut self, cx: &mut Context<Self>) {
         self.anchor = 0;
         self.set_cursor(self.text.len(), true);

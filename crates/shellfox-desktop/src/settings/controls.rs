@@ -18,6 +18,9 @@ pub(super) enum Action {
     AddAgent,
     ToggleAgent(String),
     RemoveAgent(String),
+    ToggleResourceGuard,
+    SaveResourceGuard,
+    ResetResourceGuard,
     Remote(remote::Operation),
     Ssh(ssh::Operation),
 }
@@ -108,7 +111,9 @@ impl SettingsPanel {
         let checkbox = matches!(action, Action::ToggleUpdates);
         let switch = matches!(
             action,
-            Action::ToggleAgent(_) | Action::Remote(remote::Operation::ToggleEnabled)
+            Action::ToggleAgent(_)
+                | Action::ToggleResourceGuard
+                | Action::Remote(remote::Operation::ToggleEnabled)
         );
         let outline = self.keyboard_focus && allowed && !checkbox;
         let click_focus = focus.clone();
@@ -317,6 +322,9 @@ impl SettingsPanel {
                     );
                 }
             }
+            Action::ToggleResourceGuard => self.toggle_resource_guard(cx),
+            Action::SaveResourceGuard => self.save_resource_guard(cx),
+            Action::ResetResourceGuard => self.reset_resource_guard(cx),
             Action::Remote(operation) => self.remote_action(operation, cx),
             Action::Ssh(operation) => self.ssh_action(operation, window, cx),
         }

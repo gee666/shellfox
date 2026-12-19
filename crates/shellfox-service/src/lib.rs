@@ -35,6 +35,7 @@ mod pipe_identity;
 mod platform;
 pub mod power;
 pub mod remote;
+pub mod resource_guard;
 mod retention;
 mod security;
 mod service_open;
@@ -151,6 +152,8 @@ pub struct Service {
     spawned: spawned::Spawned,
     /// Exited tabs whose removal failed and was reported; it is retried.
     exit_failures: std::collections::HashSet<TabId>,
+    /// Off unless enabled in Settings; see resource_guard.rs.
+    guard: resource_guard::ResourceGuard,
     // Last: Host/SQLite and every deferred resource owner drop before this guard.
     // Original directory lifetime only, not path/VFS confinement.
     _root_lifetime: Option<shellfox_transport::RootLifetimeGuard>,

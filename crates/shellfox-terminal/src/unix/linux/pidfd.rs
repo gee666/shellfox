@@ -96,24 +96,8 @@ impl Kernel for LinuxKernel {
         if before.parent != expected.parent || before.session != expected.session {
             return Ok(None);
         }
-        // SAFETY: pidfd_open takes a validated positive PID and zero flags. A
-        // successful syscall returns a new descriptor owned only by this value.
-        let fd = unsafe {
-            libc::syscall(
-                libc::SYS_pidfd_open,
-                expected.identity.pid as libc::pid_t,
-                0u32,
-            )
-        };
-        if fd < 0 {
-            let error = std::io::Error::last_os_error();
-            if error.raw_os_error() == Some(libc::ESRCH) {
-                return Ok(None);
-            }
-            return Err(error.into());
-        }
-        let handle = Pidfd {
-            fd: unsafe { OwnedFd::from_raw_fd(fd as i32) },
+        let Some(handle) = open(expected.identity.pid)? else {
+            return Ok(None);
         };
         if self.exited(&handle)? {
             return Ok(None);
@@ -159,9 +143,30 @@ impl Kernel for LinuxKernel {
                 Signal::Kill => libc::SIGKILL,
             },
         )
+        .map(drop)
     }
 }
-fn send(handle: &Pidfd, signal: i32) -> Result<()> {
+/// A pidfd for `pid`, or None if no such process exists.
+pub(super) fn open(pid: u32) -> std::io::Result<Option<Pidfd>> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return Ok(None);
+    }
+    // SAFETY: pidfd_open takes a validated positive PID and zero flags. A
+    // successful syscall returns a new descriptor owned only by this value.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) };
+    if fd < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::ESRCH) {
+            return Ok(None);
+        }
+        return Err(error);
+    }
+    Ok(Some(Pidfd {
+        fd: unsafe { OwnedFd::from_raw_fd(fd as i32) },
+    }))
+}
+/// True if the signal was delivered, false if the process already exited.
+pub(super) fn send(handle: &Pidfd, signal: i32) -> Result<bool> {
     // SAFETY: the descriptor is held, siginfo is null, and flags are zero. This
     // never targets a recyclable numeric PID or process group.
     let result = unsafe {
@@ -178,8 +183,9 @@ fn send(handle: &Pidfd, signal: i32) -> Result<()> {
         if error.raw_os_error() != Some(libc::ESRCH) {
             return Err(error.into());
         }
+        return Ok(false);
     }
-    Ok(())
+    Ok(true)
 }
 fn valid_boot(boot: &str) -> bool {
     boot.len() == 36

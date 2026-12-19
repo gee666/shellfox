@@ -34,6 +34,7 @@ pub(crate) enum Step {
     ActivitySnapshot,
     ActivityPublish,
     Retention,
+    ResourceGuard,
     Frames,
     Watches,
     Private,
@@ -42,7 +43,7 @@ pub(crate) enum Step {
     Task,
 }
 impl Step {
-    const ALL: [Step; 20] = [
+    const ALL: [Step; 21] = [
         Step::Pass,
         Step::Power,
         Step::TerminalEvents,
@@ -57,6 +58,7 @@ impl Step {
         Step::ActivitySnapshot,
         Step::ActivityPublish,
         Step::Retention,
+        Step::ResourceGuard,
         Step::Frames,
         Step::Watches,
         Step::Private,
@@ -80,6 +82,7 @@ impl Step {
             Step::ActivitySnapshot => "activity: settings and metadata snapshot",
             Step::ActivityPublish => "activity: source facts publication",
             Step::Retention => "session retention",
+            Step::ResourceGuard => "resource guard",
             Step::Frames => "frame capture",
             Step::Watches => "watch publishing",
             Step::Private => "private requests",

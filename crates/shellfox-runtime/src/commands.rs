@@ -66,6 +66,10 @@ impl Owner {
             Command::ReadOutput { after, max_bytes } => {
                 return self.read_output(*after, *max_bytes)
             }
+            Command::HostInput { bytes } => {
+                self.write(bytes)?;
+                return Ok(Response::Applied);
+            }
             Command::Key { lease, .. }
             | Command::Keys { lease, .. }
             | Command::Paste { lease, .. }
@@ -317,7 +321,8 @@ impl Owner {
             | Command::ObserverRecoverStamped { .. }
             | Command::ObserverLayoutAck { .. }
             | Command::Unobserve { .. }
-            | Command::ReadOutput { .. } => {
+            | Command::ReadOutput { .. }
+            | Command::HostInput { .. } => {
                 unreachable!("handled before lease validation")
             }
         }

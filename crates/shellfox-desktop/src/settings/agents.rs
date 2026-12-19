@@ -3,7 +3,7 @@ use super::{
     *,
 };
 impl SettingsPanel {
-    pub(super) fn agents(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn agents(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(rules) = self
             .draft
             .as_ref()
@@ -88,6 +88,7 @@ impl SettingsPanel {
         if let Some(error) = self.field_error(errors::Field::Agents) {
             page = page.child(controls::error(error));
         }
-        page.into_any_element()
+        page.child(self.resource_guard_section(window, cx))
+            .into_any_element()
     }
 }

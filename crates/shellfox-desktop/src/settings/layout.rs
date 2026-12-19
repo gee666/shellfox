@@ -21,7 +21,7 @@ impl Render for SettingsPanel {
             match self.category {
                 Category::General => self.general(cx),
                 Category::Terminals => self.terminals(cx),
-                Category::Agents => self.agents(cx),
+                Category::Agents => self.agents(window, cx),
                 Category::RemoteAccess => self.remote_page(cx),
                 Category::Ssh => self.ssh_page(window, cx),
             }

@@ -1,0 +1,175 @@
+use super::*;
+
+const GB: u64 = 1 << 30;
+
+struct Fixture {
+    config: ResourceGuardConfig,
+    policy: Policy,
+    agent: TabId,
+    idle_agent: TabId,
+    shell: TabId,
+    processes: Vec<Process>,
+}
+impl Fixture {
+    fn new() -> Self {
+        let agent = TabId::new();
+        let mut fixture = Self {
+            config: ResourceGuardConfig::default(),
+            policy: Policy::default(),
+            agent,
+            idle_agent: TabId::new(),
+            shell: TabId::new(),
+            processes: Vec::new(),
+        };
+        fixture.process(agent, 1, None, "bash", true, false);
+        fixture.process(agent, 2, Some(1), "pi", false, true);
+        fixture.process(agent, 3, Some(2), "node vitest", false, false);
+        fixture
+    }
+    fn process(
+        &mut self,
+        tab: TabId,
+        pid: u32,
+        parent: Option<u32>,
+        name: &str,
+        root: bool,
+        agent: bool,
+    ) {
+        self.processes.push(Process {
+            key: VictimKey::Local { tab, pid, birth: 1 },
+            tab: Some(tab),
+            machine: Machine::Host,
+            pid,
+            parent,
+            name: name.into(),
+            command_line: name.into(),
+            memory: GB,
+            written: None,
+            started_ms: 0,
+            root,
+            protected: agent,
+        });
+    }
+    fn tabs(&self) -> Vec<TabView> {
+        let view = |tab, agent, busy| TabView {
+            tab,
+            machines: vec![Machine::Host],
+            agent,
+            busy,
+        };
+        vec![
+            view(self.agent, true, true),
+            view(self.idle_agent, true, false),
+            view(self.shell, false, true),
+        ]
+    }
+    /// One check at `at_s` seconds with `free_gb` of 100 GB memory available.
+    fn check(&mut self, at_s: u64, free_gb: u64) -> Outcome {
+        let readings = [Reading {
+            resource: Resource::Memory {
+                machine: Machine::Host,
+            },
+            total: 100 * GB,
+            free: free_gb * GB,
+            pressure: false,
+        }];
+        let tabs = self.tabs();
+        self.policy.check(&Check {
+            now_ms: at_s * 1000,
+            config: &self.config,
+            readings: &readings,
+            tabs: &tabs,
+            processes: &self.processes,
+        })
+    }
+}
+fn kinds(outcome: &Outcome) -> Vec<(TabId, NoticeKind)> {
+    outcome.notices.iter().map(|n| (n.tab, n.kind)).collect()
+}
+
+#[test]
+fn warnings_reach_working_agents_only_and_repeat_after_the_limit() {
+    let mut f = Fixture::new();
+    assert!(f.check(0, 50).notices.is_empty());
+    let warned = f.check(5, 12);
+    assert_eq!(kinds(&warned), [(f.agent, NoticeKind::Warn)]);
+    assert!(warned.notices[0]
+        .body
+        .starts_with("Memory is at 88% (12 GB free)."));
+    assert!(warned.kill.is_none());
+    assert!(
+        f.check(10, 12).notices.is_empty(),
+        "not again within 10 minutes"
+    );
+    assert_eq!(kinds(&f.check(605, 12)), [(f.agent, NoticeKind::Warn)]);
+}
+
+#[test]
+fn critical_kills_one_victim_at_a_time_and_tells_its_tab() {
+    let mut f = Fixture::new();
+    f.check(0, 50);
+    let outcome = f.check(5, 2);
+    let order = outcome.kill.expect("a kill");
+    assert_eq!(order.victim.display_id, "3", "never pi or the shell");
+    assert_eq!(order.notices.len(), 1);
+    assert_eq!(order.notices[0].tab, f.agent);
+    assert!(order.notices[0]
+        .body
+        .starts_with("I killed your process node vitest (pid 3, 1 GB freed)"));
+    assert!(f.check(7, 2).kill.is_none(), "waits after a kill");
+    assert!(f.check(10, 2).kill.is_some());
+    f.config.kill.enabled = false;
+    assert!(f.check(20, 2).kill.is_none());
+}
+
+#[test]
+fn all_clear_goes_to_warned_tabs_once_the_clear_threshold_is_reached() {
+    let mut f = Fixture::new();
+    f.check(0, 12);
+    assert!(f.check(5, 18).notices.is_empty(), "still under clear");
+    let clear = f.check(10, 25);
+    assert_eq!(kinds(&clear), [(f.agent, NoticeKind::Clear)]);
+    assert!(clear.notices[0]
+        .body
+        .starts_with("Memory is back to normal (25 GB free)."));
+    assert!(
+        f.check(15, 12).notices.len() == 1,
+        "a new shortage warns again"
+    );
+}
+
+#[test]
+fn a_kill_without_a_known_tab_tells_every_working_agent() {
+    let mut f = Fixture::new();
+    f.processes.retain(|p| p.root || p.protected);
+    f.processes.push(Process {
+        key: VictimKey::Container {
+            id: "c0ffee".repeat(2),
+        },
+        tab: None,
+        machine: Machine::Host,
+        pid: 0,
+        parent: None,
+        name: "web".into(),
+        command_line: "node:22 node server.js".into(),
+        memory: 3 * GB,
+        written: None,
+        started_ms: 0,
+        root: false,
+        protected: false,
+    });
+    let order = f.check(0, 2).kill.expect("the container");
+    assert_eq!(order.victim.display_id, "c0ffeec0ffee");
+    let tabs: Vec<_> = order.notices.iter().map(|n| n.tab).collect();
+    assert_eq!(tabs, [f.agent], "working agents only, never the shell tab");
+}
+
+#[test]
+fn a_failed_kill_is_not_retried_until_the_next_shortage() {
+    let mut f = Fixture::new();
+    let first = f.check(0, 2).kill.unwrap();
+    f.policy.kill_failed(first.victim.key);
+    assert!(f.check(10, 2).kill.is_none());
+    f.check(20, 50);
+    assert!(f.check(30, 2).kill.is_some());
+}

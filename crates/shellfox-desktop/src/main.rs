@@ -42,6 +42,7 @@ mod native_dialog;
 mod native_window;
 mod options;
 mod renderer;
+mod resource_guard;
 mod root;
 mod settings;
 mod sidebar;

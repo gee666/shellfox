@@ -156,6 +156,11 @@ pub enum Command {
         lease: Lease,
         bytes: Vec<u8>,
     },
+    /// Text the host itself types, such as a resource guard notice. Needs no
+    /// controller lease and changes no control, epoch or input activity.
+    HostInput {
+        bytes: Vec<u8>,
+    },
     Mouse {
         lease: Lease,
         event: MouseEvent,
@@ -256,7 +261,9 @@ impl Command {
     pub(crate) fn validate(&self, limits: GridLimits) -> Result<(), RuntimeError> {
         let bytes = match self {
             Self::Paste { text, .. } => text.len(),
-            Self::RawInput { bytes, .. } | Self::InteractiveBytes { bytes, .. } => bytes.len(),
+            Self::RawInput { bytes, .. }
+            | Self::InteractiveBytes { bytes, .. }
+            | Self::HostInput { bytes } => bytes.len(),
             Self::Key { event, .. } => event.text.len(),
             Self::Keys { events, .. } => {
                 if events.is_empty() || events.len() > MAX_KEY_BATCH {

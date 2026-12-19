@@ -284,7 +284,9 @@ impl Root {
             {
                 continue;
             }
-            if self.handle_power_action(&action, window, cx) {
+            if self.handle_power_action(&action, window, cx)
+                || self.handle_resource_guard_action(&action, cx)
+            {
                 continue;
             }
             if self.settings.open

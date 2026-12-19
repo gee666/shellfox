@@ -279,6 +279,7 @@ fn stats_capture_sees_the_shell_and_its_child_in_its_own_session_only() {
     assert!(evidence.root_alive);
     let root = evidence.processes.iter().find(|p| p.is_root).unwrap();
     assert!(root.memory_bytes.is_some_and(|m| m > 0) && root.started_ms.is_some());
+    assert!(root.written_bytes.is_some());
     assert!(evidence
         .processes
         .iter()
@@ -349,4 +350,75 @@ fn stats_capture_reads_an_agent_but_not_another_users_process() {
     assert_eq!(row.process_name.as_deref(), Some("claude".as_ref()));
     assert!(evidence.processes.iter().all(|p| p.identity.pid != su));
     session.shutdown().unwrap();
+}
+
+#[test]
+fn terminate_kills_a_member_but_not_the_shell_a_stale_birth_or_an_outsider() {
+    use shellfox_terminal::inspection::RawProcessIdentity;
+    let scratch = Scratch::new();
+    let config = scratch.config(
+        Path::new("/bin/sh"),
+        &["-c", "sleep 30 & printf 'KIDS\n'; read value"],
+    );
+    let mut session = PtySession::spawn(config).unwrap();
+    let mut data = Vec::new();
+    until(|| {
+        drain(&session, &mut data);
+        String::from_utf8_lossy(&data).contains("KIDS")
+    });
+    let capability = session.inspection_capability().unwrap();
+    let mut found = None;
+    until(|| {
+        let evidence = capability.capture().unwrap();
+        let root = evidence.root;
+        found = evidence
+            .processes
+            .into_iter()
+            .find(|p| p.parent_pid == Some(root.pid) && !p.is_root)
+            .map(|member| (root, member.identity));
+        found.is_some()
+    });
+    let (root, member) = found.unwrap();
+    let stale = RawProcessIdentity {
+        birth: member.birth + 1,
+        ..member
+    };
+    let mut outsider = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let outside = RawProcessIdentity {
+        pid: outsider.id(),
+        birth: birth(outsider.id()),
+    };
+    assert!(capability
+        .terminate(&[root, stale, outside])
+        .unwrap()
+        .is_empty());
+    assert!(capability.terminate(&[member]).unwrap() == [member]);
+    until(|| {
+        let evidence = capability.capture().unwrap();
+        evidence.root_alive && evidence.processes.iter().all(|p| p.identity != member)
+    });
+    assert!(
+        outsider.try_wait().unwrap().is_none(),
+        "outsider was killed"
+    );
+    let _ = outsider.kill();
+    let _ = outsider.wait();
+    session.shutdown().unwrap();
+}
+
+/// Start time in microseconds, the birth the capability uses.
+fn birth(pid: u32) -> u64 {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid as libc::pid_t,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            std::ptr::addr_of_mut!(info).cast(),
+            size,
+        )
+    };
+    assert_eq!(read, size);
+    info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec
 }

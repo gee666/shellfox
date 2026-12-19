@@ -1,0 +1,72 @@
+# Shellfox resource guard. Percentages are of total; when both a percent
+# and an absolute size are given, the stricter one wins. Sizes: KB, MB, GB, TB
+# (powers of 1024).
+check_interval_seconds: 5
+
+memory:
+  warn_below_available: 15%      # yellow: warn agents
+  kill_below_available: 5%       # red: kill one process, re-check
+  min_available: 2GB             # never let available memory drop below this
+  clear_above_available: 20%     # back to normal (hysteresis, avoids flapping)
+
+disk:
+  paths: auto                    # auto = system drive + drives/mounts used by Shellfox sessions (and WSL root)
+  warn_below_free: 10%
+  warn_minutes_to_full: 30       # warn early if free space is shrinking fast; 0 turns it off
+  kill_below_free: 2GB           # kill the process writing fastest
+  clear_above_free: 15%
+
+wsl:
+  enabled: true                  # Windows only; monitors the WSL2 VM with the thresholds above
+
+containers:
+  enabled: true                  # Docker and Podman: counts and kills containers; a Docker Desktop VM is watched like WSL
+
+messages:
+  prefix: "[shellfox resource guard]"
+  hold_while_user_typing: true   # hold messages while a tab has a half-typed draft
+  repeat_after_minutes: 10       # don't repeat the same level message to a tab more often
+  warn: "{resource} is at {used_pct}% ({free} free). Don't start new heavy commands until I report all clear. No reply needed."
+  killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Don't rerun it until I report all clear. No reply needed."
+  clear: "{resource} is back to normal ({free} free). You can continue. No reply needed."
+
+kill:
+  enabled: true
+  # Only processes started from Shellfox terminals, and containers, can be killed.
+  # Shellfox, the tab shells, the desktop session and processes matched by an
+  # enabled agent rule in Settings > Agents are never killed.
+  # The first victim is whatever grew most in the last growth_window_seconds;
+  # among processes that are not growing, first, then unknown, then later.
+  never:                         # only what keeps the machine reachable and Shellfox running
+    - sshd
+    - shellfox
+  first:                         # killed first, in this order
+    - chrome
+    - chromium
+    - msedge
+    - playwright
+    - jest
+    - vitest
+    - pytest
+    - vite
+    - next dev
+    - webpack --watch
+    - tsserver
+    - rust-analyzer
+    - pyright
+  later:                         # killed last, in this order
+    - cargo
+    - rustc
+    - tsc
+    - webpack
+    - gcc
+    - clang
+    - msbuild
+    - postgres
+    - mysqld
+    - mariadbd
+    - mongod
+    - redis-server
+  unknown: first                 # unmatched processes: first, later or never
+  growth_window_seconds: 120     # how far back memory growth is measured
+  wait_after_kill_seconds: 5     # kill one at a time, then re-measure

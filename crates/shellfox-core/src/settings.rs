@@ -96,6 +96,11 @@ pub struct Settings {
     pub terminal_profile_id: Option<Option<String>>,
     #[serde(default, deserialize_with = "crate::settings_validation::environment")]
     pub terminal_env: Vec<EnvVar>,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::ResourceGuardSettings::is_default"
+    )]
+    pub resource_guard: crate::ResourceGuardSettings,
 }
 fn required_nullable<'de, D: serde::Deserializer<'de>>(
     de: D,
@@ -134,6 +139,7 @@ impl Default for Settings {
             session_delete_hours: delete(),
             upload_delete_hours: upload_delete(),
             auto_update: true,
+            resource_guard: Default::default(),
         }
     }
 }
@@ -168,17 +174,26 @@ impl Settings {
             rule.validate()?;
             validation::ensure(ids.insert(&rule.id), "Duplicate process rule ID.")?;
         }
+        if self.resource_guard.config.is_some() {
+            self.resource_guard.parsed().map_err(|error| {
+                crate::Error::new(
+                    crate::ErrorCode::Validation,
+                    &format!("Resource guard config: {error}"),
+                )
+            })?;
+        }
         crate::validate_env(&self.terminal_env, false)
     }
     /// These settings as every 0.10 build reads them. The beta builds parse settings
     /// strictly, so the store and the remote wire carry only these fields, and
-    /// `uploadDeleteHours` travels on its own.
+    /// `uploadDeleteHours` and `resourceGuard` travel on their own.
     pub fn beta_compatible_json(&self) -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(self).map_err(|_| {
             crate::Error::new(crate::ErrorCode::Internal, "Settings encoding failed.")
         })?;
         if let Some(fields) = value.as_object_mut() {
             fields.remove("uploadDeleteHours");
+            fields.remove("resourceGuard");
         }
         Ok(value)
     }
@@ -218,7 +233,8 @@ impl Settings {
             session_settle_hours,
             session_delete_hours,
             upload_delete_hours,
-            auto_update
+            auto_update,
+            resource_guard
         );
         if let Some(env) = patch.terminal_env {
             next.terminal_env = crate::normalize_env(env, false)?;
@@ -320,6 +336,12 @@ pub struct SettingsPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub terminal_env: Option<Vec<EnvVar>>,
+    #[serde(
+        default,
+        deserialize_with = "not_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub resource_guard: Option<crate::ResourceGuardSettings>,
 }
 fn not_null<'de, D, T>(de: D) -> std::result::Result<Option<T>, D::Error>
 where

@@ -12,6 +12,7 @@ pub(super) const GROUPS: &[Group] = &[
             ("host service install [--startup]", "Install same-user OS startup"),
             ("host service uninstall", "Remove OS startup"),
             ("host keep-awake [on|off]", "Read or change sleep prevention"),
+            ("host resource-guard", "Show memory and disk levels and recent actions"),
         ],
         notes: &[
         ],

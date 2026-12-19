@@ -310,6 +310,9 @@ impl SettingsPanel {
                     .map(|profile| profile.name.as_str())
                     .unwrap_or("connection")
             ),
+            Action::ToggleResourceGuard => "Resource guard".into(),
+            Action::SaveResourceGuard => "Save resource guard config".into(),
+            Action::ResetResourceGuard => "Reset resource guard config to defaults".into(),
             Action::Ssh(ssh::Operation::ChooseKey) => "Choose key file".into(),
             Action::Ssh(ssh::Operation::ClearKey) => "Clear key file".into(),
             Action::Remote(remote::Operation::ToggleEnabled) => "Allow remote access".into(),

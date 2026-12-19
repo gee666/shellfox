@@ -173,6 +173,7 @@ impl Render for Root {
         let new_session_menu = self.render_new_session_menu(palette, window, cx);
         self.files.html_preview.end_frame();
         content = content.children(new_session_menu);
+        content = content.children(self.render_resource_guard_popover(palette, window, cx));
         if self.sidebar.session_menu.is_some() {
             content = content.child(self.render_session_menu(palette, window, cx));
         }

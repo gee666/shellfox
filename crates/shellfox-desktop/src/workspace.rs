@@ -57,21 +57,22 @@ impl Root {
         cx.spawn_in(window, async move |root, cx| {
             let mut revisions = client.revisions();
             while let Ok(revision) = revisions.next().await {
-                // Settings changes bump the revision too; the page size lives in settings.
-                let page_size = match client
+                // Settings changes bump the revision too; this follows the page size and guard.
+                let settings = match client
                     .execute(NativeAction::Settings(
                         shellfox_host::SettingsRequest::Get {},
                     ))
                     .await
                 {
-                    Ok(NativeResponse::Settings(settings)) => {
-                        Some(settings.history_page_size as usize)
-                    }
+                    Ok(NativeResponse::Settings(settings)) => Some(settings),
                     _ => None,
                 };
                 let current = root.update_in(cx, |root, window, cx| {
-                    if page_size.is_some_and(|size| root.apply_history_page_size(size)) {
-                        cx.notify();
+                    if let Some(settings) = settings {
+                        if root.apply_history_page_size(settings.history_page_size as usize) {
+                            cx.notify();
+                        }
+                        root.apply_resource_guard(settings.resource_guard.enabled, window, cx);
                     }
                     if root
                         .snapshot

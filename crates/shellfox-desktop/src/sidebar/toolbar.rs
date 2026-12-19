@@ -100,6 +100,13 @@ impl Root {
             )
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .children(self.resource_guard_indicator(false, palette, cx)),
+            )
+            .child(
+                div()
                     .flex()
                     .items_center()
                     .gap(px(4.))

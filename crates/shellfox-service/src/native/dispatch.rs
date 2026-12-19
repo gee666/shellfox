@@ -60,6 +60,9 @@ impl crate::Service {
             NativeAction::ReadTabActivity => {
                 NativeResponse::TabActivity(self.desktop_tab_activity())
             }
+            NativeAction::ResourceGuard => {
+                NativeResponse::ResourceGuard(Box::new(self.resource_guard_status()))
+            }
             NativeAction::SetVisibleSessions(report) => {
                 self.activity
                     .report_desktop_visibility(controller, report.session_ids);

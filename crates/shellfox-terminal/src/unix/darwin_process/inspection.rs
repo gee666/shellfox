@@ -1,6 +1,7 @@
-//! Read-only evidence for `session stats` and activity matching: the tab's own
-//! session, run by this user, found the same way cleanup finds it. Paths and
-//! argv are read only from those members. Nothing here signals.
+//! Evidence for `session stats` and activity matching: the tab's own session,
+//! run by this user, found the same way cleanup finds it. Paths and argv are
+//! read only from those members. `terminate` kills named members other than
+//! the leader, rechecked the way cleanup's sweep does.
 use super::{birth, own, process_info, session_pids, Leader, Pid, PROC_FLAG_PSUGID};
 use crate::inspection::{
     InspectionFailure as Error, InspectionPlatform, RawOwnedEvidence, RawProcessEvidence,
@@ -96,6 +97,7 @@ impl Inspection {
                 parent_pid: Some(info.pbi_ppid),
                 memory_bytes: memory,
                 started_ms: Some(info.pbi_start_tvsec * 1000 + info.pbi_start_tvusec / 1000),
+                written_bytes: written(pid),
             });
         }
         let root_alive = processes.iter().any(|p| p.is_root);
@@ -109,6 +111,31 @@ impl Inspection {
             complete,
             processes,
         })
+    }
+
+    pub(crate) fn terminate(
+        &self,
+        targets: &[RawProcessIdentity],
+    ) -> Result<Vec<RawProcessIdentity>, Error> {
+        let mut killed = Vec::new();
+        for target in targets {
+            let Ok(pid) = Pid::try_from(target.pid) else {
+                continue;
+            };
+            if pid <= 1 || pid == self.sid {
+                continue;
+            }
+            // Darwin has no pidfd: birth, owner and session are rechecked
+            // right before kill, leaving only the PID-reuse race between the
+            // two calls that cleanup's sweep also accepts.
+            let same = process_info(pid, false)
+                .is_some_and(|info| birth(&info) == target.birth && own(&info, self.uid))
+                && unsafe { libc::getsid(pid) } == self.sid;
+            if same && unsafe { libc::kill(pid, libc::SIGKILL) } == 0 {
+                killed.push(*target);
+            }
+        }
+        Ok(killed)
     }
 }
 
@@ -202,6 +229,19 @@ fn resident(pid: Pid) -> Option<u64> {
         )
     };
     (bytes == size).then_some(task.pti_resident_size)
+}
+
+fn written(pid: Pid) -> Option<u64> {
+    let mut usage: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: RUSAGE_INFO_V2 fills exactly this owned struct.
+    let result = unsafe {
+        libc::proc_pid_rusage(
+            pid,
+            libc::RUSAGE_INFO_V2,
+            std::ptr::addr_of_mut!(usage).cast(),
+        )
+    };
+    (result == 0).then_some(usage.ri_diskio_byteswritten)
 }
 
 fn name(info: &libc::proc_bsdinfo) -> OsString {

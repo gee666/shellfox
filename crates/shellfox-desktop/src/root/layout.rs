@@ -186,6 +186,12 @@ impl Root {
                                         root.toggle_sessions_layout(window, cx);
                                     })),
                             ),
+                    )
+                    .child(
+                        div()
+                            .px(px(2.))
+                            .pt(px(4.))
+                            .children(self.resource_guard_indicator(true, palette, cx)),
                     ),
             );
         }

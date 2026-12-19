@@ -1,7 +1,7 @@
-//! Read-only process evidence for a Linux PTY. The cgroup or the controller's
-//! session is the membership boundary; /proc fields are used for matching
-//! agents, never for signalling.
-use super::{super::tree::Record, procfs};
+//! Process evidence for a Linux PTY. The cgroup or the controller's session is
+//! the membership boundary. `terminate` signals only through a pidfd whose
+//! birth and membership were proven after it was opened.
+use super::{super::tree::Record, pidfd, procfs};
 use crate::inspection::{
     InspectionFailure as Error, InspectionPlatform, RawOwnedEvidence, RawProcessEvidence,
     RawProcessIdentity, MAX_INSPECTION_BYTES, MAX_INSPECTION_FIELD_BYTES, MAX_INSPECTION_PROCESSES,
@@ -141,6 +141,7 @@ impl OwnedInspection {
                 parent_pid: None,
                 memory_bytes: None,
                 started_ms: None,
+                written_bytes: None,
             });
         }
         Ok(RawOwnedEvidence {
@@ -150,6 +151,43 @@ impl OwnedInspection {
             complete,
             processes,
         })
+    }
+
+    pub fn terminate(
+        &self,
+        targets: &[RawProcessIdentity],
+    ) -> Result<Vec<RawProcessIdentity>, Error> {
+        if !self.supervisor_alive() {
+            return Err(Error::Unavailable);
+        }
+        // Until a capture has named the shell, any member might be it.
+        let shell = self.shell.get().copied().ok_or(Error::Pending)?;
+        let mut pinned = Vec::new();
+        for target in targets {
+            if target.pid == self.pid || target.pid == shell.pid {
+                continue;
+            }
+            // Open first, then prove the birth: a pidfd opened on a reused PID
+            // shows another birth, and one whose process exits can't signal.
+            let Ok(Some(pidfd)) = pidfd::open(target.pid) else {
+                continue;
+            };
+            let same = procfs::record(target.pid, self.uid)
+                .is_ok_and(|record| record.identity.ticks == target.birth && !record.dead());
+            if same {
+                pinned.push((*target, pidfd));
+            }
+        }
+        if pinned.is_empty() {
+            return Ok(Vec::new());
+        }
+        let members = self.members()?;
+        Ok(pinned
+            .into_iter()
+            .filter(|(target, _)| members.contains(&target.pid))
+            .filter(|(_, pidfd)| pidfd::send(pidfd, libc::SIGKILL).unwrap_or(false))
+            .map(|(target, _)| target)
+            .collect())
     }
 }
 
@@ -195,6 +233,7 @@ fn process(pid: u32, uid: u32, total: &mut usize) -> Result<(Record, RawProcessE
         parent_pid: Some(after.parent),
         memory_bytes: resident(pid),
         started_ms: started_ms(before.identity.ticks),
+        written_bytes: written(pid),
         identity: RawProcessIdentity {
             pid,
             birth: before.identity.ticks,
@@ -222,6 +261,18 @@ fn resident(pid: u32) -> Option<u64> {
     // SAFETY: sysconf is a read-only query.
     let page = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
     pages.checked_mul(page)
+}
+/// `write_bytes` from /proc/<pid>/io: bytes this process caused to be sent
+/// to storage. Readable only for processes this user may trace.
+fn written(pid: u32) -> Option<u64> {
+    let text = procfs::bounded(format!("/proc/{pid}/io"), 1024).ok()?;
+    std::str::from_utf8(&text)
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("write_bytes:"))?
+        .trim()
+        .parse()
+        .ok()
 }
 /// Start ticks since boot as ms since the Unix epoch, using btime from /proc/stat.
 fn started_ms(ticks: u64) -> Option<u64> {
@@ -256,6 +307,7 @@ mod tests {
         assert_ne!(row.identity.birth, 0);
         assert!(row.accessible && row.executable.is_some() && row.argv.is_some());
         assert!(row.parent_pid.is_some() && row.memory_bytes.is_some_and(|m| m > 0));
+        assert!(row.written_bytes.is_some());
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

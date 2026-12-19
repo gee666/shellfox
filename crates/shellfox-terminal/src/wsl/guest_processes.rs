@@ -17,7 +17,7 @@ const MAX_ARGS: usize = 4096;
 /// The base64 length of a field one byte over the limit, as `head -c` reads
 /// it, plus its two-byte read-status suffix.
 const MAX_ENCODED: usize = (MAX_FIELD + 3).div_ceil(3) * 4;
-const MAX_MARKER_ENCODED: usize = 8 * 1024;
+pub(super) const MAX_MARKER_ENCODED: usize = 8 * 1024;
 
 /// One guest process that carries a tab marker. Sensitive and transient:
 /// deliberately neither Debug nor Serialize.
@@ -46,6 +46,27 @@ impl super::OsWsl {
         distro: &super::WslProfileId,
         account: Option<&str>,
     ) -> Result<GuestProcesses, WslError> {
+        let run = |program: &[&str]| {
+            self.guest_exec(distro, account, program, MAX_OUTPUT)
+                .and_then(|output| parse_guest_processes(&output))
+        };
+        match run(&["/usr/bin/python3", "-I", "-S", "-c", PYTHON]) {
+            Err(WslError::Deadline) => Err(WslError::Deadline),
+            Err(_) => run(&["/bin/sh", "-c", SHELL]),
+            listed => listed,
+        }
+    }
+
+    /// Runs `program` from `/` in `distro` as `account`, or as the
+    /// distribution's default user, with bounded output and a deadline.
+    #[cfg(windows)]
+    pub(super) fn guest_exec(
+        &self,
+        distro: &super::WslProfileId,
+        account: Option<&str>,
+        program: &[&str],
+        limit: usize,
+    ) -> Result<Vec<u8>, WslError> {
         if account.is_some_and(|account| {
             account.is_empty()
                 || account.len() > 128
@@ -56,21 +77,13 @@ impl super::OsWsl {
         }) {
             return Err(WslError::InvalidRequest);
         }
-        let run = |program: &[&str]| {
-            let mut args = vec!["--distribution", distro.distro()];
-            if let Some(account) = account {
-                args.extend(["--user", account]);
-            }
-            args.extend(["--cd", "/", "--exec"]);
-            args.extend_from_slice(program);
-            super::discovery_process::bounded_command(self.command(&args), MAX_OUTPUT)
-                .and_then(|output| parse_guest_processes(&output))
-        };
-        match run(&["/usr/bin/python3", "-I", "-S", "-c", PYTHON]) {
-            Err(WslError::Deadline) => Err(WslError::Deadline),
-            Err(_) => run(&["/bin/sh", "-c", SHELL]),
-            listed => listed,
+        let mut args = vec!["--distribution", distro.distro()];
+        if let Some(account) = account {
+            args.extend(["--user", account]);
         }
+        args.extend(["--cd", "/", "--exec"]);
+        args.extend_from_slice(program);
+        super::discovery_process::bounded_command(self.command(&args), limit)
     }
 }
 
@@ -132,7 +145,7 @@ pub fn parse_guest_processes(output: &[u8]) -> Result<GuestProcesses, WslError> 
     Ok(listing)
 }
 
-fn decode(field: &str) -> Result<Option<Vec<u8>>, WslError> {
+pub(super) fn decode(field: &str) -> Result<Option<Vec<u8>>, WslError> {
     if field == "-" {
         return Ok(None);
     }
@@ -146,7 +159,7 @@ fn decode(field: &str) -> Result<Option<Vec<u8>>, WslError> {
 }
 
 /// Exactly one marker entry, as in 0.9; none or several carry no tab.
-fn marker_value(entries: &[u8]) -> Option<String> {
+pub(super) fn marker_value(entries: &[u8]) -> Option<String> {
     let mut entries = entries.split(|&b| b == 0).filter(|entry| !entry.is_empty());
     let entry = entries.next()?;
     let value = entry.strip_prefix(MARKER)?;

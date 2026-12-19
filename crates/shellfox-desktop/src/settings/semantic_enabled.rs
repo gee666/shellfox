@@ -15,6 +15,9 @@ impl SettingsPanel {
                         .is_empty()
             }
             Action::Profiles => self.shell_profiles().next().is_some(),
+            Action::ToggleResourceGuard
+            | Action::SaveResourceGuard
+            | Action::ResetResourceGuard => self.resource_guard_available(action, cx),
             Action::SelectProfile(id) => self
                 .shell_profiles()
                 .any(|profile| profile.id == *id && profile.available),

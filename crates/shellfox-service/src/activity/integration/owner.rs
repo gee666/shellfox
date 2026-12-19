@@ -137,6 +137,9 @@ impl OwnerActivity {
         Ok(())
     }
     /// Install this exact shared object in RuntimeHooks BEFORE starting the PTY.
+    pub fn guest_target(&self, identity: Identity) -> Option<&super::GuestTarget> {
+        self.inspections.guest_target(identity)
+    }
     pub fn live_output_sink(&self, identity: Identity) -> Option<Arc<LiveActivitySink>> {
         self.terminals
             .get(&identity.tab_id)

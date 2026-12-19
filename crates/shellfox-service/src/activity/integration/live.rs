@@ -34,6 +34,8 @@ struct State {
     meaningful_at_ms: Option<u64>,
     reported_busy: bool,
     changed: bool,
+    /// Whether the user's last keystrokes left a draft, and when they were typed.
+    draft: Option<(bool, u64)>,
 }
 /// The service retains this same object for before-input/tick/stop. Runtime only
 /// borrows bytes during the callback; the existing filter keeps at most an
@@ -58,6 +60,7 @@ impl LiveActivitySink {
                 meaningful_at_ms: None,
                 reported_busy: false,
                 changed: false,
+                draft: None,
             }),
             inputs: Mutex::new(InputContexts::default()),
             available: AtomicBool::new(true),
@@ -209,6 +212,10 @@ impl LiveActivitySink {
         self.with_state(|state| {
             if meaningful {
                 state.activity.input(now_ms);
+                if !matches!(kind, InputKind::Mouse { .. }) {
+                    let draft = crate::resource_guard::draft::leaves_draft(encoded);
+                    state.draft = Some((draft, now_ms));
+                }
             }
         })
     }
@@ -238,6 +245,10 @@ impl LiveActivitySink {
         self.with_state(|state| state.activity.last_meaningful_output_ms())
             .ok()
             .flatten()
+    }
+    /// Whether the user's last keystrokes left a half-typed draft, and when.
+    pub fn draft(&self) -> Option<(bool, u64)> {
+        self.with_state(|state| state.draft).ok().flatten()
     }
     pub fn last_sequence(&self) -> Option<u64> {
         self.with_state(|state| state.sequence).ok()

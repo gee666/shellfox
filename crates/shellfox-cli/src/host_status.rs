@@ -60,3 +60,13 @@ pub async fn keep_awake(client: &LocalClient, active: Option<bool>) -> Result<Va
     let on = matches!(report.status, PowerStatus::Active | PowerStatus::Partial);
     Ok(json!({ "active": on }))
 }
+
+/// The resource guard's levels, recent actions and held messages.
+pub async fn resource_guard(client: &LocalClient) -> Result<Value> {
+    let DesktopReply::ResourceGuard(status) =
+        client.request(&DesktopRequest::ResourceGuard).await?
+    else {
+        return Err(unexpected());
+    };
+    Ok(serde_json::to_value(*status)?)
+}

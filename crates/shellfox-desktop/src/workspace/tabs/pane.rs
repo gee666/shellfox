@@ -98,6 +98,7 @@ impl Root {
                     .flex_shrink_0()
                     .child(self.pane(PaneKind::TabStrip, cx)),
             )
+            .children(self.resource_guard_banner(palette))
             .child(area)
             .when(
                 matches!(
