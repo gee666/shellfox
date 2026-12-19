@@ -13,12 +13,16 @@ local host, shell launch, PTY, helper-process, login, URL or auth-key operation.
    with `sfm_client_bind_terminal` before submitting `attachTerminal`.
 2. Call `sfm_client_connect`. Run `sfm_client_dispatch` regularly on a native
    worker. Its request callback copies peer, path and body before returning, then
-   schedules the existing Go `Request(peerId, path, body)` away from the owner
+   schedules the Go `Send(peerId, path, body)` away from the owner
    thread. Events and ordinary requests need separate concurrent Go workers.
 3. Return raw Go response JSON through `sfm_client_complete` with the exact
-   client/generation/request token. Go errors map to `SFM_TRANSPORT_UNAVAILABLE`.
-   They must not become an invented success envelope. The Go API does not expose
-   HTTP status or per-call cancellation, so Rust does not assume either exists.
+   client/generation/request token. A Go failure whose result says it was never
+   sent, or a native refusal before Go (all slots held), maps to
+   `SFM_TRANSPORT_NOT_SENT`: the host never saw it, so only that call fails and
+   the view stays connected. Every other Go failure, and a non-2xx reply, maps
+   to `SFM_TRANSPORT_UNAVAILABLE`, an unknown outcome that retires the view.
+   Neither may become an invented success envelope. The Go API has no per-call
+   cancellation, so Rust does not assume it exists.
 4. Read completed operations through the copy-out event API. A zero-capacity
    read returns `SFM_CLIENT_BUFFER` and the required size without consuming the
    event. Allocate native storage, read again, then release that native storage.

@@ -140,7 +140,10 @@ test('the Rust Go transport uses exact v1 routes', () => {
   assert.match(transport, /SFNetworkPathPoll\(path\)/);
   assert.match(transport, /SFNetworkPathFiniteCompletion\(path\)/);
   assert.doesNotMatch(read('mobile/ios/ShellfoxMobile/ShellfoxNetwork.mm'), /RCT_REMAP_METHOD\(request,/);
-  assert.match(transport, /MobileRequest\(peer, path, body, error\)/);
+  assert.match(transport, /MobileSend\(peer, path, body\)/);
+  // A request refused before sending has a known outcome, unlike a Go failure.
+  assert.match(transport, /code:result\.failure\.length && !result\.sent \? SFM_TRANSPORT_NOT_SENT : SFM_TRANSPORT_UNAVAILABLE/);
+  assert.match(transport, /every native slot is held[^;]*;\s*Complete\([^;]*SFM_TRANSPORT_NOT_SENT, nil\)/);
   assert.match(transport, /sfm_client_complete\(client, generation, request, outcome/);
   assert.doesNotMatch(transport, /404|localizedDescription|rangeOfString|containsString/);
 });

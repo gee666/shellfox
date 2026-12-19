@@ -60,7 +60,8 @@ fn is_view_refused(error: &TransportError) -> bool {
 }
 
 /// One approved host view. Runtime drives pairing and polling; this crate spawns no tasks.
-/// Mutations always make exactly one send. A transport error means outcome unknown.
+/// Mutations always make exactly one send. A transport error means outcome unknown,
+/// except NotSent: the request never left this device.
 pub struct Client<T> {
     transport: T,
     peer: AuthenticatedPeerId,
@@ -278,7 +279,8 @@ impl<T: OutboundTransport> Client<T> {
                     Some(error),
                 )
             }
-            Err(ClientError::Transport(TransportError::Cancelled)) => {}
+            // The host never saw it: only this call failed, and the view is intact.
+            Err(ClientError::Transport(TransportError::Cancelled | TransportError::NotSent)) => {}
             Err(ClientError::Transport(error))
                 if is_idempotent_read(R::METHOD) && !is_view_refused(error) => {}
             Err(ClientError::Validation(_)) if is_idempotent_read(R::METHOD) => {}

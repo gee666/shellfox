@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"shellfox.local/tailscale-helper/peerhttp"
 	"tailscale.com/types/key"
 	"tailscale.com/types/views"
 )
@@ -161,7 +162,7 @@ func TestPoolRechecksPolicyBeforeUsingWarmConnections(t *testing.T) {
 				t.Fatal(err)
 			}
 			entry := pool.peers["n-peer"]
-			if entry.http.DisableKeepAlives || entry.http.IdleConnTimeout >= 30*time.Second {
+			if entry.http.DisableKeepAlives || entry.http.IdleConnTimeout >= peerhttp.ServerIdleTimeout {
 				t.Fatal("idle pool does not precede helper keep-alive deadline")
 			}
 			mutate(network)

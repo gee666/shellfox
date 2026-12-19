@@ -2,7 +2,23 @@
 #import "SFNetworkPolicy.h"
 #import <Mobile/Mobile.h>
 #import <UIKit/UIKit.h>
+#import <os/log.h>
 #include <atomic>
+
+// Go failures arrive in this domain. The code is SFM_TRANSPORT_NOT_SENT when no
+// byte left the device, else SFM_TRANSPORT_UNAVAILABLE. userInfo holds Go's
+// stable failure code ("status" for a non-2xx reply) and the HTTP status.
+static NSString *const SFGoErrorDomain = @"com.shellfox.go";
+
+// Each failed request, without peer, body or reply text.
+static void LogFailure(NSString *path, int32_t outcome, NSError *error, NSTimeInterval began) {
+  static os_log_t log = os_log_create("com.shellfox.mobile", "transport");
+  BOOL go = [error.domain isEqualToString:SFGoErrorDomain];
+  os_log_error(log, "%{public}@ %{public}s: %{public}@, HTTP %ld, after %.0f ms", path,
+    outcome == SFM_TRANSPORT_NOT_SENT ? "not sent" : "failed, may have been delivered",
+    go ? error.userInfo[@"failure"] : error ? @"native" : @"reply", go ? [error.userInfo[@"status"] longValue] : 0L,
+    (NSProcessInfo.processInfo.systemUptime - began) * 1000);
+}
 
 @interface SFGoRequest : NSObject {
 @public
@@ -81,7 +97,13 @@ static NSString *Key(SfmClientHandle client, uint64_t generation, uint64_t reque
 }
 - (instancetype)init {
   return [self initWithRequestFunction:^NSString *(NSString *peer, NSString *path, NSString *body, NSError **error) {
-    return MobileRequest(peer, path, body, error);
+    MobileRequestResult *result = MobileSend(peer, path, body);
+    long status = result.statusCode;
+    if (!result.failure.length && status >= 200 && status < 300) return result.body;
+    if (error) *error = [NSError errorWithDomain:SFGoErrorDomain
+      code:result.failure.length && !result.sent ? SFM_TRANSPORT_NOT_SENT : SFM_TRANSPORT_UNAVAILABLE
+      userInfo:@{@"failure":result.failure.length ? result.failure : @"status", @"status":@(status)}];
+    return nil;
   }];
 }
 - (instancetype)initWithRequestFunction:(SFGoRequestFunction)request {
@@ -125,7 +147,10 @@ static NSString *Key(SfmClientHandle client, uint64_t generation, uint64_t reque
          peer:(NSString *)peer path:(NSString *)path body:(NSString *)body deadline:(uint32_t)deadline limit:(size_t)limit {
   dispatch_semaphore_t slots = SFNetworkPathPoll(path) ? _pollSlots : _requestSlots;
   if (dispatch_semaphore_wait(slots, DISPATCH_TIME_NOW) != 0) {
-    Complete(client, generation, request, SFM_TRANSPORT_UNAVAILABLE, nil); return;
+    // Logically cancelled requests hold their slot until Go returns.
+    static os_log_t log = os_log_create("com.shellfox.mobile", "transport");
+    os_log_error(log, "%{public}@ not sent: every native slot is held", path);
+    Complete(client, generation, request, SFM_TRANSPORT_NOT_SENT, nil); return;
   }
   SFGoRequest *pending = [SFGoRequest new]; pending.client = client;
   pending.generation = generation; pending.request = request; pending.key = Key(client, generation, request); pending.limit = limit;
@@ -149,12 +174,15 @@ static NSString *Key(SfmClientHandle client, uint64_t generation, uint64_t reque
     @autoreleasepool {
       @try {
         if (pending->finished.load()) return;
+        NSTimeInterval began = NSProcessInfo.processInfo.systemUptime;
         NSError *error = nil;
         NSString *responseBody = self->_requestFunction(peer, path, body, &error);
         BOOL tooLarge = responseBody.length > limit;
         NSData *bytes = error || tooLarge ? nil : [responseBody dataUsingEncoding:NSUTF8StringEncoding];
-        int32_t outcome = tooLarge ? SFM_TRANSPORT_TOO_LARGE : !bytes ? SFM_TRANSPORT_UNAVAILABLE :
-          bytes.length > limit ? SFM_TRANSPORT_TOO_LARGE : SFM_TRANSPORT_OK;
+        BOOL notSent = [error.domain isEqualToString:SFGoErrorDomain] && error.code == SFM_TRANSPORT_NOT_SENT;
+        int32_t outcome = tooLarge ? SFM_TRANSPORT_TOO_LARGE : notSent ? SFM_TRANSPORT_NOT_SENT :
+          !bytes ? SFM_TRANSPORT_UNAVAILABLE : bytes.length > limit ? SFM_TRANSPORT_TOO_LARGE : SFM_TRANSPORT_OK;
+        if (outcome != SFM_TRANSPORT_OK) LogFailure(path, outcome, error, began);
         [self complete:pending outcome:outcome
           data:outcome == SFM_TRANSPORT_OK ? bytes : nil];
       } @catch (NSException *exception) {

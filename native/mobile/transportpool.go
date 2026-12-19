@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
+	"shellfox.local/tailscale-helper/peerhttp"
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
@@ -81,17 +81,17 @@ func (p *transportPool) transport(ctx context.Context, client peerClient, dial d
 	p.Lock()
 	defer p.Unlock()
 	if p.closed {
-		return nil, "", errors.New("Network is stopped")
+		return nil, "", notSent("stopped", "Network is stopped")
 	}
 	st, err := client.Status(ctx)
 	if err != nil {
 		p.clearLocked()
-		return nil, "", errors.New("Network unavailable")
+		return nil, "", notSent("network", "Network unavailable")
 	}
 	route, ok := authorizedRoute(st, peerID)
 	if !ok {
 		p.clearLocked()
-		return nil, "", errors.New("Peer unavailable or not owned by current user")
+		return nil, "", notSent("peer", "Peer unavailable or not owned by current user")
 	}
 	if previous, ok := p.peers[peerID]; ok {
 		if previous.route == route {
@@ -107,8 +107,9 @@ func (p *transportPool) transport(ctx context.Context, client peerClient, dial d
 	transport := &http.Transport{
 		Proxy: nil, DisableCompression: true,
 		ResponseHeaderTimeout: requestTimeout, MaxResponseHeaderBytes: 16 * 1024,
-		// Retire idle sockets before the helper's 30s keep-alive deadline.
-		MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: 15 * time.Second,
+		// Retire idle sockets before the helper's keep-alive deadline. A request
+		// sent on a socket the helper is closing fails, and a POST is never replayed.
+		MaxIdleConns: 4, MaxIdleConnsPerHost: 4, IdleConnTimeout: peerhttp.ClientIdleTimeout,
 		DialContext: func(ctx context.Context, network, target string) (net.Conn, error) {
 			if network != "tcp" || target != route.address {
 				return nil, errors.New("Invalid tailnet target")

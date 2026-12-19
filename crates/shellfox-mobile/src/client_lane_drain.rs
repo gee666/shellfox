@@ -101,15 +101,18 @@ pub(super) async fn drain(mobile: Arc<Mobile>, tab: TabId, serial: u64) {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Outcome {
     Done,
-    /// The host refused this one input (validation, rate, not ready yet): it
-    /// never ran, and later input still goes, as with 0.9.15.
+    /// The host refused this one input (validation, rate, not ready yet), or it
+    /// was never sent: it never ran, and later input still goes, as with 0.9.15.
     Rejected,
     /// Control or the terminal is gone, or the write may or may not have run.
     Lost,
 }
 fn outcome(result: &Result<serde_json::Value>) -> Outcome {
-    let Ok(value) = result else {
-        return Outcome::Lost;
+    let value = match result {
+        Ok(value) => value,
+        // BUSY means the request never left the phone: like a refusal, it never ran.
+        Err(BUSY) => return Outcome::Rejected,
+        Err(_) => return Outcome::Lost,
     };
     if value.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
         return Outcome::Done;

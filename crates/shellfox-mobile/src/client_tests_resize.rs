@@ -110,3 +110,33 @@ fn poll(h: &mut Harness, response: &[u8]) {
     assert_eq!(request.path, "/v1/events");
     assert_eq!(h.complete(&request, response), 0);
 }
+#[test]
+fn a_resize_that_never_left_the_phone_keeps_the_connection_and_typing() {
+    let mut h = Harness::new();
+    h.connect();
+    let view = NativeView::attach(&mut h);
+    assert_eq!(resize(&h, &view).0, 0);
+    let first = h.request();
+    assert_eq!(h.fail(&first, 7), 0);
+    let event = h.event();
+    assert_eq!(event["connection"]["status"], "connected", "{event}");
+    assert!(event.get("reattach").is_none(), "{event}");
+    assert!(event["connection"].get("failure").is_none(), "{event}");
+    assert_eq!(write(&h, &view, b"typed").0, 0);
+    assert_eq!(h.request().body["payload"]["data"], "typed");
+}
+#[test]
+fn a_resize_lost_after_sending_still_retires_the_connection() {
+    let mut h = Harness::new();
+    h.connect();
+    let view = NativeView::attach(&mut h);
+    assert_eq!(resize(&h, &view).0, 0);
+    let first = h.request();
+    assert_eq!(h.fail(&first, 3), 0);
+    let event = h.event();
+    assert_eq!(event["connection"]["status"], "reconnecting", "{event}");
+    assert_eq!(
+        event["connection"]["failure"],
+        json!({"method":"resizeTerminal","cause":"unavailable"})
+    );
+}

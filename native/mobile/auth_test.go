@@ -140,7 +140,7 @@ func TestStoppedAPIAndInvalidStart(t *testing.T) {
 	if err := Login(""); err == nil {
 		t.Fatal("stopped login succeeded")
 	}
-	if _, err := Request("n-peer", "/v1/request", "{}"); err == nil {
+	if result := Send("n-peer", "/v1/request", "{}"); result.Failure() != "stopped" || result.Sent() {
 		t.Fatal("stopped request succeeded")
 	}
 	for _, cfg := range [][2]string{{"relative", "good"}, {"", "good"}, {t.TempDir(), "bad.host"}, {t.TempDir(), "-bad"}, {t.TempDir(), strings.Repeat("x", 64)}} {

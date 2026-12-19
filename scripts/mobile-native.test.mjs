@@ -122,8 +122,9 @@ test('iOS source preserves exact five paths and finite poll/pair/disconnect comp
   const closed = new Set(objectivePaths(allowed));
   for (const path of invalidPaths) assert.equal(closed.has(path), false);
   // The Rust client transport is the only request entry point; the JS module has none.
-  assert.doesNotMatch(bridge, /MobileRequest/);
-  assert.equal([...source.matchAll(/MobileRequest\(/g)].length, 1);
+  assert.doesNotMatch(bridge, /MobileRequest\(|MobileSend/);
+  assert.equal([...source.matchAll(/MobileSend\(/g)].length, 1);
+  assert.doesNotMatch(source, /MobileRequest\(/);
   assert.match(source, /if \(!p \|\| !SFNetworkPathAllowed\(route\) \|\|[^\n]*\) \{\s*Complete\([^;]*SFM_TRANSPORT_INVALID_RESPONSE, nil\); return;\s*\}/);
   assert.match(source, /SFNetworkPathPoll\(path\) \? _pollSlots : _requestSlots/);
   assert.match(source, /if \(SFNetworkPathFiniteCompletion\(path\)\)/);

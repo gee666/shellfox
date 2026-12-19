@@ -7,7 +7,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 
 	"tailscale.com/ipn/ipnstate"
 )
@@ -22,15 +24,46 @@ type dialFunc func(context.Context, string, string) (net.Conn, error)
 type RequestResult struct {
 	statusCode int
 	body       string
+	failure    string
+	sent       bool
 }
 
 func (r *RequestResult) StatusCode() int { return r.statusCode }
 func (r *RequestResult) Body() string    { return r.body }
 
-// Request preserves the legacy string/error API and rejection behavior.
-func Request(peerID, path, body string) (string, error) {
-	response, err := RequestWithStatus(peerID, path, body)
-	return legacyResponse(response, err)
+// Failure is empty when a reply arrived, else a stable code without peer or
+// body text: invalid, stopped, busy, network, peer, connect, unavailable or
+// invalidResponse.
+func (r *RequestResult) Failure() string { return r.failure }
+
+// Sent is false when the peer cannot have received any of the request.
+// Only then is a failed request's outcome known.
+func (r *RequestResult) Sent() bool { return r.sent }
+
+// requestError holds no peer or body text. A false sent means the request
+// never left this device.
+type requestError struct {
+	message, code string
+	sent          bool
+}
+
+func (e *requestError) Error() string { return e.message }
+
+func notSent(code, message string) error { return &requestError{message, code, false} }
+
+// Send is the native transports' entry point. It never fails: a failure is
+// described by the result, so native code can tell an undelivered request
+// from one whose outcome is unknown.
+func Send(peerID, path, body string) *RequestResult {
+	result, err := RequestWithStatus(peerID, path, body)
+	if err == nil {
+		return result
+	}
+	var failed *requestError
+	if errors.As(err, &failed) {
+		return &RequestResult{failure: failed.code, sent: failed.sent}
+	}
+	return &RequestResult{failure: "unavailable", sent: true}
 }
 
 // RequestWithStatus sends one allowlisted POST through tsnet. Both versions'
@@ -64,13 +97,13 @@ func (n *node) admit(path string) (func(), error) {
 	case slots <- struct{}{}:
 		return func() { <-slots }, nil
 	default:
-		return nil, errors.New("Too many pending network requests")
+		return nil, notSent("busy", "Too many pending network requests")
 	}
 }
 
 func validateRequest(peerID, path, body string) error {
 	if peerID == "" || len(peerID) > 256 || !allowedPath(path) || len(body) == 0 || len(body) > bodyLimit || !json.Valid([]byte(body)) {
-		return errors.New("Invalid network request")
+		return notSent("invalid", "Invalid network request")
 	}
 	return nil
 }
@@ -96,7 +129,7 @@ func (p *transportPool) requestWithStatus(ctx context.Context, client peerClient
 		return nil, err
 	}
 	if status >= 200 && status < 300 && !json.Valid([]byte(data)) {
-		return nil, errors.New("Invalid remote response")
+		return nil, &requestError{"Invalid remote response", "invalidResponse", true}
 	}
 	return &RequestResult{statusCode: status, body: data}, nil
 }
@@ -115,9 +148,13 @@ func (p *transportPool) postPeer(ctx context.Context, client peerClient, dial di
 	if err != nil {
 		return "", 0, err
 	}
+	// Headers stay in the connection's buffer until the body follows, so no
+	// byte has left this device before WroteHeaders.
+	var wrote atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { wrote.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+address+path, strings.NewReader(body))
 	if err != nil {
-		return "", 0, errors.New("Invalid upstream request")
+		return "", 0, notSent("invalid", "Invalid upstream request")
 	}
 	// A failed POST is uncertain, even on a reused connection. Do not let the
 	// standard transport replay it after a stale idle connection write failure.
@@ -127,7 +164,10 @@ func (p *transportPool) postPeer(ctx context.Context, client peerClient, dial di
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := httpClient.Do(req)
 	if err != nil {
-		return "", 0, errors.New("Remote host unavailable")
+		if !wrote.Load() {
+			return "", 0, notSent("connect", "Remote host unavailable")
+		}
+		return "", 0, &requestError{"Remote host unavailable", "unavailable", true}
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
@@ -135,7 +175,7 @@ func (p *transportPool) postPeer(ctx context.Context, client peerClient, dial di
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
 	if err != nil || int64(len(data)) > limit {
-		return "", 0, errors.New("Invalid remote response")
+		return "", 0, &requestError{"Invalid remote response", "invalidResponse", true}
 	}
 	return string(data), response.StatusCode, nil
 }

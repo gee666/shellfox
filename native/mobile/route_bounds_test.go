@@ -73,9 +73,8 @@ func TestExportedAPIErrorsHaveNoResultOrFallbackSignal(t *testing.T) {
 		if result != nil || err == nil {
 			t.Fatal("stopped/invalid request produced status")
 		}
-		body, legacyErr := Request("n-peer", path, "{}")
-		if body != "" || legacyErr == nil || legacyErr.Error() != err.Error() {
-			t.Fatal("legacy error changed")
+		if sent := Send("n-peer", path, "{}"); sent.StatusCode() != 0 || sent.Body() != "" || sent.Failure() == "" || sent.Sent() {
+			t.Fatal("refused request reported a reply or a possible delivery")
 		}
 	}
 }

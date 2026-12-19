@@ -245,6 +245,8 @@ pub(super) fn client_error(error: ClientError) -> i32 {
     match error {
         ClientError::Validation(_) => PROTOCOL,
         ClientError::Transport(shellfox_protocol::TransportError::Cancelled) => CANCELLED,
+        // Like a full client, a request that never left the phone accepted nothing.
+        ClientError::Transport(shellfox_protocol::TransportError::NotSent) => BUSY,
         ClientError::Transport(_) => NETWORK,
         ClientError::NotConnected | ClientError::StaleConnection => STALE,
         ClientError::TooManyRequests => BUSY,

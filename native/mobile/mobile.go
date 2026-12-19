@@ -134,7 +134,7 @@ func current() (*node, error) {
 	singleton.Lock()
 	defer singleton.Unlock()
 	if singleton.node == nil {
-		return nil, errors.New("Network is stopped")
+		return nil, notSent("stopped", "Network is stopped")
 	}
 	return singleton.node, nil
 }

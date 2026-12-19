@@ -30,13 +30,15 @@ typedef void (*SfmClientRequestFn)(void *context, SfmClientHandle client,
     uint32_t deadline_ms, size_t max_response_bytes);
 typedef void (*SfmClientCancelFn)(void *context, SfmClientHandle client,
     uint64_t generation, uint64_t request_id);
-/* Native completion outcomes. Go errors map to UNAVAILABLE, never fake JSON.
+/* Native completion outcomes. Go errors map to UNAVAILABLE, never fake JSON;
+ * NOT_SENT is for a request refused before any of it left the device.
  * HTTP success returns raw response JSON including the v1 success/error envelope.
  */
 enum { SFM_TRANSPORT_OK=0, SFM_TRANSPORT_CANCELLED=1,
        SFM_TRANSPORT_DEADLINE=2, SFM_TRANSPORT_UNAVAILABLE=3,
        SFM_TRANSPORT_TOO_LARGE=4, SFM_TRANSPORT_AUTHENTICATION=5,
-       SFM_TRANSPORT_INVALID_RESPONSE=6 };
+       SFM_TRANSPORT_INVALID_RESPONSE=6,
+       SFM_TRANSPORT_NOT_SENT=7 };
 uint32_t sfm_client_abi_version(void);
 /* peer is an authenticated Tailscale destination ID; client_id is a UUID.
  * Maximum 16 clients/process, 128 live operations/client including queued input.

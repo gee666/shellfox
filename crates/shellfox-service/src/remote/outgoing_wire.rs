@@ -148,7 +148,8 @@ impl From<TransportError> for Failure {
         match error {
             TransportError::Cancelled => Self::Cancelled,
             TransportError::Deadline => Self::Deadline,
-            TransportError::Unavailable => Self::Unavailable,
+            // The private wire predates NOT_SENT; its callers treat both alike.
+            TransportError::Unavailable | TransportError::NotSent => Self::Unavailable,
             TransportError::TooLarge => Self::TooLarge,
             TransportError::Authentication => Self::Authentication,
             TransportError::InvalidRequest => Self::InvalidRequest,

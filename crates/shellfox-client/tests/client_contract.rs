@@ -135,6 +135,24 @@ fn typed_fake_host_snapshot_and_terminal_poll_preserve_existing_wire() {
     }
 }
 #[test]
+fn a_mutation_that_was_never_sent_fails_only_that_call() {
+    let fake = Fake::default();
+    let client = connected(&fake);
+    let connection = client.state().connection_id;
+    fake.queue(Response::Error(TransportError::NotSent));
+    let input = CreateSession {
+        title: None,
+        cwd: "/tmp".into(),
+        request_id: ID.parse().unwrap(),
+    };
+    assert!(matches!(
+        block_on(client.execute(&input)),
+        Err(ClientError::Transport(TransportError::NotSent))
+    ));
+    assert!(client.with_connection(connection, || ()).is_ok());
+    assert_eq!(client.state().last_failure, None);
+}
+#[test]
 fn uncertain_mutation_is_never_retried() {
     let fake = Fake::default();
     let client = connected(&fake);

@@ -196,6 +196,19 @@ impl Harness {
         }
         self.mock.requests.remove(0)
     }
+    /// Completes with a native transport failure (an SFM_TRANSPORT_* outcome).
+    fn fail(&self, request: &NativeRequest, outcome: i32) -> i32 {
+        unsafe {
+            sfm_client_complete(
+                self.handle,
+                request.generation,
+                request.id,
+                outcome,
+                std::ptr::null(),
+                0,
+            )
+        }
+    }
     fn complete(&self, request: &NativeRequest, response: &[u8]) -> i32 {
         unsafe {
             sfm_client_complete(

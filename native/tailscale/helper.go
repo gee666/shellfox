@@ -17,6 +17,7 @@ import (
 
 	"shellfox.local/tailscale-helper/controlurl"
 	"shellfox.local/tailscale-helper/nethealth"
+	"shellfox.local/tailscale-helper/peerhttp"
 	"shellfox.local/tailscale-helper/peername"
 	"tailscale.com/client/local"
 	"tailscale.com/ipn/ipnstate"
@@ -37,7 +38,6 @@ const bodyLimit = 1024 * 1024
 const responseLimit = 8 * 1024 * 1024
 const requestTimeout = 30 * time.Second
 const incomingHeaderTimeout = 3 * time.Second
-const incomingIdleTimeout = 5 * time.Second
 
 type startConfig struct {
 	StateDirectory string `json:"stateDirectory"`
@@ -178,7 +178,7 @@ func (h *helper) start(c startConfig) (interface{}, error) {
 	h.incoming = httpServer(http.HandlerFunc(bridge.incoming))
 	// Peer helpers send headers right after connecting and close after each
 	// reply. ReadTimeout stays long: it also bounds the 20 s long poll.
-	h.incoming.ReadHeaderTimeout, h.incoming.IdleTimeout = incomingHeaderTimeout, incomingIdleTimeout
+	h.incoming.ReadHeaderTimeout, h.incoming.IdleTimeout = incomingHeaderTimeout, peerhttp.ServerIdleTimeout
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	h.health, err = nethealth.New(nethealth.ServerSource(s, client), nethealth.DefaultConfig(), h.emit)

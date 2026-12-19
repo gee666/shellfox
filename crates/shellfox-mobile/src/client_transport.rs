@@ -72,10 +72,10 @@ impl OutboundTransport for NativeTransport {
                     return Err(TransportError::Cancelled);
                 }
                 if s.requests.len() >= 32 || s.cancels.len() >= 64 {
-                    return Err(TransportError::Unavailable);
+                    return Err(TransportError::NotSent);
                 }
                 let request = s.next_request;
-                s.next_request = request.checked_add(1).ok_or(TransportError::Unavailable)?;
+                s.next_request = request.checked_add(1).ok_or(TransportError::NotSent)?;
                 let (reply, receive) = oneshot::channel();
                 let generation = s.generation;
                 s.requests.insert(
@@ -127,6 +127,7 @@ pub(super) fn complete(
         4 => Some(TransportError::TooLarge),
         5 => Some(TransportError::Authentication),
         6 => Some(TransportError::InvalidResponse),
+        7 => Some(TransportError::NotSent),
         _ => return Err(INVALID),
     };
     let mut s = mobile.state.lock().map_err(|_| PANIC)?;

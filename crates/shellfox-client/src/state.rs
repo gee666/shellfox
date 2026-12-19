@@ -63,6 +63,7 @@ impl FailureCause {
                 .unwrap_or_else(|| "UNKNOWN".into()),
             Self::Transport(error) => match error {
                 TransportError::Cancelled => "cancelled".into(),
+                TransportError::NotSent => "notSent".into(),
                 TransportError::Deadline => "deadline".into(),
                 TransportError::Unavailable => "unavailable".into(),
                 TransportError::TooLarge => "tooLarge".into(),

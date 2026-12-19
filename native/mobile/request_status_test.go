@@ -15,7 +15,7 @@ import (
 )
 
 var _ func(string, string, string) (*RequestResult, error) = RequestWithStatus
-var _ func(string, string, string) (string, error) = Request
+var _ func(string, string, string) *RequestResult = Send
 
 func statusRequest(ctx context.Context, client peerClient, dial dialFunc, path, body string) (*RequestResult, error) {
 	pool := &transportPool{}
@@ -38,10 +38,10 @@ func TestRequestWithStatusHasReadOnlyGomobileGetters(t *testing.T) {
 		}
 	}
 	methods := reflect.TypeFor[*RequestResult]()
-	if methods.NumMethod() != 2 {
+	if methods.NumMethod() != 4 {
 		t.Fatal("unexpected result mutation API")
 	}
-	for _, name := range []string{"StatusCode", "Body"} {
+	for _, name := range []string{"StatusCode", "Body", "Failure", "Sent"} {
 		if _, ok := methods.MethodByName(name); !ok {
 			t.Fatalf("missing getter %s", name)
 		}

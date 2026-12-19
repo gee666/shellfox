@@ -36,6 +36,17 @@ internal object NativeGoTransport {
   )
   private val requests = pool(12, "ShellfoxRustRequest")
   private val polls = pool(64, "ShellfoxRustPoll")
+  private const val OK = 0
+  private const val UNAVAILABLE = 3
+  private const val TOO_LARGE = 4
+  /** No byte of the request left the phone; the host never saw it. */
+  private const val NOT_SENT = 7
+
+  /** Each failed request, without peer, body or reply text. */
+  private fun logFailure(route: String, outcome: Int, failure: String, status: Long, began: Long) {
+    android.util.Log.e("ShellfoxTransport", "$route ${if (outcome == NOT_SENT) "not sent" else "failed, may have been delivered"}: " +
+      "$failure, HTTP $status, after ${android.os.SystemClock.elapsedRealtime() - began} ms")
+  }
 
   @JvmStatic fun request(client: Long, generation: Long, request: Long, peer: ByteArray,
     path: ByteArray, body: ByteArray, deadlineMs: Int, maxResponse: Long) {
@@ -59,15 +70,30 @@ internal object NativeGoTransport {
     try {
       call.work = (if (endpoint.isPoll) polls else requests).submit {
         if (call.finished.get()) return@submit
+        val began = android.os.SystemClock.elapsedRealtime()
         try {
           val result = withPairApprovalWakeLock(application, route, deadlineMs.toLong()) {
-            Mobile.request(peer.toString(Charsets.UTF_8), route, body.toString(Charsets.UTF_8))
-          }.toByteArray(Charsets.UTF_8)
-          if (result.size > maxResponse) finish(4) else finish(0, result)
-        } catch (_: Exception) { finish(3) }
+            Mobile.send(peer.toString(Charsets.UTF_8), route, body.toString(Charsets.UTF_8))
+          }
+          val status = result.statusCode()
+          if (result.failure().isEmpty() && status in 200..299) {
+            val bytes = result.body().toByteArray(Charsets.UTF_8)
+            if (bytes.size > maxResponse) finish(TOO_LARGE) else finish(OK, bytes)
+          } else {
+            val outcome = if (result.failure().isNotEmpty() && !result.sent()) NOT_SENT else UNAVAILABLE
+            logFailure(route, outcome, result.failure().ifEmpty { "status" }, status, began)
+            finish(outcome)
+          }
+        } catch (_: Exception) {
+          // A cancel or deadline interrupts the worker after the call finished.
+          if (!call.finished.get()) { logFailure(route, UNAVAILABLE, "native", 0, began); finish(UNAVAILABLE) }
+        }
       }
       if (call.finished.get()) call.work?.cancel(true)
-    } catch (_: RejectedExecutionException) { finish(3) }
+    } catch (_: RejectedExecutionException) {
+      logFailure(route, NOT_SENT, "every native slot is held", 0, android.os.SystemClock.elapsedRealtime())
+      finish(NOT_SENT)
+    }
   }
 
   @JvmStatic fun cancel(client: Long, generation: Long, request: Long) {
