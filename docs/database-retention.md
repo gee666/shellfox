@@ -5,7 +5,7 @@ The host keeps its metadata in `shellfox-rust-v1.sqlite3` in its data directory 
 ## What it stores
 
 - Sessions: ID, title, folder, created, updated, settled and pinned times, and the session's environment variables.
-- Tabs: ID, session, title, folder (the one its shell last reported), order, creation time, terminal profile, the WSL account a WSL tab first launched as, and whether the tab is pending or archived.
+- Tabs: ID, session, title, folder, order, creation time, terminal profile, the WSL account a WSL tab first launched as, and whether the tab is pending or archived.
 - Settings, including host-wide terminal environment variables, plus device approvals, desktop window state and the request IDs that stop a repeated `session create` from making a second session.
 
 Environment variables can hold secrets. They stay until you edit them or delete the session.
@@ -18,7 +18,7 @@ Closing a tab removes its row once the host has confirmed that the tab's process
 
 Settling closes every terminal in the session without confirmation. Once all stops are confirmed, the host removes the tabs and records the settled time in one transaction. The session keeps its ID, name, folder, environment and pin. Unsettling clears the settled time without restarting terminals.
 
-A restart doesn't restore shells. Saved sessions come back with the tabs that were still open. Each tab's new shell starts in the last folder its old shell reported, or in the session's folder if that one is gone. PowerShell, bash and zsh tabs report their folder at every prompt. Command Prompt and WSL tabs keep the folder they were opened in. Settled sessions have no tabs to restart. A crash or a stop isn't a shell exit, so it removes no tabs.
+A restart doesn't restore shells. Saved sessions come back with the tabs that were still open. Settled sessions have no tabs to restart. A crash or a stop isn't a shell exit, so it removes no tabs.
 
 Deleting removes database rows. It isn't secure erasure. SQLite free pages, the WAL file and backups can still hold old bytes.
 

@@ -195,38 +195,6 @@ fn cleanup_requires_current_generation_and_keeps_metadata_on_failure() {
 }
 
 #[test]
-fn only_the_running_shell_moves_its_tabs_saved_folder() {
-    let scratch = Scratch::new();
-    let host = Host::open(&scratch.0).unwrap();
-    let tab = create(&host).sessions[0].tabs[0].id;
-    let saved = |host: &Host| host.snapshot().unwrap().sessions[0].tabs[0].cwd.clone();
-    assert!(host
-        .record_tab_directory(identity(tab), "/work/next")
-        .is_err());
-    let owner = identity(tab);
-    host.register_terminal(owner).unwrap();
-    assert!(host
-        .record_tab_directory(identity(tab), "/work/next")
-        .is_err());
-    assert!(host.record_tab_directory(owner, "relative").is_err());
-    host.record_tab_directory(owner, "/work/next").unwrap();
-    assert_eq!(saved(&host), "/work/next");
-    // An unchanged folder is no change.
-    let revision = host.snapshot().unwrap().revision;
-    host.record_tab_directory(owner, "/work/next").unwrap();
-    assert_eq!(host.snapshot().unwrap().revision, revision);
-    // A prepared close must see no change before it commits.
-    let prepared = host.prepare_close_tab(tab).unwrap();
-    assert!(host.record_tab_directory(owner, "/work/later").is_err());
-    host.cancel_close(prepared.token).unwrap();
-    host.terminal_stopped(owner).unwrap();
-    assert!(host.record_tab_directory(owner, "/work/later").is_err());
-    drop(host);
-    let reopened = Host::open(&scratch.0).unwrap();
-    assert_eq!(saved(&reopened), "/work/next");
-}
-
-#[test]
 fn delayed_close_confirmation_cannot_reserve_a_replacement_generation() {
     let scratch = Scratch::new();
     let host = Host::open(&scratch.0).unwrap();

@@ -30,7 +30,6 @@ impl Service {
             }
         } else {
             self.pump_activity();
-            self.pump_tab_directories();
             step(self, Step::Retention);
             self.pump_retention();
             self.pump_uploads();

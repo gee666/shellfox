@@ -62,8 +62,7 @@ pub fn bash_prompt_command(cwd_hook: bool, inherited: Option<&OsStr>) -> OsStrin
 /// The `.zshenv` of a zsh tab's temporary ZDOTDIR, named `shellfox-zsh-*`.
 /// It restores the user's ZDOTDIR from SHELLFOX_ZDOTDIR (or unsets it) before
 /// any user file runs, removes its folder, then sources the user's .zshenv.
-/// Completion loads at the first prompt with compinit, unless a completer exists,
-/// and every prompt reports the folder with OSC 7.
+/// Completion loads at the first prompt with compinit, unless a completer exists.
 pub fn zsh_env() -> String {
     include_str!("completion/zshenv.zsh").replace("@COMPLETION@\n", ZSH)
 }
@@ -74,9 +73,9 @@ pub const ZSH_SAVED_ZDOTDIR: &str = "SHELLFOX_ZDOTDIR";
 pub const ZSH_HOOK_PREFIX: &str = "shellfox-zsh-";
 
 /// Adds the startup hooks to a bash or zsh tab started from a shell profile:
-/// cwd reporting and completion (an isolated zsh runs with -f, which reads no
-/// ZDOTDIR, so it gets neither). A zsh hook that cannot be written costs only
-/// these two.
+/// cwd reporting and completion for bash, completion for a user zsh (an
+/// isolated one runs with -f, which reads no ZDOTDIR). A zsh hook that
+/// cannot be written only costs completion.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(crate) fn add_unix_hooks(
     builder: &mut portable_pty::CommandBuilder,
@@ -97,7 +96,7 @@ pub(crate) fn add_unix_hooks(
                 }
                 builder.env("ZDOTDIR", dir);
             }
-            Err(error) => eprintln!("zsh tab starts without shellfox hooks: {error:#}"),
+            Err(error) => eprintln!("zsh tab starts without shellfox completion: {error:#}"),
         },
         _ => {}
     }
@@ -213,14 +212,5 @@ mod tests {
         assert!(restore < source && unset < source);
         assert!(env.contains(ZSH_SAVED_ZDOTDIR) && env.contains(ZSH_HOOK_PREFIX));
         assert!(env.contains("(( $+_comps[shellfox] )) && return 0"));
-    }
-
-    #[test]
-    fn zsh_tabs_report_their_folder_at_every_prompt() {
-        let env = zsh_env();
-        assert!(env.contains("precmd_functions+=(__shellfox_completion __shellfox_cwd)"));
-        assert!(env.contains(r"'\033]7;file://%s\007' $uri"));
-        // Completion removes only its own hook after the first prompt.
-        assert!(env.contains("precmd_functions=(${precmd_functions:#__shellfox_completion})"));
     }
 }
