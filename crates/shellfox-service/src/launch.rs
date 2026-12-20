@@ -223,7 +223,8 @@ impl Service {
         self.start_terminal_policy(tab, true)
     }
     fn start_terminal_policy(&mut self, tab: TabId, explicit_admin: bool) -> Result<()> {
-        let launch = self.host.terminal_launch(tab)?;
+        let mut launch = self.host.terminal_launch(tab)?;
+        self.reopen_in_session_folder(&mut launch)?;
         let plan = LaunchPlan {
             explicit_admin,
             ..LaunchPlan::default()

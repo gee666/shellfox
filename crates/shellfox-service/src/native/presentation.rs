@@ -2,8 +2,6 @@ use super::{cache::ViewKey, dispatch::control_key, *};
 use anyhow::{ensure, Context, Result};
 use shellfox_runtime::{Command, PresentationAction, PresentationLease};
 
-mod directory;
-
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum NativeViewAttachment {
@@ -124,20 +122,6 @@ impl crate::Service {
             }
             _ => anyhow::bail!("Runtime returned an invalid presentation response."),
         }
-    }
-}
-
-impl crate::Service {
-    /// The directory a tab's own PTY last reported (OSC 7) in its current generation.
-    pub(crate) fn reported_directory(&self, tab: TabId) -> Option<String> {
-        let runtime = &self.terminals.get(&tab)?.runtime;
-        if runtime.source_kind() != shellfox_runtime::SourceKind::OwnedPty {
-            return None;
-        }
-        let metadata = runtime
-            .metadata()
-            .filter(|metadata| metadata.identity == runtime.identity())?;
-        directory::from_report(metadata.cwd_uri.as_deref()?)
     }
 }
 

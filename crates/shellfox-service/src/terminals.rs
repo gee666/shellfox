@@ -2,6 +2,7 @@ use crate::*;
 mod commands;
 mod control;
 mod delivery;
+mod directory;
 mod read;
 mod remote_v1;
 pub use read::ManagerAttachment;
@@ -36,6 +37,8 @@ pub(crate) struct OwnedTerminal {
     #[cfg(windows)]
     pub(crate) wsl_account: Option<shellfox_core::WslLaunchAccount>,
     pub(crate) control_epoch: u64,
+    /// The last OSC 7 report saved as the tab's folder.
+    directory_report: Option<String>,
     replies: VecDeque<(
         RequestId,
         std::result::Result<Response, shellfox_runtime::RuntimeError>,
@@ -55,6 +58,7 @@ impl OwnedTerminal {
         Self {
             runtime,
             control_epoch: 0,
+            directory_report: None,
             startup: None,
             startup_error_acknowledged: false,
             external_cleanup: None,

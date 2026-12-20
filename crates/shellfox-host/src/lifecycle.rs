@@ -56,6 +56,27 @@ impl Host {
         })?;
         Ok(())
     }
+    /// The folder the registered shell last reported becomes the tab's launch
+    /// folder, so the next start, after a restart say, opens where it was left.
+    pub fn record_tab_directory(&self, identity: TerminalIdentity, cwd: &str) -> Result<()> {
+        validation::cwd(cwd)?;
+        self.update(ChangeReason::Sessions, |data, registry| {
+            if registry.live.get(&identity.tab_id) != Some(&identity.generation) {
+                return Err(Error::new(
+                    ErrorCode::Conflict,
+                    "Terminal generation is no longer current.",
+                ));
+            }
+            let tab = data.tab_mut(identity.tab_id)?;
+            ensure_not_prepared(registry, &[tab.id], Some(tab.session_id))?;
+            if tab.cwd == cwd {
+                return Ok(false);
+            }
+            tab.cwd = cwd.into();
+            Ok(true)
+        })?;
+        Ok(())
+    }
 
     /// Call only after the runtime confirms the original owned process tree is gone.
     pub fn terminal_stopped(&self, identity: TerminalIdentity) -> Result<()> {
