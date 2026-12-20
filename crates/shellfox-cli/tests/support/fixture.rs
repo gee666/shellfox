@@ -69,8 +69,8 @@ impl Fixture {
         }
         Ok(())
     }
-    /// Stops the host and starts a new one on the same data: restored tabs
-    /// come back without running shells.
+    /// Stops the host and starts a new one on the same data: the sessions
+    /// come back without tabs.
     #[allow(dead_code, reason = "only some tests restart the host")]
     pub fn restart(&mut self) -> Result<()> {
         self.stop_host()?;

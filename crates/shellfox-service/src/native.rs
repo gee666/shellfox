@@ -72,10 +72,6 @@ pub enum NativeAction {
         session: SessionId,
         cwd: String,
     },
-    TabCwd {
-        tab: TabId,
-        cwd: String,
-    },
     SetSettled {
         session: SessionId,
         settled: bool,

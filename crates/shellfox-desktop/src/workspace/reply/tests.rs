@@ -1,5 +1,5 @@
 use super::*;
-use shellfox_host::{ProfileId, Selection, Session, Tab, TabState};
+use shellfox_host::{ProfileId, Selection, Session, Tab};
 fn session() -> Session {
     let id = SessionId::new();
     Session {
@@ -18,10 +18,9 @@ fn session() -> Session {
             use_process_title: false,
             cwd: if cfg!(windows) { "C:/owned" } else { "/owned" }.into(),
             ordinal: 0,
-            created_at: None,
+            created_at: "2025-01-01T00:00:00.000Z".into(),
             profile_id: ProfileId::new("login-shell").unwrap(),
             wsl_launch: None,
-            state: TabState::Pending,
         }],
     }
 }
@@ -39,7 +38,7 @@ fn reply() -> Snapshot {
     }
 }
 #[test]
-fn delayed_history_activation_does_not_open_a_shell_after_a_new_selection() {
+fn delayed_empty_activation_does_not_open_a_shell_after_a_new_selection() {
     use crate::window_manager::{InitialSelection, WindowSelection};
 
     let mut delayed = reply();
@@ -55,13 +54,13 @@ fn delayed_history_activation_does_not_open_a_shell_after_a_new_selection() {
         navigation: nav.epoch(),
     };
     let pending = (first, fence(&nav, 1));
-    assert!(activation_reopens_history(
+    assert!(activation_needs_a_tab(
         pending,
         nav.selected().session_id,
         fence(&nav, 1),
         &delayed
     ));
-    assert!(!activation_reopens_history(
+    assert!(!activation_needs_a_tab(
         pending,
         nav.selected().session_id,
         fence(&nav, 3),
@@ -69,7 +68,7 @@ fn delayed_history_activation_does_not_open_a_shell_after_a_new_selection() {
     ));
 
     assert!(nav.select_session(&delayed, last.id));
-    assert!(!activation_reopens_history(
+    assert!(!activation_needs_a_tab(
         pending,
         nav.selected().session_id,
         fence(&nav, 1),
@@ -81,13 +80,13 @@ fn delayed_history_activation_does_not_open_a_shell_after_a_new_selection() {
     assert_eq!(nav.selected().tab_id, Some(last.tabs[0].id));
 
     assert!(nav.select_session(&delayed, first));
-    assert!(!activation_reopens_history(
+    assert!(!activation_needs_a_tab(
         pending,
         nav.selected().session_id,
         fence(&nav, 1),
         &delayed
     ));
-    assert!(activation_reopens_history(
+    assert!(activation_needs_a_tab(
         (first, fence(&nav, 1)),
         nav.selected().session_id,
         fence(&nav, 1),

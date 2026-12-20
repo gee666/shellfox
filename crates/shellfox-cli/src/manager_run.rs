@@ -92,18 +92,14 @@ async fn current(host: &Host<'_>) -> Result<SessionId> {
                 "No current session. Supply a session UUID or run inside a Shellfox terminal.",
             )
         })?;
-    // The command runs inside this tab, so a saved, unclosed tab is live. The
+    // The command runs inside this tab, so a saved tab is live. The
     // activity feed is not used: it can lag a command typed as the shell starts.
     let session = local
         .snapshot()
         .await?
         .sessions
         .iter()
-        .find(|s| {
-            s.tabs
-                .iter()
-                .any(|t| t.id == marker && t.state != shellfox_core::TabState::Archived)
-        })
+        .find(|s| s.tabs.iter().any(|t| t.id == marker))
         .map(|s| s.id);
     match session {
         Some(id) => Ok(id),

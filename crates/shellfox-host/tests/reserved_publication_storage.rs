@@ -7,6 +7,9 @@ use std::sync::{
 mod support;
 use support::*;
 
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 #[test]
 fn sql_failure_rolls_back_ids_facts_receipt_revision_and_selection_then_retries_exactly() {
     for (table, operation) in [
@@ -42,6 +45,8 @@ fn sql_failure_rolls_back_ids_facts_receipt_revision_and_selection_then_retries_
             .execute_batch("DROP TRIGGER fail_publication")
             .unwrap();
         let host = Host::open(&scratch.0).unwrap();
+        // Tabs end with the host that made them.
+        let before = without_tabs(before);
         assert_eq!(host.snapshot().unwrap(), before);
         let saved = host
             .publish_reserved_session(request.clone(), Some(facts()))
@@ -136,6 +141,7 @@ fn version_three_migration_keeps_old_receipt_session_only_and_selection_unchange
         .execute_batch("DROP TABLE native_approvals; DROP TABLE native_approval_state; DROP TABLE reserved_publications; DROP TABLE desktop_preferences; PRAGMA user_version=3;")
         .unwrap();
     let host = Host::open(&scratch.0).unwrap();
+    let before = without_tabs(before);
     assert_eq!(host.snapshot().unwrap(), before);
     assert_eq!(host.session_creation_facts().unwrap(), saved_facts);
     assert_eq!(
@@ -167,8 +173,6 @@ fn version_three_migration_keeps_old_receipt_session_only_and_selection_unchange
     let saved = host
         .publish_reserved_session(request.clone(), Some(facts()))
         .unwrap();
-    drop(host);
-    let host = Host::open(&scratch.0).unwrap();
     assert_eq!(
         host.publish_reserved_session(request, Some(facts()))
             .unwrap(),
@@ -177,7 +181,7 @@ fn version_three_migration_keeps_old_receipt_session_only_and_selection_unchange
 }
 
 #[test]
-fn unknown_or_known_original_facts_never_change_on_retry_including_after_reopen() {
+fn unknown_or_known_original_facts_never_change_on_retry_or_reopen() {
     for original in [None, Some(facts())] {
         let scratch = Scratch::new();
         let host = Host::open(&scratch.0).unwrap();
@@ -192,8 +196,6 @@ fn unknown_or_known_original_facts_never_change_on_retry_including_after_reopen(
             original.as_ref()
         );
         assert_eq!(saved.selection, Selection::default());
-        drop(host);
-        let host = Host::open(&scratch.0).unwrap();
         let different =
             SessionCreationFacts::new(SettingsAdapter::GnomeTerminal, SettingsShell::Bash);
         for retry in [None, Some(different)] {
@@ -213,6 +215,23 @@ fn unknown_or_known_original_facts_never_change_on_retry_including_after_reopen(
             host.reserved_publication_receipt(request.request_id)
                 .unwrap(),
             ReservedPublicationReceipt::Published {
+                session_id: request.session_id,
+                tab_id: request.tab_id
+            }
+        );
+        drop(host);
+        // The session and its facts stay; its tab ended with the host.
+        let host = Host::open(&scratch.0).unwrap();
+        assert_eq!(
+            host.session_creation_facts()
+                .unwrap()
+                .get(&request.session_id),
+            original.as_ref()
+        );
+        assert_eq!(
+            host.reserved_publication_receipt(request.request_id)
+                .unwrap(),
+            ReservedPublicationReceipt::TargetDeleted {
                 session_id: request.session_id,
                 tab_id: request.tab_id
             }

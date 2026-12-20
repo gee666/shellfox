@@ -2,6 +2,9 @@
 //! behind in order, and a disk that fails delays durability but loses nothing.
 use rusqlite::Connection;
 use shellfox_host::*;
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -97,7 +100,10 @@ fn a_journaled_write_answers_while_the_disk_fails_and_lands_once_it_recovers() {
     // flush observes disk progress before the notification hook runs. Joining
     // the writer at drop, not scheduler timing, proves the hook finished too.
     assert_eq!(seen.0.lock().unwrap().1.last(), Some(&2));
-    assert_eq!(Host::open(&scratch.0).unwrap().snapshot().unwrap(), second);
+    assert_eq!(
+        Host::open(&scratch.0).unwrap().snapshot().unwrap(),
+        without_tabs(second)
+    );
 }
 
 #[test]
@@ -121,7 +127,7 @@ fn dropping_a_journaled_host_waits_until_its_changes_are_on_disk() {
     unblock.join().unwrap();
     assert_eq!(
         Host::open(&scratch.0).unwrap().snapshot().unwrap(),
-        snapshot
+        without_tabs(snapshot)
     );
 }
 
@@ -194,7 +200,7 @@ fn the_disk_replays_every_kind_of_change_to_the_same_store() {
         let reopened = Host::open(&scratch.0).unwrap();
         assert_eq!(
             reopened.snapshot().unwrap(),
-            expected,
+            without_tabs(expected.clone()),
             "journaled: {journaled}"
         );
         assert_eq!(reopened.global_settings().unwrap(), settings);

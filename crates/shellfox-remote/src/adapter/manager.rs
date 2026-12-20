@@ -170,16 +170,9 @@ pub fn tab_dto(tab: &core::Tab, facts: &TabFacts) -> AdapterResult<wire::TabDto>
     }
     safe_integer(facts.exit_code.flatten())?;
     wire_timestamp(&facts.created_at)?;
-    if let Some(created_at) = &tab.created_at {
-        ensure(
-            created_at == &facts.created_at,
-            "tab creation timestamp differs from persisted evidence",
-        )?;
-    }
     ensure(
-        !matches!(tab.state, core::TabState::Archived)
-            || matches!(facts.lifecycle, TabLifecycle::Closed),
-        "archived tab has live lifecycle",
+        tab.created_at == facts.created_at,
+        "tab creation timestamp differs from persisted evidence",
     )?;
     let (agents, monitoring_reason, observed_status) = match &facts.observation {
         ObservationFacts::Unavailable { reason } => {

@@ -39,7 +39,7 @@ fn identity(tab_id: TabId) -> TerminalIdentity {
 }
 
 #[test]
-fn sessions_tabs_selection_preferences_survive_reopen() {
+fn sessions_selection_and_preferences_survive_reopen_but_tabs_end() {
     let scratch = Scratch::new();
     let host = Host::open(&scratch.0).unwrap();
     let initial = create(&host);
@@ -50,7 +50,6 @@ fn sessions_tabs_selection_preferences_survive_reopen() {
     host.rename_session(id, "renamed").unwrap();
     host.rename_tab(first, "editor").unwrap();
     host.set_session_cwd(id, "C:\\work").unwrap();
-    host.set_tab_cwd(first, "/work/other").unwrap();
     host.set_session_pinned(id, true).unwrap();
     host.set_session_settled(id, true).unwrap();
     host.reorder_tabs(id, &[second, first]).unwrap();
@@ -71,8 +70,14 @@ fn sessions_tabs_selection_preferences_survive_reopen() {
     assert!(expected.sessions[0].pinned_at.is_some());
     assert!(expected.sessions[0].settled_at.is_some());
     drop(host);
+    // A reopened store has no terminals, so its sessions come back without tabs.
+    let mut expected = expected;
+    expected.sessions[0].tabs.clear();
+    expected.selection.tab_id = None;
     let reopened = Host::open(&scratch.0).unwrap();
     assert_eq!(reopened.snapshot().unwrap(), expected);
+    let after = reopened.add_tab(id, add()).unwrap();
+    assert_eq!(after.sessions[0].tabs[0].cwd, "C:\\work");
 }
 
 #[test]
@@ -167,7 +172,6 @@ fn cleanup_requires_current_generation_and_keeps_metadata_on_failure() {
         ErrorCode::CleanupRequired
     );
     assert!(host.terminal_stopped(identity(tab)).is_err());
-    assert!(host.set_tab_cwd(tab, "/other").is_err());
     let prepared = host.prepare_close_tab(tab).unwrap();
     assert_eq!(prepared.terminals, vec![owner]);
     assert!(host.register_terminal(identity(tab)).is_err());

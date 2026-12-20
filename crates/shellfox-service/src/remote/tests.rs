@@ -173,10 +173,7 @@ async fn same_service_owner_metadata_adapter_and_revocation_end_to_end() {
             tabs: [(
                 tab.id,
                 TabFacts {
-                    created_at: tab
-                        .created_at
-                        .clone()
-                        .expect("new tab has persisted creation evidence"),
+                    created_at: tab.created_at.clone(),
                     lifecycle: wire::TabLifecycle::Closed,
                     observation: ObservationFacts::Unavailable {
                         reason: "No runtime launched".into(),

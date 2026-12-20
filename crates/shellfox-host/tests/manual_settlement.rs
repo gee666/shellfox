@@ -1,6 +1,9 @@
 use rusqlite::Connection;
 use shellfox_host::*;
 use std::{path::PathBuf, sync::Arc};
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -203,7 +206,7 @@ fn explicit_manual_actions_touch_updated_at_and_revision_without_replacing_exist
     drop(host);
     assert_eq!(
         Host::open(&scratch.0).unwrap().snapshot().unwrap(),
-        repeated
+        without_tabs(repeated)
     );
 }
 #[test]
@@ -222,9 +225,20 @@ fn persisted_marker_seeds_clock_before_another_operation_clears_it_after_reopen(
     let host = Host::open(&scratch.0).unwrap();
     // Adding a tab keeps the marker (0.9); an explicit unsettle clears it.
     host.set_session_settled(session, false).unwrap();
+    // The reopened session has no tabs; the old terminal's tab ended with it.
+    let added = host
+        .add_tab(
+            session,
+            AddTab {
+                title: None,
+                cwd: None,
+                profile_id: ProfileId::default(),
+            },
+        )
+        .unwrap();
     let current = TerminalIdentity {
+        tab_id: added.sessions[0].tabs[0].id,
         generation: Generation::new(),
-        ..identity
     };
     host.register_terminal(current).unwrap();
     let settled = host.set_session_settled(session, true).unwrap();

@@ -102,10 +102,9 @@ fn insert(data: &mut Data, session_id: SessionId, tab: AdoptedTab) -> Result<()>
         use_process_title,
         cwd: tab.cwd,
         ordinal,
-        created_at: Some(created_at.clone()),
+        created_at: created_at.clone(),
         wsl_launch: WslLaunchBinding::for_new_tab(&tab.profile_id),
         profile_id: tab.profile_id,
-        state: TabState::Pending,
     });
     session.updated_at = created_at;
     data.select(session_id, Some(tab.id));

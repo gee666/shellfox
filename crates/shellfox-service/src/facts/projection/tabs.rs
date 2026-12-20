@@ -10,9 +10,7 @@ pub(super) fn project(
     tab: &shellfox_core::Tab,
     runtime: Option<&TerminalSourceFacts>,
 ) -> Result<TabFacts, AppError> {
-    let created_at = tab.created_at.clone().ok_or_else(|| {
-        incompatible("V1 requires the recorded tab creation time; session/poll timestamps are not substitutes.")
-    })?;
+    let created_at = tab.created_at.clone();
     let (lifecycle, observation, generation, terminal_kind, error) = match runtime {
         Some(runtime) => {
             if runtime.identity.tab_id != tab.id {
@@ -45,24 +43,13 @@ pub(super) fn project(
             )
         }
         None => (
-            if tab.state == shellfox_core::TabState::Archived {
-                wire::TabLifecycle::Closed
-            } else {
-                wire::TabLifecycle::LaunchUncertain
-            },
+            wire::TabLifecycle::LaunchUncertain,
             missing("No current owned runtime generation is registered for this tab."),
             None,
             None,
             None,
         ),
     };
-    if tab.state == shellfox_core::TabState::Archived
-        && !matches!(lifecycle, wire::TabLifecycle::Closed)
-    {
-        return Err(unavailable(
-            "Archived metadata conflicts with a current owned runtime; refresh owner state.",
-        ));
-    }
     Ok(TabFacts {
         created_at,
         lifecycle,

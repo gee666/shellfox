@@ -1,6 +1,9 @@
 use rusqlite::Connection;
 use shellfox_host::*;
 use std::path::PathBuf;
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -52,14 +55,14 @@ fn v4_migration_preserves_metadata_settings_facts_and_request_receipts() {
     drop(host);
     scratch.v4();
     let host = Host::open(&scratch.0).unwrap();
-    assert_eq!(host.snapshot().unwrap(), before);
+    assert_eq!(host.snapshot().unwrap(), without_tabs(before.clone()));
     assert_eq!(host.global_settings().unwrap(), settings);
     assert_eq!(host.session_creation_facts().unwrap(), facts);
     assert_eq!(
         host.creation_request_receipt(input.request_id).unwrap(),
         receipt
     );
-    assert_eq!(host.create_session(input).unwrap(), before);
+    assert_eq!(host.create_session(input).unwrap(), without_tabs(before));
     assert_eq!(
         host.approval_snapshot().unwrap(),
         ApprovalStoreSnapshot {

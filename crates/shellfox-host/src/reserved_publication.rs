@@ -116,10 +116,9 @@ impl Host {
                     use_process_title: false,
                     cwd: input.cwd.clone(),
                     ordinal: 0,
-                    created_at: Some(time.clone()),
+                    created_at: time.clone(),
                     wsl_launch: WslLaunchBinding::for_new_tab(&input.profile_id),
                     profile_id: input.profile_id,
-                    state: TabState::Pending,
                 };
                 data.sessions.push(Session {
                     id: input.session_id,

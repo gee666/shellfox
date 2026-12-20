@@ -3,7 +3,7 @@ use gpui::{Context, Task, Window};
 
 mod dot;
 pub(crate) use dot::status_dot;
-use shellfox_core::{Session, Tab, TabId, TabState, TerminalIdentity};
+use shellfox_core::{Session, Tab, TabId, TerminalIdentity};
 use shellfox_service::{NativeTabActivity, activity::AgentState};
 use std::collections::HashMap;
 
@@ -75,7 +75,6 @@ impl Root {
 
     pub(crate) fn local_tab_viewable(&self, tab: &Tab) -> bool {
         tab_is_viewable(
-            tab.state,
             tab.profile_id.as_str(),
             self.tabs.activity.states.get(&tab.id),
         )
@@ -141,11 +140,10 @@ impl Root {
 
     pub(crate) fn session_error_text(&self, session: &Session) -> Option<String> {
         // A failed launch belongs to the session even after the attempted
-        // runtime closes. Archived historical tabs aren't new launch errors.
+        // runtime closes.
         session
             .tabs
             .iter()
-            .filter(|tab| tab.state != TabState::Archived)
             .find_map(|tab| self.local_tab_error_text(tab.id))
             .map(str::to_owned)
     }
@@ -181,13 +179,12 @@ impl Root {
             .tabs
             .iter()
             .filter(|tab| {
-                tab.state != TabState::Archived
-                    && !self
-                        .tabs
-                        .activity
-                        .states
-                        .get(&tab.id)
-                        .is_some_and(|state| state.closed)
+                !self
+                    .tabs
+                    .activity
+                    .states
+                    .get(&tab.id)
+                    .is_some_and(|state| state.closed)
             })
             .map(|tab| self.tab_agent_state(tab, cx))
             .max_by_key(|state| match state {
@@ -219,10 +216,9 @@ fn local_dot(activity: Option<&NativeTabActivity>, view_failed: bool) -> AgentSt
     }
 }
 
-fn tab_is_viewable(state: TabState, profile: &str, activity: Option<&NativeTabActivity>) -> bool {
-    state != TabState::Archived
-        && (profile == shellfox_service::AUTOMATION_PROFILE_ID
-            || activity.is_none_or(|activity| !activity.closed || activity.error.is_some()))
+fn tab_is_viewable(profile: &str, activity: Option<&NativeTabActivity>) -> bool {
+    profile == shellfox_service::AUTOMATION_PROFILE_ID
+        || activity.is_none_or(|activity| !activity.closed || activity.error.is_some())
 }
 
 #[cfg(test)]
@@ -246,21 +242,11 @@ mod tests {
             process_title: None,
             controlled: false,
         };
-        assert!(!tab_is_viewable(TabState::Pending, "pwsh", Some(&closed)));
-        assert!(tab_is_viewable(TabState::Pending, "pwsh", None));
-        assert!(tab_is_viewable(
-            TabState::Pending,
-            "automation-pipe",
-            Some(&closed)
-        ));
-        assert!(!tab_is_viewable(
-            TabState::Archived,
-            "automation-pipe",
-            Some(&closed)
-        ));
+        assert!(!tab_is_viewable("pwsh", Some(&closed)));
+        assert!(tab_is_viewable("pwsh", None));
+        assert!(tab_is_viewable("automation-pipe", Some(&closed)));
         closed.error = Some("Terminal failed to start.".into());
-        assert!(tab_is_viewable(TabState::Pending, "pwsh", Some(&closed)));
-        assert!(!tab_is_viewable(TabState::Archived, "pwsh", Some(&closed)));
+        assert!(tab_is_viewable("pwsh", Some(&closed)));
     }
 
     #[test]

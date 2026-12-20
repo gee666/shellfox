@@ -1,6 +1,6 @@
 use crate::{
     session_facts,
-    storage::{encode, storage_error, Data},
+    storage::{encode, storage_error, tab_row, Data},
     Result,
 };
 use rusqlite::Connection;
@@ -49,7 +49,7 @@ pub(crate) fn save(db: &Connection, data: &Data) -> Result<()> {
                     tab.id.to_string(),
                     session.id.to_string(),
                     tab.ordinal,
-                    encode(tab)?
+                    encode(&tab_row(tab)?)?
                 ],
             )
             .map_err(storage_error)?;

@@ -1,7 +1,6 @@
-//! A tab whose shell exits is removed, as in 0.9.15, so a host restart brings
-//! back only the tabs that were still open and starts none of them. A session
-//! left without tabs stays, and selecting it opens a fresh shell
-//! (docs/database-retention.md).
+//! A tab whose shell exits is removed, as in 0.9.15. A host restart ends every
+//! terminal, so no tab comes back; the sessions stay, and selecting one opens a
+//! fresh shell in its folder (docs/database-retention.md).
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[path = "../../test_dev_helper.rs"]
 mod dev_helper;
@@ -15,7 +14,7 @@ use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
 #[test]
-fn exited_tabs_do_not_come_back_after_a_restart() -> Result<()> {
+fn tabs_end_with_their_shells_and_sessions_outlive_a_restart() -> Result<()> {
     let (helper, digest) = dev_helper::helper()?;
     let mut host = Fixture::start(helper, digest)?;
     let result = run(&mut host);
@@ -83,26 +82,26 @@ fn run(host: &mut Fixture) -> Result<()> {
     ensure!(open(&kept) == 1, "The surviving shell stopped: {kept:?}");
     ensure!(tabs(host, &lone)?.is_empty(), "The lone session kept a tab");
 
-    // A clean stop isn't an exit: the open tab comes back, not started.
+    // A restart ends the open shell too, and its tab with it.
     host.restart()?;
-    let restored = tabs(host, &three)?;
-    ensure!(
-        ids(&restored) == [started[2].clone()] && open(&restored) == 0,
-        "Restart restored {restored:?}"
-    );
-    let lone_tabs = tabs(host, &lone)?;
-    ensure!(lone_tabs.is_empty(), "Restart restored {lone_tabs:?}");
+    for id in [&three, &lone] {
+        let left = tabs(host, id)?;
+        ensure!(left.is_empty(), "Restart restored {left:?}");
+    }
 
-    // Selecting either session opens exactly one shell.
-    activate(host, &three)?;
-    wait("restored tab opens", || Ok(open(&tabs(host, &three)?) == 1))?;
-    ensure!(ids(&tabs(host, &three)?) == [started[2].clone()]);
-    activate(host, &lone)?;
-    wait("fresh tab opens", || Ok(open(&tabs(host, &lone)?) == 1))?;
-    let fresh = tabs(host, &lone)?;
-    ensure!(fresh.len() == 1, "{fresh:?}");
-    // Selecting it again doesn't open another.
-    activate(host, &lone)?;
-    ensure!(tabs(host, &lone)?.len() == 1);
+    // Selecting a session opens exactly one fresh shell, in its folder.
+    for id in [&three, &lone] {
+        activate(host, id)?;
+        wait("fresh tab opens", || Ok(open(&tabs(host, id)?) == 1))?;
+        let fresh = tabs(host, id)?;
+        ensure!(
+            fresh.len() == 1 && fresh[0]["cwd"] == folder.as_str(),
+            "{fresh:?}"
+        );
+        ensure!(!started.contains(&ids(&fresh)[0]), "{fresh:?}");
+        // Selecting it again doesn't open another.
+        activate(host, id)?;
+        ensure!(tabs(host, id)?.len() == 1);
+    }
     Ok(())
 }

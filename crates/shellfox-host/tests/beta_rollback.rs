@@ -80,3 +80,52 @@ fn settings_this_build_saves_still_parse_in_the_beta_builds() {
     drop(host);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The tab parser of 0.10.5 and earlier, with its required `state`.
+#[allow(dead_code)]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PreviousTab {
+    id: TabId,
+    session_id: SessionId,
+    title: String,
+    #[serde(default)]
+    use_process_title: bool,
+    cwd: String,
+    ordinal: u32,
+    #[serde(default)]
+    created_at: Option<String>,
+    profile_id: ProfileId,
+    #[serde(default)]
+    wsl_launch: Option<WslLaunchBinding>,
+    state: String,
+}
+
+#[test]
+fn tab_rows_this_build_saves_still_parse_in_the_previous_build() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmp")
+        .join(format!("tab-rollback-{}", SessionId::new()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let host = Host::open(&dir).unwrap();
+    host.create_session(CreateSession {
+        request_id: SessionId::new(),
+        title: None,
+        cwd: "/work".into(),
+        profile_id: ProfileId::default(),
+    })
+    .unwrap();
+    drop(host);
+    // A crash leaves the rows; the previous build must still read them.
+    let db = Connection::open(dir.join(STORE_FILENAME)).unwrap();
+    let raw: String = db
+        .query_row("SELECT value FROM tabs", [], |row| row.get(0))
+        .unwrap();
+    let old: PreviousTab = serde_json::from_str(&raw).unwrap();
+    assert_eq!(old.state, "pending");
+    drop(db);
+    assert!(Host::open(&dir).unwrap().snapshot().unwrap().sessions[0]
+        .tabs
+        .is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

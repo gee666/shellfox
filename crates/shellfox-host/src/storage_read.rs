@@ -55,7 +55,7 @@ pub(crate) fn load(db: &Connection) -> Result<Data> {
         .map_err(storage_error)?
     {
         let (id, parent, ordinal, value) = row.map_err(storage_error)?;
-        let tab: Tab = decode(value)?;
+        let tab = crate::storage::read_tab_row(decode(value)?)?;
         validation::ensure(
             tab.id.to_string() == id
                 && tab.session_id.to_string() == parent

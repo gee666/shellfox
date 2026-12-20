@@ -1,8 +1,9 @@
 //! Focus only the actual operation reply, correlated by original metadata receipt.
 use super::ActivationFence;
-use shellfox_host::{CreationRequestReceipt, SessionId, Snapshot, TabId, TabState};
+use shellfox_host::{CreationRequestReceipt, SessionId, Snapshot, TabId};
 
-pub(super) fn activation_reopens_history(
+/// The activated session is still selected and has no tab to show.
+pub(super) fn activation_needs_a_tab(
     requested: (SessionId, ActivationFence),
     selected: Option<SessionId>,
     current: ActivationFence,
@@ -11,13 +12,10 @@ pub(super) fn activation_reopens_history(
     let (session_id, fence) = requested;
     current == fence
         && selected == Some(session_id)
-        && reply.sessions.iter().any(|session| {
-            session.id == session_id
-                && session
-                    .tabs
-                    .iter()
-                    .all(|tab| tab.state == TabState::Archived)
-        })
+        && reply
+            .sessions
+            .iter()
+            .any(|session| session.id == session_id && session.tabs.is_empty())
 }
 #[derive(Clone, Copy)]
 pub(super) enum ReplyIntent {

@@ -96,9 +96,6 @@ impl crate::Service {
             NativeAction::SessionCwd { session, cwd } => {
                 NativeResponse::Snapshot(self.host().set_session_cwd(session, &cwd)?)
             }
-            NativeAction::TabCwd { tab, cwd } => {
-                NativeResponse::Snapshot(self.host().set_tab_cwd(tab, &cwd)?)
-            }
             NativeAction::SetSettled {
                 session,
                 settled: true,

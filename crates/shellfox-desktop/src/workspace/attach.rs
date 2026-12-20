@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restored_selected_tab_attaches_without_a_click() {
+    fn a_selected_tab_without_a_view_attaches_without_a_click() {
         assert!(attach_due(false, false, None, None));
         assert!(attach_due(false, false, None, Some(Generation::new())));
     }
@@ -391,7 +391,7 @@ mod tests {
     #[test]
     fn a_relaunched_window_attaches_the_running_tab_its_first_snapshot_selects() {
         use crate::window_manager::{InitialSelection, WindowSelection};
-        use shellfox_core::{Preferences, ProfileId, Selection, Session, Snapshot, Tab, TabState};
+        use shellfox_core::{Preferences, ProfileId, Selection, Session, Snapshot, Tab};
         let session = SessionId::new();
         let tab = TabId::new();
         let snapshot = Snapshot {
@@ -412,10 +412,9 @@ mod tests {
                     use_process_title: false,
                     cwd: "~".into(),
                     ordinal: 0,
-                    created_at: None,
+                    created_at: "2025-01-01T00:00:00.000Z".into(),
                     profile_id: ProfileId::default(),
                     wsl_launch: None,
-                    state: TabState::Pending,
                 }],
             }],
             preferences: Preferences::default(),

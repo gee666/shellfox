@@ -1,7 +1,7 @@
 use shellfox_host::{AddTab, CreateSession, Host, ProfileId, SessionId};
 
 #[test]
-fn saving_the_same_title_disables_live_titles_and_survives_reopen() {
+fn saving_the_same_title_disables_live_titles() {
     let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
     std::fs::create_dir_all(&scratch).unwrap();
     let directory = tempfile::tempdir_in(scratch).unwrap();
@@ -32,8 +32,7 @@ fn saving_the_same_title_disables_live_titles_and_survives_reopen() {
         )
         .unwrap();
     assert!(!added.sessions[0].tabs[1].use_process_title);
-    drop(host);
-    let snapshot = Host::open(directory.path()).unwrap().snapshot().unwrap();
+    let snapshot = host.snapshot().unwrap();
     assert_eq!(snapshot.sessions[0].tabs[0].title, tab.title);
     assert!(snapshot.sessions[0]
         .tabs

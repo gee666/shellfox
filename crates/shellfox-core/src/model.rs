@@ -39,40 +39,30 @@ impl Session {
         Ok(())
     }
 }
-/// Metadata intent only. Neither state asserts a live local process.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum TabState {
-    Pending,
-    Archived,
-}
+/// A tab lasts only as long as the host that made it: a starting host has no
+/// terminals, so it drops every saved tab and keeps the sessions.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tab {
     pub id: TabId,
     pub session_id: SessionId,
     pub title: String,
-    /// Older rows keep their saved label. Only new default labels follow live titles.
+    /// An untitled tab shows its program's live title.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub use_process_title: bool,
     pub cwd: String,
     pub ordinal: u32,
-    /// Tab intent reservation time, not session birth or runtime-generation birth.
-    /// Older prototype rows have no verified value and remain unknown.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub created_at: Option<String>,
+    /// When the tab was added, not session or runtime-generation birth.
+    pub created_at: String,
     pub profile_id: ProfileId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wsl_launch: Option<WslLaunchBinding>,
-    pub state: TabState,
 }
 impl Tab {
     pub fn validate(&self) -> Result<()> {
         validation::title(&self.title)?;
         validation::cwd(&self.cwd)?;
-        if let Some(created_at) = &self.created_at {
-            validation::timestamp(created_at)?;
-        }
+        validation::timestamp(&self.created_at)?;
         validation::ensure(
             self.wsl_launch.is_none() || self.profile_id.as_str().starts_with("wsl:"),
             "Unexpected WSL launch account on a non-WSL tab.",

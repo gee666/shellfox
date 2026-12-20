@@ -2,6 +2,9 @@ use rusqlite::Connection;
 use serde_json::json;
 use shellfox_host::*;
 use std::path::PathBuf;
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -72,7 +75,7 @@ fn old_isolated_v1_and_v2_rows_remain_unknown_without_settings_or_first_tab_back
         db.pragma_update(None, "user_version", version).unwrap();
         drop(db);
         let host = Host::open(&scratch.0).unwrap();
-        assert_eq!(host.snapshot().unwrap(), before);
+        assert_eq!(host.snapshot().unwrap(), without_tabs(before.clone()));
         assert!(host.session_creation_facts().unwrap().is_empty());
         assert_eq!(
             scratch

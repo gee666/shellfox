@@ -85,6 +85,15 @@ pub(crate) fn open(path: &Path) -> Result<Connection> {
             "This is not a Shellfox Rust experiment store.",
         ));
     }
+    // Only the store's owner opens it, and a starting owner runs no terminals.
+    // Tabs end with their terminals, so none survive a restart: the sessions
+    // stay, and opening one starts a new shell in its folder.
+    tx.execute_batch(
+        "DELETE FROM tabs;
+         UPDATE host_state SET value=json_set(value,'$.selection.tabId',json('null'))
+         WHERE json_extract(value,'$.selection.tabId') IS NOT NULL;",
+    )
+    .map_err(storage_error)?;
     crate::settings_extra::create(&tx)?;
     if version < 3 {
         crate::session_facts::migrate(&tx)?;
@@ -270,6 +279,27 @@ pub(crate) fn not_found() -> Error {
 }
 pub(crate) fn encode<T: Serialize>(value: &T) -> Result<String> {
     serde_json::to_string(value).map_err(storage_error)
+}
+
+/// An update that fails its first start rolls back to the previous build,
+/// which requires a tab `state` this build no longer has.
+const ROLLBACK_TAB_STATE: (&str, &str) = ("state", "pending");
+
+pub(crate) fn tab_row(tab: &Tab) -> Result<serde_json::Value> {
+    let mut row = serde_json::to_value(tab).map_err(storage_error)?;
+    let (key, value) = ROLLBACK_TAB_STATE;
+    row.as_object_mut()
+        .ok_or_else(|| storage_error("tab is not an object"))?
+        .insert(key.into(), value.into());
+    Ok(row)
+}
+
+pub(crate) fn read_tab_row(mut row: serde_json::Value) -> Result<Tab> {
+    if let Some(row) = row.as_object_mut() {
+        row.remove(ROLLBACK_TAB_STATE.0);
+    }
+    serde_json::from_value(row)
+        .map_err(|_| Error::new(ErrorCode::StorageFailed, "Saved metadata is invalid."))
 }
 
 #[cfg(test)]

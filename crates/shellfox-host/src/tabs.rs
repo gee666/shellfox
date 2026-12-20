@@ -57,10 +57,9 @@ impl Host {
                 use_process_title,
                 cwd: input.cwd.unwrap_or_else(|| session.cwd.clone()),
                 ordinal,
-                created_at: Some(created_at.clone()),
+                created_at: created_at.clone(),
                 wsl_launch: WslLaunchBinding::for_new_tab(&input.profile_id),
                 profile_id: input.profile_id,
-                state: TabState::Pending,
             });
             session.updated_at = created_at;
             data.select(id, Some(tab_id));
@@ -76,24 +75,6 @@ impl Host {
             }
             tab.title = title.into();
             tab.use_process_title = false;
-            Ok(true)
-        })
-    }
-    /// Editing stored launch intent never changes a live shell's directory.
-    pub fn set_tab_cwd(&self, id: TabId, cwd: &str) -> Result<Snapshot> {
-        validation::cwd(cwd)?;
-        self.update(ChangeReason::Sessions, |data, registry| {
-            if registry.live.contains_key(&id) {
-                return Err(Error::new(
-                    ErrorCode::Unsupported,
-                    "Cannot edit a live terminal launch directory.",
-                ));
-            }
-            let tab = data.tab_mut(id)?;
-            if tab.cwd == cwd {
-                return Ok(false);
-            }
-            tab.cwd = cwd.into();
             Ok(true)
         })
     }

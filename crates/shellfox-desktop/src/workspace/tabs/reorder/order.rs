@@ -54,7 +54,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_archived_slots_in_the_complete_permutation() {
+    fn keeps_hidden_slots_in_the_complete_permutation() {
         let tabs = [(1, false), (2, true), (3, false), (4, true), (5, true)];
         assert_eq!(move_tab(tabs.into_iter(), 2, 5), Some(vec![1, 4, 3, 5, 2]));
         assert_eq!(move_tab(tabs.into_iter(), 5, 2), Some(vec![1, 5, 3, 2, 4]));
@@ -71,7 +71,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_noop_removed_or_archived_endpoints() {
+    fn rejects_noop_removed_or_hidden_endpoints() {
         let tabs = [(1, true), (2, false), (3, true)];
         for (source, target) in [(1, 1), (2, 3), (1, 2), (4, 3), (1, 4)] {
             assert_eq!(move_tab(tabs.into_iter(), source, target), None);

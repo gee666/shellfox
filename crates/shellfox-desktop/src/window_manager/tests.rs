@@ -20,10 +20,9 @@ fn session() -> Session {
                 use_process_title: false,
                 cwd: "/fixture".into(),
                 ordinal,
-                created_at: None,
+                created_at: "2025-01-01T00:00:00.000Z".into(),
                 profile_id: ProfileId::default(),
                 wsl_launch: None,
-                state: TabState::Pending,
             })
             .collect(),
     }
@@ -94,7 +93,7 @@ fn right_then_left_after_close_and_late_close_never_steals_newer_selection() {
     assert_eq!(selection.selected().tab_id, Some(session.tabs[2].id));
     let epoch = selection.epoch();
     let mut after_first_close = session.clone();
-    after_first_close.tabs[1].state = TabState::Archived;
+    after_first_close.tabs.remove(1);
     assert!(selection.tab_closed(&after_first_close, session.tabs[2].id, epoch));
     assert_eq!(selection.selected().tab_id, Some(session.tabs[0].id));
     let epoch = selection.epoch();
@@ -106,17 +105,17 @@ fn right_then_left_after_close_and_late_close_never_steals_newer_selection() {
     );
 }
 #[test]
-fn deletion_repairs_local_selection_archives_are_hidden_and_old_snapshots_are_ignored() {
+fn deletion_repairs_local_selection_and_old_snapshots_are_ignored() {
     let mut snapshot = snapshot();
     let old = snapshot.clone();
     let mut selection = WindowSelection::new(InitialSelection::Recent);
     selection.accept_snapshot(&snapshot);
-    snapshot.sessions[0].tabs[0].state = TabState::Archived;
+    snapshot.sessions[0].tabs.remove(0);
     snapshot.revision += 1;
     selection.accept_snapshot(&snapshot);
     assert_eq!(
         selection.selected().tab_id,
-        Some(snapshot.sessions[0].tabs[1].id)
+        Some(snapshot.sessions[0].tabs[0].id)
     );
     snapshot.sessions.remove(0);
     snapshot.revision += 1;

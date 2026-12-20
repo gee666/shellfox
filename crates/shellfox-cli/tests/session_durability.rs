@@ -80,16 +80,6 @@ fn session_changes_survive_a_killed_host() -> Result<()> {
     json(&["session", "pin", &id, "--json"])?;
     let env = json!([{"name": "PROJECT", "value": "durable"}]).to_string();
     json(&["session", "env", &id, "--input", &env, "--json"])?;
-    json(&["terminals", "create", &id, "--title", "Second", "--json"])?;
-    let tabs: Vec<String> = json(&["terminals", "list", &id, "--json"])?
-        .as_array()
-        .context("tabs")?
-        .iter()
-        .filter_map(|tab| tab["id"].as_str().map(str::to_owned))
-        .collect();
-    ensure!(tabs.len() == 2, "Expected two tabs: {tabs:?}");
-    json(&["terminals", "rename", &id, &tabs[0], "First", "--json"])?;
-    json(&["terminals", "reorder", &id, &tabs[1], &tabs[0], "--json"])?;
     let settings = json!({"accentColor": "#123456"}).to_string();
     json(&["settings", "update", "--input", &settings, "--json"])?;
     let gone = gone["id"].as_str().context("id")?;
@@ -105,15 +95,8 @@ fn session_changes_survive_a_killed_host() -> Result<()> {
     ensure!(session.id.to_string() == id, "Wrong session kept");
     ensure!(session.title == "Renamed" && session.pinned_at.is_some());
     ensure!(session.env.len() == 1 && session.env[0].value == "durable");
-    let order: Vec<_> = session
-        .tabs
-        .iter()
-        .map(|tab| (tab.id.to_string(), tab.title.as_str()))
-        .collect();
-    ensure!(
-        order.len() == 2 && order[0].0 == tabs[1] && order[1] == (tabs[0].clone(), "First"),
-        "Tab order or title lost: {order:?}"
-    );
+    // Tabs end with the host that ran their terminals.
+    ensure!(session.tabs.is_empty(), "Tabs outlived the host");
     ensure!(store.global_settings()?.accent_color == "#123456");
     Ok(())
 }

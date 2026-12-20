@@ -1,6 +1,6 @@
 use super::*;
 use crate::{grant::requests::GrantFailure, terminals::Attachment};
-use shellfox_core::{Generation, TabId, TabState};
+use shellfox_core::{Generation, TabId};
 use shellfox_runtime::SourceKind;
 
 pub(super) fn lost() -> AppError {
@@ -53,9 +53,6 @@ impl RemoteService<'_> {
             return self.attach_automation_replay(actor, session, tab);
         }
         if runtime.is_none() {
-            if saved.state == TabState::Archived {
-                return Err(lost());
-            }
             super::v1_privilege::ensure_normal_launch()?;
             super::v1_launch::ensure_launch_profile(self.state, saved.profile_id.as_str())?;
         }

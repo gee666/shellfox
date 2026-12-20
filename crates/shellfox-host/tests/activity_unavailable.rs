@@ -8,6 +8,9 @@ use std::{
     },
 };
 
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 const INITIAL: &str = "2020-01-01T00:00:00.000Z";
 const MARKER: &str = "2020-01-01T00:00:01.000Z";
 const INPUT: &str = "2035-01-01T00:00:02.000Z";
@@ -90,7 +93,10 @@ fn unavailable_never_resumes_null_or_existing_marker_but_actual_activity_still_f
         assert_eq!(flushed.revision, before.revision + 1);
         let Fixture { host, root, .. } = f;
         drop(host);
-        assert_eq!(Host::open(&root.0).unwrap().snapshot().unwrap(), flushed);
+        assert_eq!(
+            Host::open(&root.0).unwrap().snapshot().unwrap(),
+            without_tabs(flushed)
+        );
     }
 }
 

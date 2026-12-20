@@ -1,6 +1,9 @@
 use rusqlite::Connection;
 use shellfox_host::*;
 use std::{path::PathBuf, sync::Arc};
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -57,7 +60,7 @@ fn metadata_creation_is_unknown_but_trusted_creation_persists_facts_without_snap
     drop(host);
     let host = Host::open(&scratch.0).unwrap();
     assert_eq!(host.session_creation_facts().unwrap(), map);
-    assert_eq!(host.snapshot().unwrap(), snapshot);
+    assert_eq!(host.snapshot().unwrap(), without_tabs(snapshot));
 }
 #[test]
 fn retries_never_replace_known_facts_or_backfill_unknown_original_intent() {

@@ -1,6 +1,6 @@
 //! One-shot `shellfox api` and `settings` calls that 0.9.15 scripts rely on,
 //! against a real host: host error codes, createSession retries,
-//! activateSession starting a restored shell, the settings round trip and
+//! activateSession opening a shell after a restart, the settings round trip and
 //! usage errors.
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[path = "../../test_dev_helper.rs"]
@@ -187,12 +187,9 @@ fn run(host: &mut Fixture) -> Result<()> {
         "{reply:?}"
     );
 
-    // After a restart the shell isn't running; activateSession opens it, as in 0.9.
+    // A restart ends the shell and its tab; activateSession opens a new one.
     host.restart()?;
-    ensure!(
-        !tab_open(host, &id)?,
-        "The restored shell was already running."
-    );
+    ensure!(!tab_open(host, &id)?, "A shell survived the restart.");
     let activated = api(host, "activateSession", json!({"sessionId": id}))?;
     ensure!(activated.0 == 0, "{activated:?}");
     let deadline = Instant::now() + Duration::from_secs(30);

@@ -30,10 +30,7 @@ fn actual_app_creation_projects_without_invented_runtime() {
         std::mem::discriminant(&expected_shell)
     );
     let tab = &snapshot.sessions[0].tabs[0];
-    assert_eq!(
-        session.tabs[&tab.id].created_at,
-        tab.created_at.as_ref().unwrap().as_str()
-    );
+    assert_eq!(session.tabs[&tab.id].created_at, tab.created_at.as_str());
     assert!(matches!(
         session.tabs[&tab.id].observation,
         shellfox_remote::adapter::ObservationFacts::Unavailable { .. }
@@ -41,7 +38,7 @@ fn actual_app_creation_projects_without_invented_runtime() {
     assert!(session.tabs[&tab.id].generation.is_none());
 }
 #[test]
-fn unknown_creation_time_or_session_intent_is_unavailable_without_backfill() {
+fn unknown_session_intent_is_unavailable_without_backfill() {
     let (data, mut service) = fixture();
     service
         .host
@@ -55,18 +52,4 @@ fn unknown_creation_time_or_session_intent_is_unavailable_without_backfill() {
     service.pump_activity();
     let source = crate::activity::integration::read_source(&service.source_facts_watch()).unwrap();
     assert!(project_session_facts(&source).is_err());
-    let (data, mut service) = fixture();
-    service
-        .create_application_session(CreateSession {
-            request_id: SessionId::new(),
-            title: None,
-            cwd: data.path().to_string_lossy().into_owned(),
-            profile_id: crate::tests::default_catalog_profile(),
-        })
-        .unwrap();
-    service.pump_activity();
-    let source = crate::activity::integration::read_source(&service.source_facts_watch()).unwrap();
-    let mut missing = (*source).clone();
-    missing.snapshot.sessions[0].tabs[0].created_at = None;
-    assert!(project_session_facts(&missing).is_err());
 }

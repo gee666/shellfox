@@ -215,8 +215,8 @@ impl Root {
                             Some(crate::dialogs::Dialog::RenameSession { id, .. }) if matches!(after, AfterAction::Dialog) => Some(id),
                             _ => None,
                         };
-                        let open_history = activated_session.filter(|request| {
-                            reply::activation_reopens_history(
+                        let open_empty = activated_session.filter(|request| {
+                            reply::activation_needs_a_tab(
                                 *request,
                                 root.selected_session(),
                                 root.local_activation_fence(),
@@ -266,7 +266,7 @@ impl Root {
                             if receipt_unavailable {
                                 root.notifications.error("Session reply received, but its original target receipt is unavailable; this window's selection was not changed.".into());
                             }
-                            if let Some((id, _)) = open_history {
+                            if let Some((id, _)) = open_empty {
                                 root.add_tab(id, window, cx);
                             }
                         }

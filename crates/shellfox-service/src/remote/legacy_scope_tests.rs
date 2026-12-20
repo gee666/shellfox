@@ -21,10 +21,9 @@ fn legacy_all_elevated_session_metadata_is_authorized_but_private_tab_facts_are_
             ),
         )
         .unwrap();
-    let mut snapshot = service.host().snapshot().unwrap();
+    let snapshot = service.host().snapshot().unwrap();
     let session = snapshot.sessions[0].id;
     let tab = snapshot.sessions[0].tabs[0].id;
-    snapshot.sessions[0].tabs[0].created_at = None;
     let private = std::collections::HashSet::from([tab]);
     let source = crate::activity::integration::SourceFacts {
         sequence: 1,

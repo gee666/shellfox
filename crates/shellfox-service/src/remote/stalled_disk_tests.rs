@@ -64,7 +64,7 @@ async fn a_peer_rename_answers_once_the_disk_has_it() {
             tabs: [(
                 session.tabs[0].id,
                 TabFacts {
-                    created_at: session.tabs[0].created_at.clone().unwrap(),
+                    created_at: session.tabs[0].created_at.clone(),
                     lifecycle: wire::TabLifecycle::Closed,
                     observation: ObservationFacts::Unavailable {
                         reason: "No runtime launched".into(),

@@ -3,6 +3,9 @@ use shellfox_host::*;
 mod support;
 use support::*;
 
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 #[test]
 fn exact_ids_publish_together_without_selection_or_runtime_ownership() {
     for existing in [false, true] {
@@ -36,7 +39,6 @@ fn exact_ids_publish_together_without_selection_or_runtime_ownership() {
         assert_eq!(tab.session_id, request.session_id);
         assert_eq!(tab.title, "external run");
         assert_eq!(tab.profile_id, request.profile_id);
-        assert_eq!(tab.state, TabState::Pending);
         let event = host.changed_since(before.revision).unwrap().unwrap();
         assert_eq!(event.revision, saved.revision);
         assert_eq!(event.reason, ChangeReason::Sessions);
@@ -66,21 +68,28 @@ fn exact_ids_publish_together_without_selection_or_runtime_ownership() {
         let value = serde_json::to_value(&saved).unwrap();
         assert_eq!(value.as_object().unwrap().len(), 4);
         assert!(!value.to_string().contains("generation"));
+        assert_eq!(
+            host.publish_reserved_session(request.clone(), Some(facts()))
+                .unwrap(),
+            saved
+        );
         drop(host);
+        // The session stays, but its tab ended with the host that made it.
         let host = Host::open(&scratch.0).unwrap();
-        assert_eq!(host.snapshot().unwrap(), saved);
+        assert_eq!(host.snapshot().unwrap(), without_tabs(saved));
         assert_eq!(
             host.reserved_publication_receipt(request.request_id)
                 .unwrap(),
-            ReservedPublicationReceipt::Published {
+            ReservedPublicationReceipt::TargetDeleted {
                 session_id: request.session_id,
                 tab_id: request.tab_id
             }
         );
         assert_eq!(
             host.publish_reserved_session(request, Some(facts()))
-                .unwrap(),
-            saved
+                .unwrap_err()
+                .code,
+            ErrorCode::NotFound
         );
     }
 }
@@ -120,8 +129,6 @@ fn retries_preserve_original_attributes_facts_and_receipt_not_first_or_selected_
     host.rename_session(request.session_id, "edited by user")
         .unwrap();
     let before = host.snapshot().unwrap();
-    drop(host);
-    let host = Host::open(&scratch.0).unwrap();
     assert_eq!(
         host.reserved_publication_receipt(request.request_id)
             .unwrap(),
@@ -142,6 +149,14 @@ fn retries_preserve_original_attributes_facts_and_receipt_not_first_or_selected_
         Some(&facts())
     );
     assert!(host.changed_since(before.revision).unwrap().is_none());
+    drop(host);
+    let host = Host::open(&scratch.0).unwrap();
+    assert_eq!(
+        host.session_creation_facts()
+            .unwrap()
+            .get(&request.session_id),
+        Some(&facts())
+    );
 }
 
 #[test]
@@ -284,7 +299,7 @@ fn deleting_original_tab_or_session_keeps_tombstone_across_saves_and_reopen() {
                 .code,
             ErrorCode::Conflict
         );
-        assert_eq!(host.snapshot().unwrap(), before);
+        assert_eq!(host.snapshot().unwrap(), without_tabs(before));
     }
 }
 

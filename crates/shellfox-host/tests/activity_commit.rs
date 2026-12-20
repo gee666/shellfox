@@ -7,6 +7,9 @@ use std::{
         Arc,
     },
 };
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 const MARKER: &str = "2030-01-01T00:00:01.000Z";
 const AT: &str = "2030-01-01T00:00:02.000Z";
 struct Scratch(PathBuf);
@@ -85,7 +88,10 @@ fn failed_resume_sql_commit_does_not_clear_marker_or_acknowledge_pending_touch()
     assert_eq!(flushed.sessions[0].settled_at.as_deref(), Some(MARKER));
     assert_eq!(flushed.sessions[0].updated_at, AT);
     drop(host);
-    assert_eq!(Host::open(&scratch.0).unwrap().snapshot().unwrap(), flushed);
+    assert_eq!(
+        Host::open(&scratch.0).unwrap().snapshot().unwrap(),
+        without_tabs(flushed)
+    );
 }
 #[test]
 fn late_ownership_loss_rolls_back_activity_and_resume_with_pending_touches_unacknowledged() {
@@ -107,7 +113,10 @@ fn late_ownership_loss_rolls_back_activity_and_resume_with_pending_touches_unack
         assert_eq!(host.snapshot().unwrap(), before);
         assert!(host.changed_since(before.revision).unwrap().is_none());
         drop(host);
-        assert_eq!(Host::open(&scratch.0).unwrap().snapshot().unwrap(), before);
+        assert_eq!(
+            Host::open(&scratch.0).unwrap().snapshot().unwrap(),
+            without_tabs(before)
+        );
     }
 }
 #[test]

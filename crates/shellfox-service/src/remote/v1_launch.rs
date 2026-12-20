@@ -1,5 +1,5 @@
 use super::*;
-use shellfox_core::{ProfileId, TabState};
+use shellfox_core::ProfileId;
 use shellfox_host::CreationRequestReceipt;
 
 pub(super) fn default_profile(profiles: &wire::TerminalProfiles) -> Option<&str> {
@@ -220,11 +220,10 @@ impl RemoteService<'_> {
             self.service.touch_session(session.id);
             return self.launched_session(session.id);
         }
-        let first = session.tabs.iter().find(|t| {
-            t.state != TabState::Archived
-                && !private.contains(&t.id)
-                && !crate::automation::replay::is_automation_tab(t)
-        });
+        let first = session
+            .tabs
+            .iter()
+            .find(|t| !private.contains(&t.id) && !crate::automation::replay::is_automation_tab(t));
         let automation = session
             .tabs
             .iter()

@@ -23,7 +23,7 @@ pub fn snapshot(platform: &str) -> core::Snapshot {
             "env": [{"name": "SAVED", "value": "saved, not inherited"}],
             "tabs": [{
                 "id": TAB, "sessionId": SESSION, "title": "Shell", "cwd": cwd,
-                "ordinal": 0, "profileId": "login-shell", "state": "pending"
+                "ordinal": 0, "createdAt": "2026-07-07T12:00:01.000Z", "profileId": "login-shell"
             }]
         }],
         "preferences": {

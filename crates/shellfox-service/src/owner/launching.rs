@@ -3,7 +3,7 @@
 //! requests meanwhile.
 use crate::{local_api::LocalApiResponse, Service};
 use anyhow::Result;
-use shellfox_core::{SessionId, Snapshot, TabId, TabState};
+use shellfox_core::{SessionId, Snapshot, TabId};
 use shellfox_host::HostRequest;
 use shellfox_runtime::Phase;
 
@@ -75,8 +75,7 @@ impl Service {
 
 impl Service {
     /// A tab created here starts its shell at once, as in 0.9 and on the peer
-    /// route, so CLI and automation can write to it. Restored tabs still start
-    /// on their first attach, like 0.9's sessions after a restart.
+    /// route, so CLI and automation can write to it.
     pub(crate) fn start_new_tab(&mut self, before: &Snapshot, after: Snapshot) -> Result<Snapshot> {
         let existed = |id: TabId| {
             before
@@ -114,8 +113,7 @@ impl Service {
                 .is_some_and(|terminal| terminal.runtime.phase() != Phase::Closed)
         });
         let first = session.tabs.iter().find(|t| {
-            t.state != TabState::Archived
-                && !crate::automation::replay::is_automation_tab(t)
+            !crate::automation::replay::is_automation_tab(t)
                 && t.profile_id.as_str() != crate::ADMIN_POWERSHELL_PROFILE
         });
         let automation = session

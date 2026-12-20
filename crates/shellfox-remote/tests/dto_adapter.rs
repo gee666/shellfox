@@ -146,9 +146,6 @@ fn reject_invalid_metadata_and_contradictory_runtime_evidence() {
         Err(AdapterError::InvalidFacts { .. })
     ));
     facts.tabs.get_mut(&id).unwrap().lifecycle = wire::TabLifecycle::Open;
-    metadata.sessions[0].tabs[0].state = core::TabState::Archived;
-    assert!(session_dto(&metadata.sessions[0], &facts).is_err());
-    metadata.sessions[0].tabs[0].state = core::TabState::Pending;
     metadata.sessions[0].tabs[0].session_id = core::SessionId::new();
     assert!(session_dto(&metadata.sessions[0], &facts).is_err());
     let mut metadata = snapshot("linux");

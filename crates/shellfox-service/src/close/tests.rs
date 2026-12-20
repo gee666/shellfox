@@ -237,12 +237,16 @@ async fn a_panic_inside_a_close_still_runs_owner_cleanup() {
     assert!(closed.is_err(), "the panicked close gets no snapshot");
     // Cleanup ran: shutdown is confirmed and the metadata lock is released.
     owner.shutdown().await.unwrap();
-    let host = shellfox_host::Host::open(data.path()).unwrap();
-    assert_eq!(
-        host.snapshot().unwrap().sessions[0].tabs.len(),
-        1,
-        "nothing committed"
-    );
+    assert_eq!(saved_tabs(data.path()), 1, "nothing committed");
+}
+
+/// Tab rows on disk. Opening a Host would delete them, as tabs end with
+/// the host that made them.
+fn saved_tabs(data: &std::path::Path) -> i64 {
+    rusqlite::Connection::open(data.join(shellfox_host::STORE_FILENAME))
+        .unwrap()
+        .query_row("SELECT count(*) FROM tabs", [], |row| row.get(0))
+        .unwrap()
 }
 
 /// Parks a close on the first pass after a tab is named.
@@ -298,14 +302,9 @@ async fn shutdown_answers_requests_held_behind_a_close_and_commits_none() {
         matches!(held, Ok(Err(_)) | Ok(Ok(Err(_)))),
         "the held request is answered, not committed"
     );
+    assert_eq!(saved_tabs(data.path()), 1, "the close was not committed");
     let host = shellfox_host::Host::open(data.path()).unwrap();
-    let snapshot = host.snapshot().unwrap();
-    assert_eq!(snapshot.sessions[0].title, "Original");
-    assert_eq!(
-        snapshot.sessions[0].tabs.len(),
-        1,
-        "the close was not committed"
-    );
+    assert_eq!(host.snapshot().unwrap().sessions[0].title, "Original");
 }
 
 #[tokio::test]

@@ -4,7 +4,7 @@ pub mod state;
 #[cfg(test)]
 mod tests;
 
-use shellfox_core::{Selection, Session, SessionId, Snapshot, TabId, TabState};
+use shellfox_core::{Selection, Session, SessionId, Snapshot, TabId};
 use std::collections::VecDeque;
 
 pub const MAX_REMEMBERED_SESSIONS: usize = 128;
@@ -150,11 +150,7 @@ impl WindowSelection {
         {
             return false;
         }
-        let tabs: Vec<_> = before
-            .tabs
-            .iter()
-            .filter(|tab| tab.state != TabState::Archived)
-            .collect();
+        let tabs = &before.tabs;
         let Some(index) = tabs.iter().position(|item| item.id == tab) else {
             return false;
         };
@@ -183,15 +179,8 @@ impl WindowSelection {
     }
 }
 fn viewable(session: &Session, tab: TabId) -> bool {
-    session
-        .tabs
-        .iter()
-        .any(|item| item.id == tab && item.state != TabState::Archived)
+    session.tabs.iter().any(|item| item.id == tab)
 }
 fn first_tab(session: &Session) -> Option<TabId> {
-    session
-        .tabs
-        .iter()
-        .find(|tab| tab.state != TabState::Archived)
-        .map(|tab| tab.id)
+    session.tabs.first().map(|tab| tab.id)
 }

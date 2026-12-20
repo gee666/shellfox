@@ -115,7 +115,13 @@ fn activity_writes_only_changed_session_metadata_and_replays_in_both_modes() {
         assert_eq!(host.written().unwrap(), seq + 1);
         host.flush(Duration::from_secs(10)).unwrap();
         drop(host);
-        let reopened = Host::open(directory.path()).unwrap();
-        assert_eq!(reopened.snapshot().unwrap(), touched);
+        let reopened = Host::open(directory.path()).unwrap().snapshot().unwrap();
+        let tabless = |snapshot: &Snapshot| -> Vec<Session> {
+            let mut sessions = snapshot.sessions.clone();
+            sessions.iter_mut().for_each(|session| session.tabs.clear());
+            sessions
+        };
+        // Tabs end with the host; the touched session time stays.
+        assert_eq!(tabless(&reopened), tabless(&touched));
     }
 }

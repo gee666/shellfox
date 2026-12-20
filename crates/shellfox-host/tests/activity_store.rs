@@ -1,6 +1,9 @@
 use rusqlite::Connection;
 use shellfox_host::*;
 use std::path::PathBuf;
+#[path = "support/reopen.rs"]
+mod reopen;
+use reopen::without_tabs;
 const INITIAL: &str = "2030-01-01T00:00:00.900Z";
 const INPUT: &str = "2030-01-01T00:00:02.000Z";
 const OLD: &str = "2030-01-01T00:00:01.000Z";
@@ -100,7 +103,7 @@ fn batched_activity_is_monotonic_by_utc_instant_durable_and_noop_for_older_or_eq
     let Fixture { host, root, .. } = f;
     drop(host);
     let reopened = Host::open(&root.0).unwrap();
-    assert_eq!(reopened.snapshot().unwrap(), saved);
+    assert_eq!(reopened.snapshot().unwrap(), without_tabs(saved));
     drop(reopened);
     drop(root);
 }

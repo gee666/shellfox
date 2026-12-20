@@ -110,7 +110,8 @@ fn a_starting_host_sweeps_uploads_an_earlier_run_left() {
     let old = legacy(data.path(), 2 * 24 * HOUR);
     let mut service = open(data.path());
     assert!(!old.exists());
-    assert!(recent.is_file());
+    // Its tab ended with the earlier host, so its upload goes too.
+    assert!(!recent.exists());
     service.shutdown().unwrap();
 }
 

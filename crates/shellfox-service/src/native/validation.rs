@@ -83,7 +83,7 @@ impl NativeAction {
                     shellfox_core::Settings::default().patched(patch.as_ref().clone())?;
                 }
             }
-            Self::SessionCwd { cwd, .. } | Self::TabCwd { cwd, .. } => validation::cwd(cwd)?,
+            Self::SessionCwd { cwd, .. } => validation::cwd(cwd)?,
             Self::Terminal {
                 attachment,
                 command,

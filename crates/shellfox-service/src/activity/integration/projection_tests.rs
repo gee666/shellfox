@@ -2,7 +2,6 @@ use super::*;
 use crate::activity::{Health, Observation, RootState};
 use shellfox_core::{
     Generation, Preferences, ProfileId, Selection, Session, SessionId, Snapshot, Tab, TabId,
-    TabState,
 };
 use shellfox_core::{SettingsAdapter, SettingsShell};
 use shellfox_host::{SessionCreationFactMap, SessionCreationFacts};
@@ -34,10 +33,9 @@ fn source(creation: bool, observation: Option<Observation>) -> SourceFacts {
                 use_process_title: false,
                 cwd: "C:\\fixture".into(),
                 ordinal: 0,
-                created_at: Some("2026-01-01T00:00:00.000Z".into()),
+                created_at: "2026-01-01T00:00:00.000Z".into(),
                 profile_id: ProfileId::new("cmd").unwrap(),
                 wsl_launch: None,
-                state: TabState::Pending,
             }],
         }],
     };
@@ -103,9 +101,6 @@ fn missing_legacy_creation_or_tab_timestamp_is_unsupported_not_backfilled() {
             ..
         })
     ));
-    let mut missing = source(true, None);
-    missing.snapshot.sessions[0].tabs[0].created_at = None;
-    assert!(project_owned_session_facts(&missing).is_err());
     let mut unsupported = source(true, None);
     unsupported
         .creation_facts
