@@ -3,24 +3,23 @@ use crate::{ActivityShutdownState, OwnerDispatcher, Service};
 use shellfox_core::{CreateSession, ProfileId, SessionId};
 use shellfox_transport::{HostOwnership, OwnershipDecision, VerifiedHelper};
 use std::path::PathBuf;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use tokio::sync::oneshot;
 
 #[tokio::test(flavor = "current_thread")]
 async fn guard_clean_resources_preserve_actor_dirty_warning_after_go_cleanup() {
     struct Dirty {
         cwd: String,
-        done: Arc<AtomicBool>,
-        fired: bool,
+        wake: crate::OwnerWakeSlot,
+        request: oneshot::Receiver<oneshot::Sender<()>>,
     }
     impl OwnerDispatcher for Dirty {
+        fn bind_wake(&mut self, wake: crate::OwnerWake) {
+            self.wake.bind(wake);
+        }
         fn dispatch_one(&mut self, service: &mut Service) {
-            if self.fired {
+            let Ok(done) = self.request.try_recv() else {
                 return;
-            }
-            self.fired = true;
+            };
             let snapshot = service
                 .host()
                 .create_session(CreateSession {
@@ -36,7 +35,7 @@ async fn guard_clean_resources_preserve_actor_dirty_warning_after_go_cleanup() {
                 .touch(snapshot.sessions[0].id, 1)
                 .unwrap();
             service.ownership_lost.cancel();
-            self.done.store(true, Ordering::Release);
+            done.send(()).unwrap();
         }
     }
     let root =
@@ -57,22 +56,24 @@ async fn guard_clean_resources_preserve_actor_dirty_warning_after_go_cleanup() {
             .unwrap(),
         OwnershipDecision::Acquired
     ));
-    let done = Arc::new(AtomicBool::new(false));
+    let wake = crate::OwnerWakeSlot::default();
+    let (trigger, request) = oneshot::channel();
     guard
         .start(Dirty {
             cwd: directory.to_string_lossy().into_owned(),
-            done: done.clone(),
-            fired: false,
+            wake: wake.clone(),
+            request,
         })
         .await
         .unwrap();
-    tokio::time::timeout(Duration::from_secs(3), async {
-        while !done.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .unwrap();
+    // Dispatch can start before endpoint activation. Lose ownership only after boot.
+    let (done, lost) = oneshot::channel();
+    trigger.send(done).unwrap();
+    wake.notify();
+    tokio::time::timeout(Duration::from_secs(15), lost)
+        .await
+        .expect("owner did not process the ownership loss")
+        .unwrap();
     let stages = std::sync::Mutex::new(Vec::new());
     let outcome = guard
         .cleanup(&|status| stages.lock().unwrap().push(status))

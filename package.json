@@ -21,6 +21,7 @@
     "test:terminal-native": "node scripts/terminal-native-preflight.mjs",
     "test:administrator": "node scripts/elevated-terminal-test.mjs",
     "test:secrets": "node --test scripts/secret-fixtures.test.mjs",
+    "test:release": "node --test scripts/recover-runner.test.mjs scripts/release-supply-chain.test.mjs scripts/release-version.test.mjs scripts/rust-package.test.mjs scripts/dotnet-sdk.test.mjs scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs crates/shellfox-mobile/build-mobile.test.mjs",
     "test:packaging": "node --test \"scripts/*.test.mjs\" tests/config/check-unit-sources.test.mjs tests/visual-parity/provenance.test.mjs",
     "test:native": "node scripts/dotnet-sdk.mjs test && node --test scripts/pipe-run.test.mjs scripts/elevated-launch.test.mjs",
     "test:ssh": "node --test crates/shellfox-cli/tests/ssh-transcript.test.cjs"

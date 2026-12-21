@@ -22,7 +22,9 @@ Use `cargo test --locked -p shellfox-cli` for CLI and host integration, and `car
 
 Automatic checks cancel an older run of the same workflow on the same branch or pull request. Manual runs and releases are separate. macOS runs the workspace, Files UI and installer checks together per architecture. iOS has its own workflow. Windows, Linux and macOS checks cache compiled Rust dependencies, not Shellfox binaries. Release jobs build from source.
 
-If GitHub cannot allocate a runner, use **Re-run failed jobs** once the workflow finishes. This keeps successful packages from the same run. Download retries do not rerun failing tests.
+Run `node --run test:release` after installing dependencies. Pull requests, pushes to `main` and releases run the same checks for package versions, licenses, native build settings and workflow rules. To test the actual installers and signed Android APK before tagging, run **Release** manually on `main` and wait for all jobs to pass. A branch run does not publish.
+
+If GitHub reports that it never assigned a hosted runner, **Recover unassigned runner** can requeue that job and its dependents once. It only acts on the current push to `main` or a release tag, when all other jobs succeeded or were skipped. It never retries a job that started. If capacity is still unavailable, use **Re-run failed jobs** after checking the annotations. This keeps successful packages from the same run.
 
 ## No focus in test runs
 

@@ -85,10 +85,25 @@ test('automatic checks cancel obsolete revisions, but releases never cancel or r
   }
 });
 
+test('release and pre-tag checks run the same contract suite', () => {
+  for (const name of ['release', 'release-contracts']) {
+    assert.match(readFileSync(`.github/workflows/${name}.yml`, 'utf8'), /node --run test:release/);
+  }
+});
+
+test('stage the same Android image as the emulator before starting UI tests', () => {
+  const yaml = readFileSync('.github/workflows/release.yml', 'utf8');
+  const [before, smoke] = yaml.split('- name: Android emulator UI smoke');
+  const [, api, target, arch] = smoke.match(/api-level: (\d+)\s+target: (\w+)\s+arch: (\w+)/);
+  const image = `system-images;android-${api};${target};${arch}`;
+  assert.ok(before.split('\n').some(line => line.includes('retry-download.sh sdkmanager') && line.includes(image)));
+});
+
 test('macOS runs workspace and Files checks on the same runner before packaging', () => {
   const mac = readFileSync('.github/workflows/apple-platforms.yml', 'utf8');
   const ios = readFileSync('.github/workflows/ios.yml', 'utf8');
   assert.ok(!mac.includes('mobile/**') && ios.includes('mobile/**'));
+  assert.match(ios, /ConnectHardwareKeyboard -bool false\s+udid=\$\(node mobile\/ios\/scripts\/simulator\.mjs create iPad\)/);
   assert.match(ios, /node mobile\/ios\/scripts\/native-v1-simulator\.mjs/);
   assert.doesNotMatch(mac, /^  macos-p4:/m);
   assert.match(mac, /cargo test --locked --workspace --all-targets/);

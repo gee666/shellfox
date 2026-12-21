@@ -1,0 +1,38 @@
+name: Recover unassigned runner
+
+on:
+  workflow_run:
+    workflows: [Release, macOS, iOS, Unix terminal ownership, Linux workspace checks, Ghostty Windows checks]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+
+jobs:
+  recover:
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.run_attempt == 1 &&
+      contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # workflow_run's SHA is on the default branch. Never execute the triggering ref.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Requeue only a job GitHub never assigned
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { recoverRunner } from './.github/scripts/recover-runner.mjs';
+          import { readFileSync } from 'node:fs';
+          const { workflow_run } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          await recoverRunner(workflow_run);
+          JS

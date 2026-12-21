@@ -65,7 +65,7 @@ jobs:
         timeout-minutes: 15
       - name: Mobile updater and build contracts
         run: |
-          node --test scripts/release-supply-chain.test.mjs scripts/mobile-build.test.mjs scripts/mobile-e2e-controls.test.mjs crates/shellfox-mobile/build-mobile.test.mjs
+          node --run test:release
           pnpm test:unit
         timeout-minutes: 5
       - name: Native mobile tests
@@ -116,6 +116,11 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The emulator action downloads its image only once. Stage it separately
+      # so an incomplete archive can be downloaded again without rerunning tests.
+      - name: Download Android emulator and API 35 image
+        run: bash .github/scripts/retry-download.sh sdkmanager --install 'platforms;android-35' emulator 'system-images;android-35;google_apis;x86_64' --channel=0
+        timeout-minutes: 10
       - name: Android emulator UI smoke
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
