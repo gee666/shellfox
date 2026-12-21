@@ -60,7 +60,7 @@ fn semantic_errors_name_the_field_and_its_line() {
         inverted.message.starts_with("memory.kill_below_available:"),
         "{inverted}"
     );
-    let clear = error("disk:\n  clear_above_free: 5%\n");
+    let clear = error("disk:\n  clear_above_free: 5GB\n");
     assert!(
         clear.message.starts_with("disk.warn_below_free:"),
         "{clear}"
@@ -97,11 +97,14 @@ fn the_stricter_of_percent_and_size_wins_and_bands_stay_ordered() {
     assert_eq!(small.critical, 2 * gb);
     assert_eq!(small.warn, 2 * gb);
     assert!(small.clear >= small.warn);
-    let disk = ResourceGuardConfig::default().disk.bands(100 * gb);
-    assert_eq!(
-        (disk.critical, disk.warn, disk.clear),
-        (2 * gb, 10 * gb, 15 * gb)
-    );
+    // Disk bands are sizes: a terabyte disk with 100 GB free is fine.
+    for total in [100 * gb, 1024 * gb] {
+        let disk = ResourceGuardConfig::default().disk.bands(total);
+        assert_eq!(
+            (disk.critical, disk.warn, disk.clear),
+            (2 * gb, 10 * gb, 20 * gb)
+        );
+    }
 }
 
 #[test]

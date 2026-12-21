@@ -40,10 +40,10 @@ impl Default for DiskLimits {
                 auto: true,
                 paths: Vec::new(),
             },
-            warn_below_free: Threshold::Percent(10.0),
+            warn_below_free: Threshold::Bytes(10 << 30),
             warn_minutes_to_full: 30,
             kill_below_free: Threshold::Bytes(2 << 30),
-            clear_above_free: Threshold::Percent(15.0),
+            clear_above_free: Threshold::Bytes(20 << 30),
         }
     }
 }
@@ -63,9 +63,9 @@ impl Default for GuardMessages {
             prefix: "[shellfox resource guard]".into(),
             hold_while_user_typing: true,
             retired_repeat_after_minutes: None,
-            warn: "{resource} is at {used_pct}% ({free} free). Don't start heavy processes until I report all clear, and clean up anything of yours you no longer need. No reply needed.".into(),
-            killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Don't rerun it until I report all clear. No reply needed.".into(),
-            clear: "{resource} is back to normal ({free} free). You can continue. No reply needed.".into(),
+            warn: "{resource} is at {used_pct}% ({free} free). Avoid starting heavy processes and clean up anything of yours you no longer need. No reply needed.".into(),
+            killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Check there is room before you rerun it. No reply needed.".into(),
+            clear: "{resource} is back to normal ({free} free). No reply needed.".into(),
         }
     }
 }

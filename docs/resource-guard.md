@@ -10,7 +10,7 @@ The YAML under the switch is the whole config. Save checks it and names the line
 
 Memory counts available memory, not used memory: MemAvailable on Linux, `ullAvailPhys` on Windows, and free, inactive and purgeable pages on macOS. Linux memory pressure (PSI `full avg10` of 10% or more) and macOS's warn pressure level raise a warning before the thresholds do. A threshold is a percentage of the total or a size such as `2GB`. Where both apply, the stricter one wins, so `min_available: 2GB` lifts a 5% kill threshold on a small machine. A level only returns to normal at `clear_above_*`, so a value hovering at the warning line doesn't flap.
 
-`disk.paths: auto` covers the system drive, the home folder, Shellfox's data folder and every tab's folder. On Windows it adds the drives holding WSL's virtual disks. `warn_minutes_to_full` warns early when free space would run out within that many minutes at the rate it fell over the last five.
+Disk thresholds default to sizes: a warning below 10 GB free, a kill below 2 GB, normal again above 20 GB. A percentage would call a terabyte disk with 100 GB free low. `disk.paths: auto` covers the system drive, the home folder, Shellfox's data folder and every tab's folder. On Windows it adds the drives holding WSL's virtual disks. `warn_minutes_to_full` warns early when free space would run out within that many minutes at the rate it fell over the last five.
 
 ## Who hears what
 
@@ -18,7 +18,9 @@ The guard types only into working agent tabs: an enabled Settings > Agents rule 
 
 - A warning goes to every working agent, asking it to hold off heavy work and clean up what it no longer needs. Any of them may find something to free. Each agent hears a level once: when the resource turns low, and again only if it turns critical. A value creeping from 90% to 91% sends nothing. An agent that starts working mid-shortage hears the current level once.
 - "Killed" goes to the tab that started the victim. A container that no tab can be tied to is announced to every working agent.
-- The all-clear goes to the tabs that were warned or lost a process.
+- The all-clear goes to the tabs that were warned or lost a process, if they are working.
+
+No message asks an agent to wait for the all-clear: an agent that stops to wait goes idle and would never hear it.
 
 A message still queued when its tab goes idle is dropped.
 

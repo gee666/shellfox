@@ -11,10 +11,10 @@ memory:
 
 disk:
   paths: auto                    # auto = system drive + drives/mounts used by Shellfox sessions (and WSL root)
-  warn_below_free: 10%
+  warn_below_free: 10GB          # a size, not a percentage: 10% of a big disk is plenty
   warn_minutes_to_full: 30       # warn early if free space is shrinking fast; 0 turns it off
   kill_below_free: 2GB           # kill the process writing fastest
-  clear_above_free: 15%
+  clear_above_free: 20GB
 
 wsl:
   enabled: true                  # Windows only; monitors the WSL2 VM with the thresholds above
@@ -25,9 +25,9 @@ containers:
 messages:
   prefix: "[shellfox resource guard]"
   hold_while_user_typing: true   # hold messages while a tab has a half-typed draft
-  warn: "{resource} is at {used_pct}% ({free} free). Don't start heavy processes until I report all clear, and clean up anything of yours you no longer need. No reply needed."
-  killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Don't rerun it until I report all clear. No reply needed."
-  clear: "{resource} is back to normal ({free} free). You can continue. No reply needed."
+  warn: "{resource} is at {used_pct}% ({free} free). Avoid starting heavy processes and clean up anything of yours you no longer need. No reply needed."
+  killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Check there is room before you rerun it. No reply needed."
+  clear: "{resource} is back to normal ({free} free). No reply needed."
 
 kill:
   enabled: true
