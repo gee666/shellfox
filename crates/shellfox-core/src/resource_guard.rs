@@ -98,7 +98,10 @@ pub struct ContainerLimits {
 pub struct GuardMessages {
     pub prefix: String,
     pub hold_while_user_typing: bool,
-    pub repeat_after_minutes: u32,
+    /// Retired: agents now hear each level once. Accepted so configs saved
+    /// by older versions still load.
+    #[serde(rename = "repeat_after_minutes")]
+    pub(crate) retired_repeat_after_minutes: Option<serde::de::IgnoredAny>,
     pub warn: String,
     pub killed: String,
     pub clear: String,

@@ -91,7 +91,7 @@ fn kinds(outcome: &Outcome) -> Vec<(TabId, NoticeKind)> {
 }
 
 #[test]
-fn warnings_reach_working_agents_only_and_repeat_after_the_limit() {
+fn working_agents_hear_each_level_once() {
     let mut f = Fixture::new();
     assert!(f.check(0, 50).notices.is_empty());
     let warned = f.check(5, 12);
@@ -101,10 +101,28 @@ fn warnings_reach_working_agents_only_and_repeat_after_the_limit() {
         .starts_with("Memory is at 88% (12 GB free)."));
     assert!(warned.kill.is_none());
     assert!(
-        f.check(10, 12).notices.is_empty(),
-        "not again within 10 minutes"
+        f.check(10, 11).notices.is_empty(),
+        "a creeping value is news to nobody"
     );
-    assert_eq!(kinds(&f.check(605, 12)), [(f.agent, NoticeKind::Warn)]);
+    assert!(f.check(3_600, 12).notices.is_empty(), "no reminders");
+    f.config.kill.enabled = false;
+    let critical = f.check(3_605, 2);
+    assert_eq!(kinds(&critical), [(f.agent, NoticeKind::Warn)]);
+    assert!(critical.notices[0]
+        .body
+        .starts_with("Memory is at 98% (2 GB free)."));
+    assert!(f.check(3_610, 12).notices.is_empty(), "easing to a warning");
+    assert!(f.check(3_615, 2).notices.is_empty(), "critical again");
+}
+
+#[test]
+fn an_agent_that_starts_working_mid_shortage_hears_it_once() {
+    let mut f = Fixture::new();
+    f.busy = false;
+    assert!(f.check(0, 12).notices.is_empty());
+    f.busy = true;
+    assert_eq!(kinds(&f.check(5, 12)), [(f.agent, NoticeKind::Warn)]);
+    assert!(f.check(10, 12).notices.is_empty());
 }
 
 #[test]
@@ -144,10 +162,13 @@ fn all_clear_goes_to_warned_tabs_once_the_clear_threshold_is_reached() {
 #[test]
 fn an_idle_agent_hears_nothing() {
     let mut f = Fixture::new();
-    f.check(0, 12);
     f.busy = false;
-    assert!(f.check(605, 12).notices.is_empty(), "no repeated warning");
-    let order = f.check(610, 2).kill.expect("a kill");
+    assert!(f.check(0, 12).notices.is_empty(), "no warning");
+    let order = f.check(5, 2).kill.expect("a kill");
+    assert!(order.notices.is_empty(), "no kill notice");
+    f.busy = true;
+    f.check(10, 12);
+    f.busy = false;
     assert!(order.notices.is_empty(), "no kill notice");
     assert!(f.check(620, 50).notices.is_empty(), "no all-clear");
 }

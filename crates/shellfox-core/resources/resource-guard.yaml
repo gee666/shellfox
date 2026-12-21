@@ -25,8 +25,7 @@ containers:
 messages:
   prefix: "[shellfox resource guard]"
   hold_while_user_typing: true   # hold messages while a tab has a half-typed draft
-  repeat_after_minutes: 10       # don't repeat the same level message to a tab more often
-  warn: "{resource} is at {used_pct}% ({free} free). Don't start new heavy commands until I report all clear. No reply needed."
+  warn: "{resource} is at {used_pct}% ({free} free). Don't start heavy processes until I report all clear, and clean up anything of yours you no longer need. No reply needed."
   killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Don't rerun it until I report all clear. No reply needed."
   clear: "{resource} is back to normal ({free} free). You can continue. No reply needed."
 

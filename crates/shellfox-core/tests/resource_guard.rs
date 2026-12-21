@@ -34,6 +34,14 @@ fn omitted_fields_keep_their_defaults() {
 }
 
 #[test]
+fn configs_saved_with_the_retired_repeat_setting_still_load() {
+    let parsed =
+        ResourceGuardConfig::parse("messages:\n  repeat_after_minutes: 10\n  prefix: \"[g]\"\n")
+            .unwrap();
+    assert_eq!(parsed.messages.prefix, "[g]");
+}
+
+#[test]
 fn syntax_and_unknown_field_errors_name_the_line() {
     let typo = error("check_interval_seconds: 5\nmemory:\n  warn_below: 10%\n");
     assert_eq!(typo.line, Some(3));
@@ -67,7 +75,6 @@ fn semantic_errors_name_the_field_and_its_line() {
         "containers:\n  enabled: maybe",
         "kill:\n  unknown: sometimes",
         "kill:\n  first: [\"\"]",
-        "messages:\n  repeat_after_minutes: 0",
         "messages:\n  clear: \"\"",
         "disk:\n  paths: 3",
     ] {

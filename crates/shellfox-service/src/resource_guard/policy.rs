@@ -45,8 +45,9 @@ pub struct Check<'a> {
 #[derive(Default)]
 struct Track {
     state: LevelState,
-    /// When each tab was last warned.
-    warned: HashMap<TabId, u64>,
+    /// The worst level each tab has heard about in this shortage. A tab hears
+    /// again only when it gets worse, so a value creeping up doesn't nag.
+    told: HashMap<TabId, Level>,
     /// Tabs that were warned or lost a process, owed an all-clear.
     affected: HashSet<TabId>,
     quiet: bool,
@@ -130,14 +131,9 @@ impl Policy {
                     ("free", free),
                 ],
             );
-            let repeat = u64::from(config.messages.repeat_after_minutes) * 60_000;
             for tab in warn_targets(check.tabs, resource.machine()) {
-                let due = track
-                    .warned
-                    .get(&tab)
-                    .is_none_or(|at| check.now_ms.saturating_sub(*at) >= repeat);
-                if due {
-                    track.warned.insert(tab, check.now_ms);
+                if track.told.get(&tab).is_none_or(|told| *told < level) {
+                    track.told.insert(tab, level);
                     track.affected.insert(tab);
                     outcome
                         .notices

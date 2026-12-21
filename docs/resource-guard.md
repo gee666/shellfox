@@ -16,7 +16,7 @@ Memory counts available memory, not used memory: MemAvailable on Linux, `ullAvai
 
 The guard types only into working agent tabs: an enabled Settings > Agents rule matches a running process and the tab's dot flashes green. Idle agents are left alone, since a message would wake them and cost a turn. A tab whose shell has the foreground never gets text, because the text would run as a command.
 
-- A warning goes to working agents. The same warning repeats to a tab at most every `repeat_after_minutes`.
+- A warning goes to every working agent, asking it to hold off heavy work and clean up what it no longer needs. Any of them may find something to free. Each agent hears a level once: when the resource turns low, and again only if it turns critical. A value creeping from 90% to 91% sends nothing. An agent that starts working mid-shortage hears the current level once.
 - "Killed" goes to the tab that started the victim. A container that no tab can be tied to is announced to every working agent.
 - The all-clear goes to the tabs that were warned or lost a process.
 

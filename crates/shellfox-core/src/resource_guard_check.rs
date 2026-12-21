@@ -62,8 +62,8 @@ impl Default for GuardMessages {
         Self {
             prefix: "[shellfox resource guard]".into(),
             hold_while_user_typing: true,
-            repeat_after_minutes: 10,
-            warn: "{resource} is at {used_pct}% ({free} free). Don't start new heavy commands until I report all clear. No reply needed.".into(),
+            retired_repeat_after_minutes: None,
+            warn: "{resource} is at {used_pct}% ({free} free). Don't start heavy processes until I report all clear, and clean up anything of yours you no longer need. No reply needed.".into(),
             killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Don't rerun it until I report all clear. No reply needed.".into(),
             clear: "{resource} is back to normal ({free} free). You can continue. No reply needed.".into(),
         }
@@ -176,12 +176,6 @@ pub(crate) fn validate(config: &ResourceGuardConfig) -> Check {
     }
     let messages = &config.messages;
     line("messages.prefix", &messages.prefix, 200, true)?;
-    range(
-        "messages.repeat_after_minutes",
-        messages.repeat_after_minutes,
-        1,
-        1440,
-    )?;
     template("messages.warn", &messages.warn)?;
     template("messages.killed", &messages.killed)?;
     template("messages.clear", &messages.clear)?;
