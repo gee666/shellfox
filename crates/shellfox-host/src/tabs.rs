@@ -32,8 +32,11 @@ impl Host {
             validation::cwd(cwd)?;
         }
         self.update(ChangeReason::Sessions, move |data, registry| {
-            ensure_not_prepared(registry, &[], Some(id))?;
+            let parents = Vec::from_iter(input.parent_id);
+            ensure_not_prepared(registry, &parents, Some(id))?;
             let session = data.session_mut(id)?;
+            let parent_cwd = subtab_parent(session, input.parent_id, &input.profile_id)?
+                .map(|parent| parent.cwd.clone());
             let tab_id = TabId::new();
             let ordinal = u32::try_from(session.tabs.len())
                 .map_err(|_| Error::new(ErrorCode::Validation, "Too many tabs."))?;
@@ -55,8 +58,12 @@ impl Host {
                 session_id: id,
                 title,
                 use_process_title,
-                cwd: input.cwd.unwrap_or_else(|| session.cwd.clone()),
+                cwd: input
+                    .cwd
+                    .or(parent_cwd)
+                    .unwrap_or_else(|| session.cwd.clone()),
                 ordinal,
+                parent_id: input.parent_id,
                 created_at: created_at.clone(),
                 wsl_launch: WslLaunchBinding::for_new_tab(&input.profile_id),
                 profile_id: input.profile_id,
@@ -117,29 +124,80 @@ impl Host {
             Ok(changed)
         })
     }
+    /// Closes a tab and its subtabs when none of them has a running terminal.
     pub fn close_tab(&self, id: TabId) -> Result<Snapshot> {
         self.update(ChangeReason::Sessions, |data, registry| {
-            let parent = data.tab(id)?.session_id;
-            if registry.live.contains_key(&id) {
+            let session = data.session(data.tab(id)?.session_id)?;
+            let tabs = session.tab_tree().subtree(id);
+            if tabs.iter().any(|tab| registry.live.contains_key(tab)) {
                 return Err(Error::new(
                     ErrorCode::CleanupRequired,
                     "Clean up the owned terminal before closing this tab.",
                 ));
             }
-            ensure_not_prepared(registry, &[id], Some(parent))?;
-            remove_tab(data, id)?;
+            ensure_not_prepared(registry, &tabs, Some(session.id))?;
+            remove_tabs(data, &tabs)?;
             Ok(true)
         })
     }
 }
-pub(crate) fn remove_tab(data: &mut Data, id: TabId) -> Result<()> {
-    let parent = data.tab(id)?.session_id;
-    let session = data.session_mut(parent)?;
-    session.tabs.retain(|t| t.id != id);
+
+/// The tab a new tab of `profile` would be a subtab of, after checking that it
+/// may have one.
+pub(crate) fn subtab_parent<'a>(
+    session: &'a Session,
+    parent: Option<TabId>,
+    profile: &ProfileId,
+) -> Result<Option<&'a Tab>> {
+    let Some(parent) = parent else {
+        return Ok(None);
+    };
+    let tab = session
+        .tabs
+        .iter()
+        .find(|tab| tab.id == parent)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Validation,
+                "The parent tab is not in this session.",
+            )
+        })?;
+    validation::ensure(
+        !profile.is_automation() && !tab.profile_id.is_automation(),
+        "Automation tabs cannot have subtabs.",
+    )?;
+    validation::ensure(
+        session.tab_tree().depth(parent) + 1 < MAX_TAB_DEPTH,
+        "Subtabs cannot nest any deeper.",
+    )?;
+    Ok(Some(tab))
+}
+
+/// Removes `ids`, all from one session. A kept tab whose parent goes hangs
+/// from its nearest kept ancestor, keeping its flat position. A selected tab
+/// that goes hands the selection to its successor in the old tree.
+pub(crate) fn remove_tabs(data: &mut Data, ids: &[TabId]) -> Result<()> {
+    let Some(&first) = ids.first() else {
+        return Ok(());
+    };
+    let session_id = data.tab(first)?.session_id;
+    let selected = data.state.selection.tab_id;
+    let session = data.session_mut(session_id)?;
+    let tree = session.tab_tree();
+    let gone = |tab: TabId| ids.contains(&tab);
+    let kept = tree.visible(|tab| !gone(tab));
+    let successor = selected
+        .filter(|&tab| gone(tab))
+        .and_then(|tab| tree.successor(tab, |tab| !gone(tab)));
+    session.tabs.retain(|tab| !gone(tab.id));
     for (ordinal, tab) in session.tabs.iter_mut().enumerate() {
         tab.ordinal = ordinal as u32;
+        tab.parent_id = kept.parent(tab.id);
     }
     session.updated_at = now();
+    if let Some(next) = successor {
+        data.select(session_id, Some(next));
+    }
     data.repair_selection();
     Ok(())
 }

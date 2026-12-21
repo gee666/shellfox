@@ -28,6 +28,7 @@ fn saving_the_same_title_disables_live_titles() {
                 cwd: None,
                 profile_id: ProfileId::new("login-shell").unwrap(),
                 title: Some("User label".into()),
+                parent_id: None,
             },
         )
         .unwrap();

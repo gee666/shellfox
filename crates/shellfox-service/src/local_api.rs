@@ -106,10 +106,13 @@ pub enum LocalApiRequest {
     Spawn {
         input: SpawnTerminal,
     },
-    /// Adds a detached terminal to `session`, or detaches it (None).
+    /// Adds a detached terminal to `session`, as a subtab of `parent` if set,
+    /// or detaches it (None).
     MoveTerminal {
         tab: TabId,
         session: Option<SessionId>,
+        #[serde(default)]
+        parent: Option<TabId>,
     },
     DetachedTerminals {},
     Detach {},
@@ -410,9 +413,11 @@ impl Service {
                 LocalApiResponse::TerminalRead(Box::new(self.read_terminal(&input)?))
             }
             Spawn { input } => self.spawn_terminal(input)?,
-            MoveTerminal { tab, session } => {
-                LocalApiResponse::Terminal(self.move_terminal(tab, session)?)
-            }
+            MoveTerminal {
+                tab,
+                session,
+                parent,
+            } => LocalApiResponse::Terminal(self.move_terminal(tab, session, parent)?),
             DetachedTerminals {} => LocalApiResponse::Terminals(self.detached_terminals()?),
             Detach {} => {
                 self.detach_controller(controller);

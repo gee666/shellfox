@@ -40,6 +40,7 @@ fn activity_writes_only_changed_session_metadata_and_replays_in_both_modes() {
                 title: None,
                 cwd: None,
                 profile_id: ProfileId::default(),
+                parent_id: None,
             },
         )
         .unwrap();

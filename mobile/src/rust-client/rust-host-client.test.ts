@@ -70,10 +70,10 @@ describe('Rust host client in existing mobile presentation', () => {
     expect(listener).toHaveBeenLastCalledWith({ type: 'changed', event: { revision: 2, reason: 'settings' } });
   });
 
-  it('keeps the complete remote allowlist and all 20 ported file, directory, file-link, upload and retention contracts', async () => {
+  it('keeps the complete remote allowlist and all 21 ported file, directory, file-link, upload, retention and subtab contracts', async () => {
     expect(new Set([...rustRemoteMethods, 'writeTerminal', 'acknowledgeTerminal'])).toEqual(new Set(remoteMethods));
     const fixtures = z.array(z.object({ method: z.enum(rustRemoteMethods), payload: z.unknown(), response: z.unknown() }).strict()).parse(parity);
-    expect(fixtures).toHaveLength(20);
+    expect(fixtures).toHaveLength(21);
     const { native, client } = setup(); client.connect(); await tick();
     for (const fixture of fixtures) {
       native.result = () => fixture.response;
@@ -81,7 +81,7 @@ describe('Rust host client in existing mobile presentation', () => {
       const operation = client.request(fixture.method, payload); await tick();
       expect(await operation).toEqual(parseResponse(fixture.method, fixture.response));
     }
-    expect(native.operation).toHaveBeenCalledTimes(20);
+    expect(native.operation).toHaveBeenCalledTimes(21);
   });
 
   it('validates the real request/response contract and rejects local or raw terminal paths', async () => {

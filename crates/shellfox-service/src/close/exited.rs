@@ -40,7 +40,7 @@ impl Service {
             }
             let (send, outcome) = std::sync::mpsc::channel();
             self.begin_close(
-                CloseTarget::Terminal(identity),
+                CloseTarget::Exited(identity),
                 Box::new(move |result| {
                     let _ = send.send(result);
                 }),

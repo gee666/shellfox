@@ -52,6 +52,7 @@ mod squirrel;
 mod startup_chrome;
 #[cfg(test)]
 mod startup_dispatch_tests;
+mod subtabs;
 mod system_end;
 mod theme;
 mod ui_font;

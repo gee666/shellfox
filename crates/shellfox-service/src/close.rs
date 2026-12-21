@@ -17,9 +17,12 @@ pub(crate) const STOP_DEADLINE: Duration = Duration::from_secs(12);
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum CloseTarget {
+    /// A tab and its subtabs.
     Tab(TabId),
-    /// Only if this exact generation is still current.
+    /// A tab and its subtabs, only if this exact generation is still current.
     Terminal(TerminalIdentity),
+    /// Only the tab of a shell that exited; its subtabs move up and keep running.
+    Exited(TerminalIdentity),
     Session(SessionId),
     Settle {
         session: SessionId,
@@ -128,25 +131,16 @@ impl Service {
     fn start_close(&mut self, target: CloseTarget) -> Result<Started> {
         #[cfg(test)]
         tests::panic_if_marked(target);
-        let (tabs, prepared) = match target {
-            CloseTarget::Tab(id) => (vec![id], self.host.prepare_close_tab(id)?),
-            CloseTarget::Terminal(identity) => (
-                vec![identity.tab_id],
-                self.host.prepare_close_terminal(identity)?,
-            ),
+        let prepared = match target {
+            CloseTarget::Tab(id) => self.host.prepare_close_tab(id)?,
+            CloseTarget::Terminal(identity) => self.host.prepare_close_terminal(identity)?,
+            CloseTarget::Exited(identity) => self.host.prepare_close_exited(identity)?,
             CloseTarget::Session(id) | CloseTarget::Settle { session: id, .. } => {
-                let tabs = self
-                    .host
-                    .snapshot()?
-                    .sessions
-                    .iter()
-                    .find(|session| session.id == id)
-                    .map(|session| session.tabs.iter().map(|tab| tab.id).collect())
-                    .unwrap_or_default();
-                (tabs, self.host.prepare_delete_session(id)?)
+                self.host.prepare_delete_session(id)?
             }
         };
-        let started = tabs
+        let started = prepared
+            .tabs
             .iter()
             .try_for_each(|tab| self.close_external_for_tab(*tab))
             .and_then(|()| {
@@ -161,7 +155,7 @@ impl Service {
         }
         Ok(Started {
             token: prepared.token,
-            tabs,
+            tabs: prepared.tabs,
             terminals: prepared.terminals,
         })
     }
@@ -426,7 +420,7 @@ impl Service {
         let prepared = self.host.prepare_close_tab(tab).unwrap();
         self.closing = Some(Closing {
             token: prepared.token,
-            tabs: vec![tab],
+            tabs: prepared.tabs,
             target: CloseTarget::Tab(tab),
             waiting: prepared.terminals,
             deadline: Instant::now() + STOP_DEADLINE,
@@ -448,5 +442,7 @@ impl Service {
     }
 }
 
+#[cfg(test)]
+mod subtree_tests;
 #[cfg(test)]
 mod tests;

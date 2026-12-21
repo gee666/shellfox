@@ -173,6 +173,7 @@ impl Root {
                         title: None,
                         cwd: None,
                         profile_id: target.fallback_profile,
+                        parent_id: None,
                     };
                     target
                         .api
@@ -181,8 +182,8 @@ impl Root {
                         .err()
                         .map(|error| error.message)
                 };
-                let snapshot = target.api.snapshot().await?;
-                anyhow::Ok((session, snapshot, tab_error))
+                let catalog = target.api.catalog().await?;
+                anyhow::Ok((session, catalog, tab_error))
             }
             .await;
             let _ = root.update_in(cx, |root, _window, cx| {
@@ -194,11 +195,11 @@ impl Root {
                 let same_dialog =
                     matches!(&root.dialogs.current, Some(Dialog::Create(draft)) if draft.id == id);
                 match result {
-                    Ok((session, snapshot, tab_error)) => {
+                    Ok((session, catalog, tab_error)) => {
                         if let Some(error) = tab_error {
                             root.notifications.error(error);
                         }
-                        root.peers.catalog(&cycle, snapshot);
+                        root.peers.catalog(&cycle, catalog);
                         if current && same_dialog {
                             root.dialogs.current = None;
                             root.select_peer_session(cycle.clone(), session, None, _window, cx);

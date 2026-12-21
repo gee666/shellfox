@@ -21,6 +21,7 @@ impl Root {
             snapshot: None,
             workspace: crate::workspace::WorkspaceState::new(initial),
             tabs: Default::default(),
+            subtabs: Default::default(),
             sidebar: crate::sidebar::SidebarUi::new(cx),
             files: crate::files::FilesArea::new(&options.run_dir),
             settings: Default::default(),

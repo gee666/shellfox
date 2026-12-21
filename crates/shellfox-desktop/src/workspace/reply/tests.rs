@@ -18,6 +18,7 @@ fn session() -> Session {
             use_process_title: false,
             cwd: if cfg!(windows) { "C:/owned" } else { "/owned" }.into(),
             ordinal: 0,
+            parent_id: None,
             created_at: "2025-01-01T00:00:00.000Z".into(),
             profile_id: ProfileId::new("login-shell").unwrap(),
             wsl_launch: None,

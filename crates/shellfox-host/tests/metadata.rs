@@ -29,6 +29,7 @@ fn add() -> AddTab {
         title: None,
         cwd: None,
         profile_id: ProfileId::new("cmd").unwrap(),
+        parent_id: None,
     }
 }
 fn identity(tab_id: TabId) -> TerminalIdentity {

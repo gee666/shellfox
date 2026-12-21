@@ -61,6 +61,7 @@ impl Service {
                     title: input.title.clone(),
                     cwd: Some(input.cwd.clone()),
                     profile_id: profile_id.clone(),
+                    parent_id: input.parent_tab_id,
                 };
                 let snapshot = self.host().add_tab(session, added)?;
                 let tab = snapshot
@@ -173,14 +174,19 @@ impl Service {
             .map(|tab| self.terminal_record(tab))
             .collect()
     }
-    /// Gives a running terminal to `session` as its last tab, or takes it out
-    /// of its session (None) while it keeps running.
+    /// Gives a running terminal to `session` as its last tab, a subtab of
+    /// `parent` if set, or takes it out of its session (None) while it keeps
+    /// running.
     pub(crate) fn move_terminal(
         &mut self,
         tab: TabId,
         session: Option<SessionId>,
+        parent: Option<TabId>,
     ) -> Result<TerminalRecord> {
         self.assert_accepting()?;
+        if parent.is_some() && session.is_none() {
+            return Err(refused(ErrorCode::Validation, "A subtab needs a session."));
+        }
         let terminal = self.terminals.get(&tab).ok_or_else(not_found)?;
         if terminal.runtime.source_kind() != SourceKind::OwnedPty {
             return Err(refused(
@@ -216,6 +222,7 @@ impl Service {
                     title: detached.title,
                     cwd: detached.cwd,
                     profile_id: detached.profile_id,
+                    parent_id: parent,
                 };
                 self.host()
                     .adopt_terminal(session, identity.generation, adopted)?;

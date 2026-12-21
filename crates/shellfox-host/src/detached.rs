@@ -1,7 +1,13 @@
 //! Terminals that run without a tab. The registry keeps their generation like
 //! any other, so the owner confirms their cleanup the same way; only the saved
 //! tab row is missing until a session adopts them.
-use crate::{now, sessions::ensure_not_prepared, storage::Data, tabs::remove_tab, *};
+use crate::{
+    now,
+    sessions::ensure_not_prepared,
+    storage::Data,
+    tabs::{remove_tabs, subtab_parent},
+    *,
+};
 
 /// The saved tab a detached terminal gets when a session adopts it.
 #[derive(Clone, Debug)]
@@ -11,6 +17,8 @@ pub struct AdoptedTab {
     pub title: Option<String>,
     pub cwd: String,
     pub profile_id: ProfileId,
+    /// Makes it a subtab of this tab of the same session.
+    pub parent_id: Option<TabId>,
 }
 
 impl Host {
@@ -31,8 +39,8 @@ impl Host {
         Ok(())
     }
 
-    /// Saves a running detached terminal as the last tab of `session` and
-    /// selects it, as adding a tab does.
+    /// Saves a running detached terminal as the last tab of `session`, or a
+    /// subtab when it names a parent, and selects it, as adding a tab does.
     pub fn adopt_terminal(
         &self,
         session: SessionId,
@@ -56,14 +64,19 @@ impl Host {
                     "This terminal already belongs to a session.",
                 ));
             }
-            ensure_not_prepared(registry, &[tab.id], Some(session))?;
+            let parents = [Some(tab.id), tab.parent_id];
+            ensure_not_prepared(
+                registry,
+                &parents.into_iter().flatten().collect::<Vec<_>>(),
+                Some(session),
+            )?;
             insert(data, session, tab)?;
             Ok(true)
         })
     }
 
     /// Removes a running terminal's tab row and keeps its registration, so the
-    /// terminal runs on without a session.
+    /// terminal runs on without a session. Its subtabs move up to its parent.
     pub fn release_terminal(&self, identity: TerminalIdentity) -> Result<Snapshot> {
         self.update(ChangeReason::Sessions, |data, registry| {
             if registry.live.get(&identity.tab_id) != Some(&identity.generation) {
@@ -74,7 +87,7 @@ impl Host {
             }
             let parent = data.tab(identity.tab_id)?.session_id;
             ensure_not_prepared(registry, &[identity.tab_id], Some(parent))?;
-            remove_tab(data, identity.tab_id)?;
+            remove_tabs(data, &[identity.tab_id])?;
             Ok(true)
         })
     }
@@ -88,6 +101,7 @@ impl Host {
 
 fn insert(data: &mut Data, session_id: SessionId, tab: AdoptedTab) -> Result<()> {
     let session = data.session_mut(session_id)?;
+    subtab_parent(session, tab.parent_id, &tab.profile_id)?;
     let ordinal = u32::try_from(session.tabs.len())
         .map_err(|_| Error::new(ErrorCode::Validation, "Too many tabs."))?;
     let use_process_title = tab.title.is_none();
@@ -102,6 +116,7 @@ fn insert(data: &mut Data, session_id: SessionId, tab: AdoptedTab) -> Result<()>
         use_process_title,
         cwd: tab.cwd,
         ordinal,
+        parent_id: tab.parent_id,
         created_at: created_at.clone(),
         wsl_launch: WslLaunchBinding::for_new_tab(&tab.profile_id),
         profile_id: tab.profile_id,
@@ -138,6 +153,7 @@ mod tests {
             title: None,
             cwd: dir.path().to_string_lossy().into_owned(),
             profile_id: ProfileId::new("cmd").unwrap(),
+            parent_id: None,
         }
     }
 

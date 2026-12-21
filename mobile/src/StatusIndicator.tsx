@@ -3,6 +3,11 @@ import { Animated, Easing, View } from 'react-native';
 import type { DotState } from './shared/terminal-status';
 import { useTheme } from './theme';
 
+/** Dot colors, shared with subtab badges. */
+export function useStatusColors(): Record<DotState['kind'], string> {
+  const { colors } = useTheme();
+  return { shell: colors.shell, running: colors.green, busy: colors.green, settled: colors.settled, error: colors.danger };
+}
 export function StatusIndicator({
   kind = 'shell', loading = false, label = 'Shell',
 }: {
@@ -10,10 +15,7 @@ export function StatusIndicator({
   loading?: boolean;
   label?: string;
 }) {
-  const { colors } = useTheme();
-  const statusColors: Record<DotState['kind'], string> = {
-    shell: colors.shell, running: colors.green, busy: colors.green, settled: colors.settled, error: colors.danger,
-  };
+  const statusColors = useStatusColors();
   const progress = useRef(new Animated.Value(0)).current;
   const pulsing = !loading && kind === 'busy';
   useEffect(() => {

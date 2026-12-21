@@ -1,6 +1,6 @@
 use crate::{dialogs::Dialog, root::Root, theme::Palette, workspace::AfterAction};
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
-use shellfox_core::TerminalIdentity;
+use shellfox_core::{TabId, TerminalIdentity};
 use shellfox_service::native::NativeAction;
 
 pub(super) struct CloseButton {
@@ -62,13 +62,14 @@ impl Root {
             cx.notify();
             return;
         }
-        if self.wsl_tab_has_draft(target.tab_id, cx) {
+        let closing = self.local_subtree(target.tab_id);
+        if closing.iter().any(|tab| self.wsl_tab_has_draft(*tab, cx)) {
             self.notifications
                 .error("Save or close this tab's Files draft before closing the terminal.".into());
             cx.notify();
             return;
         }
-        if self.tab_has_agents(target.tab_id) {
+        if self.close_prompt(target.tab_id).is_some() {
             self.dialogs.current = Some(Dialog::CloseTab(target));
             self.dialogs.modal_focus.focus(window);
             cx.notify();
@@ -90,20 +91,51 @@ impl Root {
         let Some(Dialog::CloseTab(target)) = self.dialogs.current else {
             return div().into_any_element();
         };
+        let title = self.local_tab(target.tab_id).map_or_else(
+            || "Close terminal?".to_owned(),
+            |tab| format!("Close terminal {}?", self.display_tab_title(tab)),
+        );
+        let prompt = self
+            .close_prompt(target.tab_id)
+            .unwrap_or_else(|| title.clone());
+        self.close_confirmation(title, prompt, palette, cx)
+    }
+
+    /// The tab, its viewable subtabs included, that closing it ends.
+    fn local_subtree(&self, id: TabId) -> Vec<TabId> {
+        self.selected_session()
+            .and_then(|session| self.local_session(session))
+            .map(|session| self.local_tree(session).subtree(id))
+            .filter(|subtree| !subtree.is_empty())
+            .unwrap_or_else(|| vec![id])
+    }
+
+    fn local_tab(&self, id: TabId) -> Option<&shellfox_core::Tab> {
+        self.snapshot
+            .as_ref()?
+            .sessions
+            .iter()
+            .flat_map(|session| &session.tabs)
+            .find(|tab| tab.id == id)
+    }
+
+    fn close_prompt(&self, id: TabId) -> Option<String> {
+        let closing = self.local_subtree(id);
         let title = self
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| {
-                snapshot
-                    .sessions
-                    .iter()
-                    .flat_map(|session| &session.tabs)
-                    .find(|tab| tab.id == target.tab_id)
-            })
-            .map_or_else(
-                || "Close terminal?".to_owned(),
-                |tab| format!("Close terminal {}?", self.display_tab_title(tab)),
-            );
+            .local_tab(id)
+            .map_or("", |tab| self.display_tab_title(tab));
+        let agents = closing.iter().any(|tab| self.tab_has_agents(*tab));
+        crate::subtabs::close_prompt(title, closing.len() - 1, agents)
+    }
+
+    /// The inline card that confirms closing a tab, local or on a peer.
+    pub(crate) fn close_confirmation(
+        &self,
+        title: String,
+        prompt: String,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
         let pending = self.dialogs.user_action_pending;
         let card = div()
             .id("confirm-close-terminal")
@@ -138,7 +170,7 @@ impl Root {
                 window.prevent_default();
                 cx.stop_propagation();
             }))
-            .child("An agent is running in this tab. Close?")
+            .child(prompt)
             .child(
                 div()
                     .flex()

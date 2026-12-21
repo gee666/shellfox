@@ -132,6 +132,7 @@ impl Service {
                     title: None,
                     cwd: None,
                     profile_id,
+                    parent_id: None,
                 };
                 let after = self.application_metadata(HostRequest::AddTab {
                     session_id: id,

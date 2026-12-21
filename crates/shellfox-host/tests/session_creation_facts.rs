@@ -101,6 +101,7 @@ fn facts_survive_later_profile_settings_activity_and_tab_mutations_then_delete_w
             title: None,
             cwd: None,
             profile_id: ProfileId::new("pwsh").unwrap(),
+            parent_id: None,
         },
     )
     .unwrap();

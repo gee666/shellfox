@@ -8,7 +8,7 @@ mod state;
 pub(crate) mod tabs;
 pub(crate) mod visibility;
 use gpui::{Context, Window};
-use shellfox_host::{AddTab, HostRequest, ProfileId, SessionId, TabId};
+use shellfox_host::{HostRequest, SessionId, TabId};
 use shellfox_service::native::{NativeAction, NativeResponse};
 pub(crate) use state::{ActivationFence, RecentSelection, WorkspaceState};
 
@@ -171,11 +171,7 @@ impl Root {
                         .iter()
                         .find(|session| session.tabs.iter().any(|item| item.id == *tab))
                 })
-                .map(|session| {
-                    let mut session = session.clone();
-                    session.tabs.retain(|tab| self.local_tab_viewable(tab));
-                    (session, *tab)
-                }),
+                .map(|session| (session.id, self.local_tree(session), *tab)),
             _ => None,
         };
         cx.spawn_in(window, async move |root, cx| {
@@ -204,8 +200,8 @@ impl Root {
                         let receipt_value = receipt.as_ref().and_then(|result| result.as_ref().ok()).copied();
                         let focus = reply::focus_target(reply_intent, receipt_value, &snapshot, selection_current);
                         let receipt_unavailable = creation_request.is_some() && !matches!(receipt_value, Some(shellfox_host::CreationRequestReceipt::SessionCreated {..}));
-                        let selected_tab_closed = selection_current && before_close.as_ref().is_some_and(|(before, tab)| {
-                            root.workspace.navigation.tab_closed(before, *tab, selection_fence.navigation)
+                        let selected_tab_closed = selection_current && before_close.as_ref().is_some_and(|(session, before, tab)| {
+                            root.workspace.navigation.tab_closed(*session, before, *tab, selection_fence.navigation)
                         });
                         let renamed_tab = match root.dialogs.current {
                             Some(crate::dialogs::Dialog::RenameTab { id, .. }) if matches!(after, AfterAction::Dialog) => Some(id),
@@ -267,7 +263,7 @@ impl Root {
                                 root.notifications.error("Session reply received, but its original target receipt is unavailable; this window's selection was not changed.".into());
                             }
                             if let Some((id, _)) = open_empty {
-                                root.add_tab(id, window, cx);
+                                root.add_tab(id, None, window, cx);
                             }
                         }
                     }
@@ -327,33 +323,6 @@ impl Root {
                 settled,
             },
             AfterAction::Mutation,
-            window,
-            cx,
-        );
-    }
-    pub(crate) fn add_tab(&mut self, id: SessionId, window: &mut Window, cx: &mut Context<Self>) {
-        let profile = self
-            .snapshot
-            .as_ref()
-            .and_then(|snapshot| snapshot.sessions.iter().find(|session| session.id == id))
-            .and_then(|session| self.profile_for_directory(&session.cwd))
-            .and_then(|profile| ProfileId::new(profile).ok());
-        let Some(profile_id) = profile else {
-            self.notifications
-                .error("No discovered interactive terminal profile is available.".into());
-            cx.notify();
-            return;
-        };
-        self.submit_native(
-            NativeAction::Metadata(HostRequest::AddTab {
-                session_id: id,
-                input: AddTab {
-                    title: None,
-                    cwd: None,
-                    profile_id,
-                },
-            }),
-            AfterAction::NewTab,
             window,
             cx,
         );

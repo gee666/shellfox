@@ -40,7 +40,7 @@ function machine(id: string): MachineView {
   return {
     peer: { id, hostname: id, online: true, addresses: [] }, client,
     state: { peerId: id, status: 'connected', lastError: null, connectionId: `${id}:1` },
-    snapshot: snapshot([]), snapshotConnectionId: `${id}:1`, busyTabIds: {},
+    snapshot: snapshot([]), snapshotConnectionId: `${id}:1`, busyTabIds: {}, tabParents: null,
   };
 }
 function setup(machines: MachineView[]) {

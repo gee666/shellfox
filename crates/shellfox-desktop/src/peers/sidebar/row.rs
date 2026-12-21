@@ -35,6 +35,9 @@ impl Root {
             self.open_peer_terminal_folder(cx);
             return true;
         }
+        if self.handle_peer_strip_action(action.target, window, cx) {
+            return true;
+        }
         if matches("workspace/local/sessions") && self.sidebar.visible && self.snapshot.is_some() {
             self.toggle_local_group(window, cx);
             return true;

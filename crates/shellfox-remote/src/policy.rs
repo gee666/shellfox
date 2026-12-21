@@ -60,6 +60,7 @@ pub(crate) fn authorize(
     let read = matches!(
         command,
         GetSnapshot(_)
+            | GetTabParents(_)
             | GetTerminalProfiles(_)
             | GetHomeDirectory(_)
             | ListFiles(_)

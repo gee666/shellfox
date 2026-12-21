@@ -127,7 +127,13 @@ impl Local<'_> {
                             .iter()
                             .find(|s| s.id == input.session_id)
                             .ok_or_else(|| not_found("Session not found."))?;
-                        let cwd = input.cwd.as_deref().unwrap_or(&session.cwd);
+                        // A subtab opens in its parent's folder, as the host gives it.
+                        let parent = session.tabs.iter().find(|t| Some(t.id) == input.parent_id);
+                        let cwd = input
+                            .cwd
+                            .as_deref()
+                            .or(parent.map(|t| t.cwd.as_str()))
+                            .unwrap_or(&session.cwd);
                         self.folder_profile(&before, cwd).await?
                     }
                 };
@@ -135,6 +141,7 @@ impl Local<'_> {
                     title: input.title,
                     cwd: input.cwd,
                     profile_id,
+                    parent_id: input.parent_id,
                 };
                 let after = self
                     .local_api(LocalApiRequest::AddTab {
@@ -236,6 +243,15 @@ impl Local<'_> {
                 self.settings(SettingsRequest::Get {}).await
             }
             R::CloseTab(input) => self.close_tab(input.tab_id, Some(input.generation)).await,
+            // A local client sees every tab, so every link.
+            R::GetTabParents(_) => {
+                let snapshot = self.snapshot().await?;
+                let links: Vec<_> = (snapshot.sessions.iter())
+                    .flat_map(|session| &session.tabs)
+                    .filter_map(|tab| Some(json!({ "tabId": tab.id, "parentId": tab.parent_id? })))
+                    .collect();
+                Ok(json!({ "tabs": links }))
+            }
             R::GetSessionStats(input) => {
                 let snapshot = self.snapshot().await?;
                 let mut sessions = self.records(&snapshot).await?;

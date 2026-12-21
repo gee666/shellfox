@@ -175,9 +175,26 @@ impl RemoteService<'_> {
                 "Automation views cannot open shell tabs.",
             ));
         }
+        // A hidden parent answers as missing, so its ID never shows through.
+        let parent = match input.parent_id {
+            Some(id) => Some(
+                session
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == id)
+                    .filter(|_| !self.private_tabs(&before).contains(&id))
+                    .ok_or_else(|| failure(ErrorCode::NotFound, "Parent tab not found."))?,
+            ),
+            None => None,
+        };
+        let cwd = input
+            .cwd
+            .as_deref()
+            .or(parent.map(|tab| tab.cwd.as_str()))
+            .unwrap_or(&session.cwd);
         let profile = match input.profile_id {
             Some(id) => ProfileId::new(id).map_err(host_error)?,
-            None => self.folder_v1_profile(input.cwd.as_deref().unwrap_or(&session.cwd))?,
+            None => self.folder_v1_profile(cwd)?,
         };
         super::v1_privilege::ensure_normal_launch()?;
         ensure_launch_profile(self.state, profile.as_str())?;
@@ -188,6 +205,7 @@ impl RemoteService<'_> {
                     title: input.title,
                     cwd: input.cwd,
                     profile_id: profile,
+                    parent_id: input.parent_id,
                 },
             )
             .map_err(host_error)?;
@@ -220,10 +238,14 @@ impl RemoteService<'_> {
             self.service.touch_session(session.id);
             return self.launched_session(session.id);
         }
+        // The first top-level tab this client sees, as a new window shows.
         let first = session
-            .tabs
+            .tab_tree()
+            .visible(|id| !private.contains(&id))
+            .children(None)
             .iter()
-            .find(|t| !private.contains(&t.id) && !crate::automation::replay::is_automation_tab(t));
+            .filter_map(|id| session.tabs.iter().find(|tab| tab.id == *id))
+            .find(|tab| !crate::automation::replay::is_automation_tab(tab));
         let automation = session
             .tabs
             .iter()
@@ -240,6 +262,7 @@ impl RemoteService<'_> {
                     title: None,
                     cwd: None,
                     profile_id: None,
+                    parent_id: None,
                 });
             }
         }

@@ -1,8 +1,5 @@
 use super::*;
-use crate::{
-    assets::{icon_button, tooltip},
-    chrome::button,
-};
+use crate::assets::{icon_button, tooltip};
 use anyhow::{Result, anyhow, ensure};
 use metadata::PeerApi;
 impl Root {
@@ -44,67 +41,18 @@ impl Root {
             let connection = self.peer_connection_panel(peer, state, palette, cx);
             return self.with_peer_files(connection, palette, window, cx);
         }
-        let mut pane = div().flex().flex_col().flex_1().min_w_0().min_h_0();
+        let mut pane = div()
+            .relative()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_w_0()
+            .min_h_0();
         let files_available = self.peer_api(&cycle).is_ok();
-        let session = state.snapshot.as_ref().and_then(|snapshot| {
-            snapshot
-                .sessions
-                .iter()
-                .find(|session| Some(session.id) == state.selected_session)
-        });
-        let visible_selected = state.selected_tab.filter(|id| {
-            session.is_some_and(|session| {
-                session
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.id == *id && source::viewable_tab(tab))
-            })
-        });
-        if let Some(session) = session {
-            let mut tabs = div()
-                .flex()
-                .h(px(30.))
-                .gap(px(3.))
-                .px(px(4.))
-                .border_b_1()
-                .border_color(palette.border);
-            for tab in session.tabs.iter().filter(|tab| source::viewable_tab(tab)) {
-                let id = tab.id;
-                let session = session.id;
-                let target = cycle.clone();
-                tabs = tabs.child(
-                    button(
-                        gpui::SharedString::from(format!("peer-tab-{id}")),
-                        tab.title.clone(),
-                        palette,
-                    )
-                    .on_click(cx.listener(move |root, _, window, cx| {
-                        root.select_peer_session(target.clone(), session, Some(id), window, cx)
-                    })),
-                );
-            }
-            tabs = tabs.child(
-                button("peer-add-tab", "+", palette)
-                    .on_click(cx.listener(|root, _, window, cx| root.add_peer_tab(window, cx))),
-            );
-            pane = pane.child(tabs.when(files_available, |tabs| {
-                tabs.child(div().flex_1())
-                    .child(self.render_files_toggle(true, palette, cx))
-                    .when(visible_selected.is_some(), |tabs| {
-                        tabs.child(
-                            self.workspace_button(
-                                "workspace/peer/terminal-folder",
-                                "Open terminal folder",
-                                icon_button("peer-terminal-folder", "folder-terminal", palette)
-                                    .tab_index(0)
-                                    .tooltip(tooltip("Open terminal folder", palette))
-                                    .on_click(cx.listener(|root, _, _, cx| {
-                                        root.open_peer_terminal_folder(cx)
-                                    })),
-                            ),
-                        )
-                    })
-            }));
+        let model = self.peer_strip_model();
+        let visible_selected = model.as_ref().and_then(|model| model.selected);
+        if let Some(model) = &model {
+            pane = pane.child(self.peer_tab_strip(model, files_available, palette, cx));
         } else if files_available {
             pane = pane.child(
                 div()
@@ -133,6 +81,34 @@ impl Root {
                 pane = pane.child(crate::renderer::terminal_loading(palette.accent));
             }
         }
+        let pane = pane.children(self.peer_close_confirmation(palette, cx));
         self.with_peer_files(pane, palette, window, cx)
+    }
+
+    /// Files toggle and terminal folder at the end of the peer strip.
+    pub(super) fn peer_strip_tools(
+        &self,
+        model: &crate::subtabs::TreeModel,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .child(self.render_files_toggle(true, palette, cx))
+            .when(model.selected.is_some(), |tools| {
+                tools.child(
+                    self.workspace_button(
+                        "workspace/peer/terminal-folder",
+                        "Open terminal folder",
+                        icon_button("peer-terminal-folder", "folder-terminal", palette)
+                            .tab_index(0)
+                            .tooltip(tooltip("Open terminal folder", palette))
+                            .on_click(
+                                cx.listener(|root, _, _, cx| root.open_peer_terminal_folder(cx)),
+                            ),
+                    ),
+                )
+            })
     }
 }

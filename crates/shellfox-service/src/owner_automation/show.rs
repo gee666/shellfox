@@ -2,7 +2,7 @@ use super::*;
 use crate::{automation::AutomationViewer, desktop_launch::*};
 use shellfox_host::{ReservedPublicationReceipt, ReservedSessionPublication};
 
-pub const AUTOMATION_PROFILE_ID: &str = "automation-pipe";
+pub use shellfox_core::AUTOMATION_PROFILE_ID;
 pub use AUTOMATION_PROFILE_ID as AUTOMATION_READONLY_PROFILE;
 struct ShowAuthority<'a> {
     lost: &'a shellfox_protocol::CancellationToken,

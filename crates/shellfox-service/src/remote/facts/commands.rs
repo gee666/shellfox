@@ -70,6 +70,7 @@ pub(super) fn recollects_when_stale(command: &OwnerCommand) -> bool {
         command,
         OwnerCommand::Execute {
             command: GetSnapshot(_)
+                | GetTabParents(_)
                 | GetSessionStats(_)
                 | GetTerminalProfiles(_)
                 | GetHomeDirectory(_)
@@ -105,6 +106,7 @@ pub(in crate::remote) fn requires_facts(
         command,
         OwnerCommand::Execute {
             command: wire::RemoteCommand::GetSnapshot(_)
+                | wire::RemoteCommand::GetTabParents(_)
                 | wire::RemoteCommand::GetSessionStats(_)
                 | wire::RemoteCommand::RenameSession(_)
                 | wire::RemoteCommand::RenameTab(_)

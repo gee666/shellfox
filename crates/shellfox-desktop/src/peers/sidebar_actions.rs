@@ -12,6 +12,9 @@ pub(super) enum Mutation {
     ClearError,
     Settle(bool),
     Delete,
+    RenameTab(TabId, String),
+    /// Closes the tab and its subtabs.
+    CloseTab(TabId, wire::Generation),
 }
 
 type ActivationKey = (source::PeerCycle, SessionId);
@@ -190,7 +193,7 @@ impl Root {
         cx.spawn_in(window, async move |root, cx| {
             let request = wire::ActivateSession { session_id };
             let result = match api.call(request, |_| ()).await {
-                Ok(()) => api.snapshot().await.map_err(|error| error.to_string()),
+                Ok(()) => api.catalog().await.map_err(|error| error.to_string()),
                 Err(error) => Err(error.message),
             };
             let _ = root.update_in(cx, |root, window, cx| {
@@ -200,8 +203,8 @@ impl Root {
                 }
                 let (cycle, id) = key;
                 match result {
-                    Ok(snapshot) => {
-                        if root.peers.catalog(&cycle, snapshot) {
+                    Ok(catalog) => {
+                        if root.peers.catalog(&cycle, catalog) {
                             root.select_peer_session(cycle, id, None, window, cx);
                         }
                     }
@@ -234,7 +237,11 @@ impl Root {
         self.peer_ui.pending.insert(cycle.peer.clone());
         let closes_dialog = matches!(
             &mutation,
-            Mutation::Rename(_) | Mutation::Delete | Mutation::Environment(_)
+            Mutation::Rename(_)
+                | Mutation::Delete
+                | Mutation::Environment(_)
+                | Mutation::RenameTab(..)
+                | Mutation::CloseTab(..)
         );
         cx.spawn_in(window, async move |root, cx| {
             macro_rules! perform {
@@ -268,9 +275,20 @@ impl Root {
                     perform!(UnsettleSession, wire::UnsettleSession { session_id })
                 }
                 Mutation::Delete => perform!(DeleteSession, wire::DeleteSession { session_id }),
+                Mutation::RenameTab(tab_id, title) => perform!(
+                    RenameTab,
+                    wire::RenameTab {
+                        session_id,
+                        tab_id,
+                        title
+                    }
+                ),
+                Mutation::CloseTab(tab_id, generation) => {
+                    perform!(CloseTab, wire::CloseTab { tab_id, generation })
+                }
             };
             let result = match result {
-                Ok(()) => api.snapshot().await.map_err(|error| error.to_string()),
+                Ok(()) => api.catalog().await.map_err(|error| error.to_string()),
                 Err(error) => Err(error.message),
             };
             let _ = root.update_in(cx, |root, window, cx| {
@@ -279,8 +297,8 @@ impl Root {
                 }
                 root.peer_ui.pending.remove(&cycle.peer);
                 match result {
-                    Ok(snapshot) => {
-                        root.peers.catalog(&cycle, snapshot);
+                    Ok(catalog) => {
+                        root.peers.catalog(&cycle, catalog);
                         if closes_dialog {
                             root.dismiss_completed_peer_dialog(&cycle, id, window, cx);
                         }
@@ -296,40 +314,4 @@ impl Root {
 }
 
 #[cfg(test)]
-mod activation_tests {
-    use super::*;
-
-    #[test]
-    fn a_pending_row_deduplicates_only_itself_and_cannot_publish_after_a_switch() {
-        let mut opening = PeerActivations::default();
-        let cycle = source::PeerCycle {
-            peer: AuthenticatedPeerId::new("owned-fixture").unwrap(),
-            generation: 1,
-        };
-        let row = SessionId::new;
-        let a = (cycle.clone(), row());
-        let b = (cycle, row());
-        let first = ActivationFence {
-            source: 1,
-            navigation: 1,
-        };
-        let second = ActivationFence {
-            source: 1,
-            navigation: 2,
-        };
-        assert!(opening.begin(a.clone(), first));
-        assert!(!opening.begin(a.clone(), first));
-        assert!(opening.begin(b.clone(), second));
-        assert!(opening.finish(&b, Some(second)));
-        assert!(!opening.finish(&a, None));
-
-        assert!(opening.begin(a.clone(), first));
-        let returned = ActivationFence {
-            source: 1,
-            navigation: 3,
-        };
-        assert!(!opening.finish(&a, Some(returned)));
-        assert!(opening.begin(a.clone(), returned));
-        assert!(opening.finish(&a, Some(returned)));
-    }
-}
+mod tests;

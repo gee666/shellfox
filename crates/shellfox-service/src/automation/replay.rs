@@ -5,7 +5,7 @@ use shellfox_runtime::{
 };
 
 pub(crate) fn is_automation_tab(tab: &shellfox_core::Tab) -> bool {
-    tab.profile_id.as_str() == crate::owner_automation::AUTOMATION_PROFILE_ID
+    tab.profile_id.is_automation()
 }
 
 impl Service {

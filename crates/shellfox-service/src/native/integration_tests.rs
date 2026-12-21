@@ -35,6 +35,7 @@ fn three_live_pty_tabs_stop_and_release_host_ownership() -> Result<()> {
                 title: None,
                 cwd: None,
                 profile_id: profile_id.clone(),
+                parent_id: None,
             },
         )?;
     }

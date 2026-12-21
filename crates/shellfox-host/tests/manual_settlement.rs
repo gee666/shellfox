@@ -52,6 +52,7 @@ fn settlement_requires_every_stop_and_persists_an_empty_session() {
                     title: None,
                     cwd: None,
                     profile_id: ProfileId::default(),
+                    parent_id: None,
                 },
             )
             .unwrap();
@@ -152,6 +153,7 @@ fn prepared_close_blocks_manual_settle_and_unsettle_even_for_another_tab_in_the_
                     title: None,
                     cwd: None,
                     profile_id: ProfileId::default(),
+                    parent_id: None,
                 },
             )
             .unwrap();
@@ -233,6 +235,7 @@ fn persisted_marker_seeds_clock_before_another_operation_clears_it_after_reopen(
                 title: None,
                 cwd: None,
                 profile_id: ProfileId::default(),
+                parent_id: None,
             },
         )
         .unwrap();

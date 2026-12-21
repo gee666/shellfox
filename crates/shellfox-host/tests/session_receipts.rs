@@ -87,6 +87,7 @@ fn receipt_identifies_session_only_not_an_arbitrary_remaining_tab_or_runtime() {
                 title: Some("later tab".into()),
                 cwd: None,
                 profile_id: ProfileId::new("pwsh").unwrap(),
+                parent_id: None,
             },
         )
         .unwrap();

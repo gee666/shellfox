@@ -129,6 +129,7 @@ impl Render for Root {
             .on_action(cx.listener(Self::on_toggle_sessions))
             .on_action(cx.listener(Self::on_toggle_files))
             .on_action(cx.listener(Self::on_toggle_folders))
+            .on_action(cx.listener(Self::on_toggle_tabs_tree))
             .child(motion);
         let maximized = self
             .files

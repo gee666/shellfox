@@ -25,8 +25,8 @@ impl PeerApi {
         &self.0
     }
 
-    pub(crate) async fn snapshot(&self) -> anyhow::Result<wire::ManagerSnapshot> {
-        self.0.v1_snapshot().await
+    pub(crate) async fn catalog(&self) -> anyhow::Result<super::catalog::PeerCatalog> {
+        super::catalog::read(&self.0).await
     }
 
     pub(crate) async fn call<R: wire::Request, T>(

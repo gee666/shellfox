@@ -193,6 +193,7 @@ async fn private_server_typed_clients_security_and_metadata() {
                         title: Some("second".into()),
                         cwd: None,
                         profile_id: profile,
+                        parent_id: None,
                     },
                 })
                 .await;

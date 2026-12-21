@@ -27,3 +27,36 @@ export async function fetchSnapshot(client: HostClient, isCurrent: () => boolean
   }
   return result;
 }
+
+/** Subtab links by tab ID: each listed tab hangs from its parent. */
+export type TabParents = Readonly<Record<string, string>>;
+/**
+ * `unsupported`: the host predates subtabs, so every tab is top-level and no
+ * subtab control may show. `failed`: a passing failure, keep what was known.
+ */
+export type TabParentsRead = { kind: 'links'; parents: TabParents } | { kind: 'unsupported' } | { kind: 'failed' };
+
+/** Reads the subtab links that go with a snapshot read. Never warns. */
+async function fetchTabParents(client: HostClient): Promise<TabParentsRead> {
+  const result = await client.request('getTabParents', {}, { background: true });
+  if (result.ok) return { kind: 'links', parents: Object.fromEntries(result.value.tabs.map(link => [link.tabId, link.parentId])) };
+  const { code, retryable } = result.error;
+  // An older host refuses the unknown method as an invalid request.
+  return code === 'UNSUPPORTED' || code === 'VALIDATION' && !retryable ? { kind: 'unsupported' } : { kind: 'failed' };
+}
+
+/** The links to show with a newly read snapshot of connection `connectionId`. */
+export function nextTabParents(read: TabParentsRead, known: { tabParents: TabParents | null; snapshotConnectionId: string | null }, connectionId: string | null): TabParents | null {
+  if (read.kind === 'links') return read.parents;
+  return read.kind === 'failed' && known.snapshotConnectionId === connectionId ? known.tabParents : null;
+}
+
+/**
+ * A snapshot and then its subtab links. Reading the links second means a tab
+ * added between the two reads is never shown without its parent.
+ */
+export async function fetchSnapshotWithLinks(client: HostClient, isCurrent: () => boolean) {
+  const result = await fetchSnapshot(client, isCurrent);
+  const links: TabParentsRead = result.ok && isCurrent() ? await fetchTabParents(client) : { kind: 'failed' };
+  return { result, links };
+}

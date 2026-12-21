@@ -29,6 +29,7 @@ fn a_close_in_flight_lets_reads_through_and_holds_metadata_writes() {
                     title: None,
                     cwd: None,
                     profile_id,
+                    parent_id: None,
                 },
             )
             .unwrap();

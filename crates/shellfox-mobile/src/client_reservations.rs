@@ -56,6 +56,7 @@ pub(super) fn command(command: &RemoteCommand) -> usize {
         // of link matches is bounded only by the response limit.
         C::GetSnapshot(_)
         | C::GetSessionStats(_)
+        | C::GetTabParents(_)
         | C::GetTerminalProfiles(_)
         | C::ListFiles(_)
         | C::ReadFileChunk(_)

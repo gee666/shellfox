@@ -119,6 +119,7 @@ fn retries_preserve_original_attributes_facts_and_receipt_not_first_or_selected_
             title: None,
             cwd: None,
             profile_id: ProfileId::default(),
+            parent_id: None,
         },
     )
     .unwrap();
@@ -239,6 +240,7 @@ fn deleting_original_tab_or_session_keeps_tombstone_across_saves_and_reopen() {
                 title: None,
                 cwd: None,
                 profile_id: ProfileId::default(),
+                parent_id: None,
             },
         )
         .unwrap();

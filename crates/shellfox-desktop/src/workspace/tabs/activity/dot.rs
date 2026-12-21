@@ -6,7 +6,7 @@ use gpui::{
 use shellfox_service::activity::AgentState;
 use std::time::Duration;
 
-fn status_color(state: AgentState, palette: Palette) -> Hsla {
+pub(crate) fn status_color(state: AgentState, palette: Palette) -> Hsla {
     palette.status_color(match state {
         AgentState::Shell => 0x60a5fa,
         AgentState::Running | AgentState::Busy => 0x4ade80,

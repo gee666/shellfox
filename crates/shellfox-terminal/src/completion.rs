@@ -1,5 +1,5 @@
 //! `shellfox` Tab completion: the scripts `shellfox completion <shell>` prints
-//! (0.9.15's, byte for byte), and the startup hooks that load them in every
+//! (0.9.15's, plus later subcommands), and the startup hooks that load them in every
 //! Shellfox tab without touching the user's startup files.
 //! The scripts only list names; `shellfox cmd --complete` supplies the
 //! registered command names when Tab is pressed.

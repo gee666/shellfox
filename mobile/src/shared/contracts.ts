@@ -154,7 +154,8 @@ export interface ManagerApi extends Partial<TerminalApi>, Partial<CloseConfirmat
   refreshSessionMembership(input: { sessionId: Id }): Promise<Result<SessionDto>>;
   prepareSessionRegistration(input: { sessionId: Id; shellId: ShellId }): Promise<Result<RegistrationGuideDto>>;
   createSession(input: { title?: string; cwd: string; requestId: Id }): Promise<Result<SessionDto>>;
-  addTab(input: { sessionId: Id; title?: string; profileId?: string; cwd?: string }): Promise<Result<SessionDto>>;
+  /** parentId makes a subtab; hosts that predate subtabs reject it. */
+  addTab(input: { sessionId: Id; title?: string; profileId?: string; cwd?: string; parentId?: Id }): Promise<Result<SessionDto>>;
   focusSession(input: { sessionId: Id }): Promise<Result<{ focused: true }>>;
   renameSession(input: { sessionId: Id; title: string }): Promise<Result<SessionDto>>;
   renameTab(input: { sessionId: Id; tabId: Id; title: string }): Promise<Result<SessionDto>>;

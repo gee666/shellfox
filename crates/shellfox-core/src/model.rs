@@ -1,4 +1,5 @@
 use crate::{
+    tab_tree::{TabTree, MAX_TAB_DEPTH},
     validate_env, validation, CleanupToken, Generation, Preferences, ProfileId, Result, SessionId,
     TabId, WslLaunchAccount, WslLaunchBinding,
 };
@@ -36,7 +37,18 @@ impl Session {
                 "Invalid tab membership or order.",
             )?;
         }
+        let tree = self.tab_tree();
+        for tab in &self.tabs {
+            validation::ensure(
+                tab.parent_id == tree.parent(tab.id) && tree.depth(tab.id) < MAX_TAB_DEPTH,
+                "Invalid subtab parent.",
+            )?;
+        }
         Ok(())
+    }
+
+    pub fn tab_tree(&self) -> TabTree {
+        TabTree::new(self.tabs.iter().map(|tab| (tab.id, tab.parent_id)))
     }
 }
 /// A tab lasts only as long as the host that made it: a starting host has no
@@ -52,6 +64,9 @@ pub struct Tab {
     pub use_process_title: bool,
     pub cwd: String,
     pub ordinal: u32,
+    /// The tab this one is a subtab of, in the same session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<TabId>,
     /// When the tab was added, not session or runtime-generation birth.
     pub created_at: String,
     pub profile_id: ProfileId,
@@ -102,8 +117,12 @@ pub struct CreateSession {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AddTab {
     pub title: Option<String>,
+    /// None uses the parent's folder, or the session's for a top-level tab.
     pub cwd: Option<String>,
     pub profile_id: ProfileId,
+    /// Makes the new tab a subtab of this tab of the same session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<TabId>,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -135,6 +154,8 @@ pub struct TerminalIdentity {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreparedClose {
     pub token: CleanupToken,
+    /// Every tab the close removes, parents before their subtabs.
+    pub tabs: Vec<TabId>,
     pub terminals: Vec<TerminalIdentity>,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]

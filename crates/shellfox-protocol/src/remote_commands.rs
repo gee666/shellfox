@@ -57,6 +57,7 @@ commands! {
     WriteImageFile(WriteImageFile) = "writeImageFile",
     ReadFileAsset(ReadFileAsset) = "readFileAsset",
     GetSessionStats(GetSessionStats) = "getSessionStats",
+    GetTabParents(GetTabParents) = "getTabParents",
     ResolveDirectory(ResolveDirectory) = "resolveDirectory",
     CreateDirectory(CreateDirectory) = "createDirectory",
     CompleteDirectory(CompleteDirectory) = "completeDirectory",

@@ -96,18 +96,17 @@ impl Root {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let shown = self
-            .files
-            .panel
-            .as_ref()
-            .is_some_and(|f| f.visible && f.source == self.peers.selected);
+        let side = if self.files_shown_here() {
+            Some(self.files_panel(palette, window, cx))
+        } else {
+            self.subtab_panel(palette, window, cx)
+        };
         div()
             .relative()
             .flex()
             .size_full()
             .child(terminal)
-            .when(shown, |view| {
-                let panel = self.files_panel(palette, window, cx);
+            .when_some(side, |view, panel| {
                 if self.files_narrow(window) {
                     view.child(div().absolute().inset_0().child(panel))
                 } else {

@@ -12,6 +12,7 @@ import { ThemeProvider, useTheme } from './src/theme';
 import { useUpdates } from './src/updates/useUpdates';
 import { FilesScreen, type FilesScreenHandle } from './src/FilesScreen';
 import type { FileOpenRequest } from './src/file-browser-types';
+import { LastViewed } from './src/tab-levels';
 
 function Shellfox({ controlURL }: { controlURL?: string }) {
   const model = useShellfox(controlURL);
@@ -30,6 +31,7 @@ function ShellfoxView({ model }: { model: ShellfoxModel }) {
   type FileTarget = { peerId: string; sessionId?: string; tabId?: string; openRequest?: FileOpenRequest };
   const [files, setFiles] = useState<(FileTarget & { id: number; visible: boolean }) | null>(null);
   const filesGuard = useRef<FilesScreenHandle>(null);
+  const [lastViewed] = useState(() => new LastViewed());
   const openFiles = (target: FileTarget, resume = false) => {
     if (resume && files && files.peerId === target.peerId && files.sessionId === target.sessionId && files.tabId === target.tabId) {
       setFiles({ ...files, visible: true });
@@ -91,6 +93,7 @@ function ShellfoxView({ model }: { model: ShellfoxModel }) {
             machine={machine}
             sessionId={selection.sessionId}
             model={model}
+            lastViewed={lastViewed}
             back={() => setSelection(null)}
             prompt={showPrompt}
             openFiles={(request, resume) => openFiles({ peerId: machine.peer.id, ...request }, resume)}

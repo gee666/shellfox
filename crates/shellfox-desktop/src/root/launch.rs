@@ -88,6 +88,7 @@ mod tests {
                 use_process_title: false,
                 cwd: "/fixture".into(),
                 ordinal: 0,
+                parent_id: None,
                 created_at: "2025-01-01T00:00:00.000Z".into(),
                 profile_id: ProfileId::default(),
                 wsl_launch: None,

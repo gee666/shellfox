@@ -2,6 +2,7 @@ use crate::{dialogs::Dialog, root::Root, theme::Palette};
 use gpui::{AnyElement, Context, Entity, Window, div, prelude::*, px};
 use shellfox_protocol::{AuthenticatedPeerId, SessionId, TabId};
 use std::collections::{HashMap, HashSet};
+mod catalog;
 mod close;
 mod connect;
 mod connection_view;
@@ -14,6 +15,8 @@ pub(crate) mod sidebar;
 mod sidebar_actions;
 mod sidebar_layout;
 pub(crate) mod source;
+mod strip;
+mod tree;
 mod v1_stream;
 mod workspace;
 #[derive(Default)]

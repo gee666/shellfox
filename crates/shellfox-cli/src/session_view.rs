@@ -224,12 +224,15 @@ pub fn format(
         if tabs.is_empty() {
             lines.push("    No tabs.".into());
         }
-        for tab in &tabs {
+        // Subtabs follow their parent, indented a step per level.
+        for row in crate::tab_tree_view::rows(&tabs, None).unwrap_or_default() {
+            let tab = &tabs[row.index];
+            let step = "   ".repeat(row.depth);
             let found = stat(text(tab, "id"));
             let none = Value::Null;
             let measure = |key| found.map_or(&none, |s| &s[key]);
             lines.push(format!(
-                "    +- {}  {}  RSS {}  duration {}",
+                "    {step}+- {}  {}  RSS {}  duration {}",
                 escape(text(tab, "title")),
                 escape(text(tab, "id")),
                 rss(measure("memoryBytes")),
@@ -239,7 +242,7 @@ pub fn format(
                 .and_then(|s| s["reason"].as_str())
                 .or_else(|| tab["monitoringReason"].as_str());
             if let Some(reason) = reason {
-                lines.push(format!("       {}", escape(reason)));
+                lines.push(format!("       {step}{}", escape(reason)));
             }
             if listing == crate::manager_args::Listing::Processes {
                 let processes = found
@@ -248,7 +251,7 @@ pub fn format(
                     .unwrap_or_default();
                 for p in &processes {
                     lines.push(format!(
-                        "      +- {}  PID {}  PPID {}  {}  RSS {}  duration {}",
+                        "      {step}+- {}  PID {}  PPID {}  {}  RSS {}  duration {}",
                         escape(text(p, "name")),
                         p["pid"],
                         p["parentPid"],
@@ -258,11 +261,12 @@ pub fn format(
                     ));
                 }
                 if processes.is_empty() {
-                    lines.push(if found.is_some() {
-                        "       No observed processes.".into()
+                    let note = if found.is_some() {
+                        "No observed processes."
                     } else {
-                        "       Processes n/a.".into()
-                    });
+                        "Processes n/a."
+                    };
+                    lines.push(format!("       {step}{note}"));
                 }
             }
         }

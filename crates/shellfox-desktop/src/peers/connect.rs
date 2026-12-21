@@ -4,19 +4,19 @@ use shellfox_client::ConnectionStatus;
 use shellfox_protocol as wire;
 
 struct Connected {
-    snapshot: wire::ManagerSnapshot,
+    catalog: super::catalog::PeerCatalog,
     home: Option<String>,
 }
 
 async fn connect(binding: &V1Binding) -> anyhow::Result<Connected> {
     binding.connect().await?;
-    let snapshot = binding.v1_snapshot().await?;
+    let catalog = super::catalog::read(binding).await?;
     let home = binding
         .v1_execute(&wire::GetHomeDirectory {})
         .await
         .ok()
         .map(|home| home.cwd);
-    Ok(Connected { snapshot, home })
+    Ok(Connected { catalog, home })
 }
 
 impl Root {
@@ -87,7 +87,10 @@ impl Root {
                     root.peer_ui.legacy.insert(peer.clone(), binding);
                 }
                 match result {
-                    Ok(Connected { snapshot, home }) => {
+                    Ok(Connected {
+                        catalog: peer_catalog,
+                        home,
+                    }) => {
                         root.peers.phase(&cycle, source::Phase::Connected, None);
                         root.peer_ui.catalog_reads.insert(
                             cycle.peer.clone(),
@@ -100,7 +103,7 @@ impl Root {
                         if let Some(state) = root.peers.peers.get_mut(&cycle.peer) {
                             state.home = home;
                         }
-                        if !root.peers.catalog(&cycle, snapshot) {
+                        if !root.peers.catalog(&cycle, peer_catalog) {
                             return;
                         }
                         root.reconcile_peer_file_catalog(&peer, cx);

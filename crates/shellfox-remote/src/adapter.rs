@@ -6,9 +6,11 @@ use std::collections::HashMap;
 
 mod manager;
 mod settings;
+mod tab_parents;
 mod terminal;
 pub use manager::*;
 pub use settings::*;
+pub use tab_parents::*;
 pub use terminal::*;
 
 pub type AdapterResult<T> = Result<T, AdapterError>;

@@ -1,5 +1,8 @@
 //! Window selection/cache identity. A peer catalog is never a local Snapshot.
+use super::catalog::{self, PeerCatalog};
+use crate::subtabs::level;
 use anyhow::{Result, anyhow};
+use shellfox_core::ProfileId;
 use shellfox_protocol::{AuthenticatedPeerId, ManagerSnapshot, SessionId, TabDto, TabId};
 use shellfox_service::remote::native::RemotePeer;
 use std::collections::HashMap;
@@ -36,6 +39,10 @@ pub(crate) struct PeerState {
     pub phase: Phase,
     pub cycle: u64,
     pub snapshot: Option<ManagerSnapshot>,
+    /// Subtab links read with the snapshot; None when the host predates subtabs.
+    pub parents: Option<catalog::Parents>,
+    /// The subtab last shown under each parent, to enter a level where it was left.
+    recent_children: HashMap<TabId, TabId>,
     catalog_cycle: Option<u64>,
     pub selected_session: Option<SessionId>,
     pub selected_tab: Option<TabId>,
@@ -60,6 +67,12 @@ impl Default for PeerSources {
             inventory_pending: false,
             selection_epoch: 1,
         }
+    }
+}
+impl PeerState {
+    /// The subtab of `parent` shown last, if any.
+    pub fn recent_child(&self, parent: TabId) -> Option<TabId> {
+        self.recent_children.get(&parent).copied()
     }
 }
 impl PeerSources {
@@ -99,6 +112,8 @@ impl PeerSources {
                 phase: Phase::Disconnected,
                 cycle: 0,
                 snapshot: None,
+                parents: None,
+                recent_children: HashMap::new(),
                 catalog_cycle: None,
                 selected_session: None,
                 selected_tab: None,
@@ -163,6 +178,7 @@ impl PeerSources {
         state.pending = false;
         if matches!(phase, Phase::Disconnected | Phase::Rejected) {
             state.snapshot = None;
+            state.parents = None;
             state.catalog_cycle = None;
         }
         true
@@ -184,7 +200,8 @@ impl PeerSources {
     /// Applies a catalog read. The reply decoder already validated it, off the
     /// UI thread; validating again here would double the cost on this thread.
     /// Returns whether the catalog was taken.
-    pub fn catalog(&mut self, cycle: &PeerCycle, snapshot: ManagerSnapshot) -> bool {
+    pub fn catalog(&mut self, cycle: &PeerCycle, catalog: PeerCatalog) -> bool {
+        let PeerCatalog { snapshot, links } = catalog;
         let Some(state) = self
             .peers
             .get_mut(&cycle.peer)
@@ -192,7 +209,13 @@ impl PeerSources {
         else {
             return false;
         };
-        if state.catalog_cycle == Some(cycle.generation)
+        let same_connection = state.catalog_cycle == Some(cycle.generation);
+        let parents = links.merge(if same_connection {
+            state.parents.clone()
+        } else {
+            None
+        });
+        if same_connection
             && state
                 .snapshot
                 .as_ref()
@@ -215,13 +238,30 @@ impl PeerSources {
         if session.is_none() || restoring && !valid_tab {
             state.selected_session = None;
             state.selected_tab = None;
-        } else if !valid_tab || restoring && state.selected_tab.is_none() {
-            // A vanished tab hands the view to the first live one, as on local.
-            state.selected_tab = session
-                .and_then(|session| session.tabs.iter().find(|tab| viewable_tab(tab)))
-                .map(|tab| tab.id);
+        } else if let Some(session) = session
+            && (!valid_tab || restoring && state.selected_tab.is_none())
+        {
+            // A vanished tab hands the view to its successor, as on local.
+            let tree = catalog::tree(session, parents.as_ref());
+            let before = state
+                .snapshot
+                .as_ref()
+                .and_then(|old| old.sessions.iter().find(|old| old.id == session.id))
+                .map(|old| catalog::tree(old, state.parents.as_ref()))
+                .unwrap_or_default();
+            state.selected_tab = level::resolve(&tree, &before, state.selected_tab);
         }
         state.snapshot = Some(snapshot);
+        state.parents = parents;
+        let live: std::collections::HashSet<_> = state
+            .snapshot
+            .iter()
+            .flat_map(|snapshot| &snapshot.sessions)
+            .flat_map(|session| session.tabs.iter().map(|tab| tab.id))
+            .collect();
+        state
+            .recent_children
+            .retain(|parent, child| live.contains(parent) && live.contains(child));
         state.catalog_cycle = Some(cycle.generation);
         true
     }
@@ -258,20 +298,19 @@ impl PeerSources {
         } else {
             None
         };
-        let viewable = |tab: &&TabDto| viewable_tab(tab);
+        let tree = catalog::tree(selected, state.parents.as_ref());
         state.selection_committed = true;
         state.selected_session = Some(session);
         state.selected_tab = tab.or_else(|| {
             existing
-                .filter(|id| {
-                    selected
-                        .tabs
-                        .iter()
-                        .filter(viewable)
-                        .any(|tab| tab.id == *id)
-                })
-                .or_else(|| selected.tabs.iter().find(viewable).map(|tab| tab.id))
+                .filter(|id| tree.contains(*id))
+                .or_else(|| tree.children(None).first().copied())
         });
+        if let Some(tab) = state.selected_tab
+            && let Some(parent) = tree.parent(tab)
+        {
+            state.recent_children.insert(parent, tab);
+        }
         self.choose(Source::Peer(cycle.peer.clone()))?;
         Ok(())
     }
@@ -294,6 +333,7 @@ impl PeerSources {
             state.stopped_pair_attempt = None;
             state.error = None;
             state.snapshot = None;
+            state.parents = None;
             state.catalog_cycle = None;
             // Selection IDs are UI preferences, never a retained binding.
         }
@@ -306,8 +346,12 @@ pub(crate) fn viewable_tab(tab: &TabDto) -> bool {
         return false;
     }
     !matches!(tab.lifecycle, TabLifecycle::Closed)
-        || tab.profile_id.as_ref().and_then(Option::as_deref)
-            == Some(shellfox_service::AUTOMATION_PROFILE_ID)
+        || tab
+            .profile_id
+            .clone()
+            .flatten()
+            .and_then(|profile| ProfileId::new(profile).ok())
+            .is_some_and(|profile| profile.is_automation())
 }
 #[cfg(test)]
 mod tests;

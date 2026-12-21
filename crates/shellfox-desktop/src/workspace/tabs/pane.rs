@@ -4,6 +4,7 @@ use crate::{
     assets::{icon_button, tooltip},
     chrome::{pane_action, pane_notice},
     root::Root,
+    subtabs::{self, TreeModel},
     theme::Palette,
 };
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
@@ -108,17 +109,17 @@ impl Root {
                 |workspace| workspace.child(self.render_tab_close_confirmation(palette, cx)),
             );
         let mut region = div().relative().flex().size_full().child(terminal);
-        if self.files.panel.as_ref().is_some_and(|files| files.visible) {
-            if self.files_narrow(window) {
-                region = region.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .child(self.files_region(palette, window, cx)),
-                );
+        let side = if self.files.panel.as_ref().is_some_and(|files| files.visible) {
+            Some(self.files_region(palette, window, cx))
+        } else {
+            self.subtab_panel(palette, window, cx)
+        };
+        if let Some(side) = side {
+            region = if self.files_narrow(window) {
+                region.child(div().absolute().inset_0().child(side))
             } else {
-                region = region.child(self.files_region(palette, window, cx));
-            }
+                region.child(side)
+            };
         }
         region.into_any_element()
     }
@@ -144,21 +145,14 @@ impl Root {
             .bg(palette.sidebar)
             .border_b_1()
             .border_color(palette.border);
-        if let Some(session) = session {
-            strip = strip.child(self.render_terminal_tabs(session, window, palette, cx));
-            let accepts_tabs = self.host.is_some()
-                && !self.dialogs.user_action_pending
-                && !session
-                    .tabs
-                    .iter()
-                    .any(|tab| tab.profile_id.as_str() == shellfox_service::AUTOMATION_PROFILE_ID);
-            let can_open_menu = accepts_tabs && !self.workspace.profiles.is_empty();
-            let can_add = accepts_tabs
-                && self
-                    .workspace
-                    .profiles
-                    .iter()
-                    .any(|profile| profile.available);
+        let model = session.and_then(|_| self.local_tree_model(cx));
+        if let (Some(session), Some(model)) = (session, &model) {
+            strip = strip
+                .children(self.local_level_nav(model, palette, cx))
+                .child(self.render_terminal_tabs(session, model, window, palette, cx));
+            let can_add = self.local_can_add(session);
+            let can_open_menu =
+                self.local_accepts_tabs(session) && !self.workspace.profiles.is_empty();
             let key = TabFocus::NewTerminal;
             let new_tab = icon_button("new-tab", "plus", palette)
                 .mx(px(4.))
@@ -192,12 +186,12 @@ impl Root {
             cx.try_global::<crate::editor_composition::EditorOutcome>(),
             Some(crate::editor_composition::EditorOutcome::Ready(_))
         );
+        strip = strip.child(div().flex_1());
+        if let Some(model) = &model {
+            strip = strip.child(self.local_tree_toggle(model, palette, cx));
+        }
         if files_available || session.is_none() {
-            strip = strip.child(div().flex_1()).child(self.render_files_toggle(
-                files_available,
-                palette,
-                cx,
-            ));
+            strip = strip.child(self.render_files_toggle(files_available, palette, cx));
         }
         if files_available && session.is_some() {
             let folder_available =
@@ -222,5 +216,77 @@ impl Root {
             ));
         }
         strip.into_any_element()
+    }
+
+    /// To top and Up, shown below the top level.
+    fn local_level_nav(
+        &self,
+        model: &TreeModel,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let level = model.level();
+        let mut nav = Vec::new();
+        if let Some(root) = level.to_top {
+            let name = format!("Back to {}", model.title(root));
+            let button = subtabs::to_top_button("subtabs-to-top", &name, palette);
+            let focus = self
+                .tabs
+                .scroll
+                .control_focus(TabFocus::ToTop, cx)
+                .tab_stop(true);
+            nav.push(self.tab_strip_control(
+                TabFocus::ToTop,
+                name,
+                button,
+                Some(focus),
+                palette,
+                cx,
+            ));
+        }
+        if let Some(parent) = level.up {
+            let name = format!("Up to {}", model.title(parent));
+            let button = subtabs::up_button("subtabs-up", &name, palette);
+            let focus = self
+                .tabs
+                .scroll
+                .control_focus(TabFocus::Up, cx)
+                .tab_stop(true);
+            nav.push(self.tab_strip_control(TabFocus::Up, name, button, Some(focus), palette, cx));
+        }
+        if !nav.is_empty() {
+            nav.push(subtabs::nav_divider(palette).into_any_element());
+        }
+        nav
+    }
+
+    fn local_tree_toggle(
+        &self,
+        model: &TreeModel,
+        palette: Palette,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let has_subtabs = model
+            .root()
+            .is_some_and(|root| model.tree.descendant_count(root) > 0);
+        let button = subtabs::tree_button(
+            "toggle-subtabs",
+            self.subtab_panel_shown(),
+            has_subtabs,
+            palette,
+        );
+        let focus = self
+            .tabs
+            .scroll
+            .control_focus(TabFocus::Tree, cx)
+            .tab_stop(true);
+        self.tab_strip_control(
+            TabFocus::Tree,
+            "Tabs tree",
+            button,
+            Some(focus),
+            palette,
+            cx,
+        )
     }
 }

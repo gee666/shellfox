@@ -8,11 +8,13 @@ import { createNativeClient } from './rust-client/create-client';
 import { isHostBusy, RemoteClientError } from './client/protocol';
 import { isConnectionFailure } from './connection-status';
 import { NetworkRecovery } from './network-recovery';
-import { fetchSnapshot } from './snapshot-read';
+import { fetchSnapshotWithLinks, nextTabParents, type TabParents } from './snapshot-read';
 import { nativeNetwork, discoverHosts, networkStatus, type NetworkPeer, type NetworkStatus } from './network';
 import { defaultPreferences, loadPreferences, savePreferences, type Preferences } from './preferences';
 
-export interface MachineView { peer: NetworkPeer; client: HostClient; state: ClientState; snapshot: ManagerSnapshot | null; snapshotConnectionId: string | null; busyTabIds: Record<string, boolean> }
+export interface MachineView { peer: NetworkPeer; client: HostClient; state: ClientState; snapshot: ManagerSnapshot | null; snapshotConnectionId: string | null; busyTabIds: Record<string, boolean>;
+  /** Null while the host is not known to support subtabs: every tab is top-level. */
+  tabParents: TabParents | null }
 interface SnapshotRefresh { connectionId: string | null; promise: Promise<void>; next?: SnapshotRefresh }
 export const errorMessage = (error: unknown): string => error instanceof Error ? error.message : 'Something went wrong.';
 export function useShellfox(controlURL?: string) {
@@ -71,7 +73,8 @@ export function useShellfox(controlURL?: string) {
       return alive.current && foreground.current && state.status === 'connected' && state.connectionId === connectionId;
     };
     setSnapshotRequests(requests => new Map(requests).set(client, connectionId));
-    const result = await fetchSnapshot(client, isCurrent).finally(() => {
+    // Render the snapshot together with its subtab links.
+    const { result, links } = await fetchSnapshotWithLinks(client, isCurrent).finally(() => {
       if (alive.current) setSnapshotRequests(requests => {
         if (requests.get(client) !== connectionId) return requests;
         const next = new Map(requests);
@@ -83,7 +86,7 @@ export function useShellfox(controlURL?: string) {
     if (result.ok) {
       const tabIds = new Set(result.value.sessions.flatMap(session => session.tabs.map(tab => tab.id)));
       setMachines(items => items.map(item => item.client === client && (!item.snapshot || item.snapshotConnectionId !== connectionId || result.value.revision >= item.snapshot.revision)
-        ? { ...item, snapshot: result.value, snapshotConnectionId: connectionId, busyTabIds: Object.fromEntries(Object.entries(item.busyTabIds).filter(([id, busy]) => busy && tabIds.has(id))) }
+        ? { ...item, snapshot: result.value, snapshotConnectionId: connectionId, tabParents: nextTabParents(links, item, connectionId), busyTabIds: Object.fromEntries(Object.entries(item.busyTabIds).filter(([id, busy]) => busy && tabIds.has(id))) }
         : item));
     }
     // A busy client needs no warning: the next host change or a pull to refresh reads again.
@@ -116,7 +119,7 @@ export function useShellfox(controlURL?: string) {
       const denied = state.status === 'rejected' || state.status === 'awaiting-approval';
       setMachines(items => items.map(item => item.client === client ? {
         ...item, state, snapshot: denied ? null : item.snapshot,
-        snapshotConnectionId: denied ? null : item.snapshotConnectionId,
+        snapshotConnectionId: denied ? null : item.snapshotConnectionId, tabParents: denied ? null : item.tabParents,
         busyTabIds: state.status === 'connected' ? item.busyTabIds : {},
       } : item));
       if (state.status === 'connected') void refresh(client);
@@ -138,7 +141,7 @@ export function useShellfox(controlURL?: string) {
       void refresh(client);
     });
     clients.current.set(peer.id, { client, dispose: () => { unsubState(); unsubEvents(); client.stop(); } });
-    setMachines(items => [...items, { peer, client, state: client.getState(), snapshot: null, snapshotConnectionId: null, busyTabIds: {} }]);
+    setMachines(items => [...items, { peer, client, state: client.getState(), snapshot: null, snapshotConnectionId: null, busyTabIds: {}, tabParents: null }]);
     return client;
   }, [refresh]);
 
@@ -282,7 +285,7 @@ export function useShellfox(controlURL?: string) {
     // Stop immediately, including when another save is ahead of this one.
     disconnecting.current.add(peerId); cancelled.current.add(peerId);
     clients.current.get(peerId)?.client.stop();
-    setMachines(items => items.map(item => item.peer.id === peerId ? { ...item, snapshot: null, snapshotConnectionId: null, busyTabIds: {} } : item));
+    setMachines(items => items.map(item => item.peer.id === peerId ? { ...item, snapshot: null, snapshotConnectionId: null, busyTabIds: {}, tabParents: null } : item));
     try {
       await changePreferences(value => ({ ...value, remembered: value.remembered.filter(id => id !== peerId) }));
       if (forget) { clients.current.get(peerId)?.dispose(); clients.current.delete(peerId); if (alive.current) setMachines(items => items.filter(item => item.peer.id !== peerId)); }

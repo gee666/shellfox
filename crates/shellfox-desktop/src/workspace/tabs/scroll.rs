@@ -17,7 +17,10 @@ type LocalViewport = Viewport<SessionId, TabId>;
 pub(super) enum TabFocus {
     Label(TabId),
     Close(TerminalIdentity),
+    ToTop,
+    Up,
     NewTerminal,
+    Tree,
     Files,
     Folder,
 }

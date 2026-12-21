@@ -144,10 +144,20 @@ pub(super) fn filters(listing: Listing, rest: &[&str]) -> Result<Filters> {
 }
 
 pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
+    // `tree` is `list`: both print the tree once a listed tab has a parent.
+    let operation = if operation == "tree" {
+        "list"
+    } else {
+        operation
+    };
     let (valued, booleans): (&[&str], &[&str]) = match operation {
-        "create" => (&["--title", "--profile", "--cwd", "--id"], &["--current"]),
-        "rename" | "reorder" | "open" => (&["--id"], &["--current"]),
-        "list" => (&["--id"], &["--current", "--detached"]),
+        "create" => (
+            &["--title", "--profile", "--cwd", "--id", "--parent"],
+            &["--current", "--subtab"],
+        ),
+        "open" => (&["--id", "--parent"], &["--current"]),
+        "rename" | "reorder" => (&["--id"], &["--current"]),
+        "list" => (&["--id", "--tab"], &["--current", "--detached"]),
         "write" => (&[], &["--stdin", "--take"]),
         "read" => (&["--after", "--generation"], &[]),
         _ => (&[], &[]),
@@ -164,7 +174,7 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
     }
     Ok(match operation {
         "list" if args.has("--detached") => {
-            if args.has("--current") || args.has("--id") {
+            if args.has("--current") || args.has("--id") || args.has("--tab") {
                 return Err(CliError::usage(
                     "--detached lists terminals without a session.",
                 ));
@@ -174,18 +184,20 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
         }
         "list" => {
             args.arity(0, 1)?;
-            let explicit = first.is_some() || args.has("--id");
-            (explicit || args.has("--current"))
-                .then(|| session_target(first, args.text("--id")))
-                .transpose()?
-                .map_or(TerminalOp::List(None), |target| {
-                    TerminalOp::List(Some(target))
-                })
+            TerminalOp::List {
+                session: explicit_session(first, &args)?,
+                tab: args.text("--tab").map(|id| tab(&id)).transpose()?,
+            }
         }
         "create" => {
             args.arity(0, 1)?;
+            let parent = parent(&args)?;
             TerminalOp::Create {
-                session: session_target(first, args.text("--id"))?,
+                session: match parent {
+                    Some(_) => explicit_session(first, &args)?,
+                    None => Some(session_target(first, args.text("--id"))?),
+                },
+                parent,
                 title: args.text("--title"),
                 profile: args.text("--profile").filter(|p| !p.is_empty()),
                 cwd: args.text("--cwd").filter(|c| !c.is_empty()),
@@ -230,9 +242,15 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
         "detach" => TerminalOp::Detach(tab(&args.arity(1, 1)?[0])?),
         "open" => {
             let positional = args.arity(1, 2)?;
+            let session = positional.get(1).map(String::as_str);
+            let parent = args.text("--parent").map(|id| tab(&id)).transpose()?;
             TerminalOp::Open {
                 tab: tab(&positional[0])?,
-                session: session_target(positional.get(1).map(String::as_str), args.text("--id"))?,
+                session: match parent {
+                    Some(_) => explicit_session(session, &args)?,
+                    None => Some(session_target(session, args.text("--id"))?),
+                },
+                parent,
             }
         }
         "write" => {
@@ -267,6 +285,17 @@ pub(super) fn terminals(operation: &str, rest: &[&str]) -> Result<TerminalOp> {
         }
         _ => return Err(CliError::usage("Unknown terminals operation.")),
     })
+}
+
+/// The session a command names with a UUID, `--id` or `--current`, if any.
+fn explicit_session(positional: Option<&str>, args: &Arguments) -> Result<Option<Target>> {
+    let named = positional.is_some() || args.has("--id") || args.has("--current");
+    named
+        .then(|| session_target(positional, args.text("--id")))
+        .transpose()
+}
+fn parent(args: &Arguments) -> Result<Option<Parent>> {
+    Parent::parse(args.text("--parent").as_deref(), args.has("--subtab"))
 }
 
 pub(super) fn path(operation: &str, rest: &[&str]) -> Result<PathOp> {

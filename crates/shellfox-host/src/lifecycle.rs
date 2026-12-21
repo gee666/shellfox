@@ -1,7 +1,7 @@
 use crate::{
     sessions::{ensure_not_prepared, remove_session},
-    storage,
-    tabs::remove_tab,
+    storage::{self, Data},
+    tabs::remove_tabs,
     *,
 };
 
@@ -71,12 +71,19 @@ impl Host {
             )),
         }
     }
+    /// Closes a tab and its subtabs.
     pub fn prepare_close_tab(&self, id: TabId) -> Result<PreparedClose> {
-        self.prepare_close(CloseTarget::Tab(id), None)
+        self.prepare_close(CloseTarget::Subtree(id), None)
     }
-    /// Compare the displayed generation and reserve cleanup under the same lock.
+    /// `prepare_close_tab` for the displayed terminal: compares its generation
+    /// and reserves cleanup under the same lock.
     pub fn prepare_close_terminal(&self, identity: TerminalIdentity) -> Result<PreparedClose> {
-        self.prepare_close(CloseTarget::Tab(identity.tab_id), Some(identity))
+        self.prepare_close(CloseTarget::Subtree(identity.tab_id), Some(identity))
+    }
+    /// Removes only the tab of a terminal whose shell exited; its subtabs move
+    /// up to its parent and keep running.
+    pub fn prepare_close_exited(&self, identity: TerminalIdentity) -> Result<PreparedClose> {
+        self.prepare_close(CloseTarget::Row(identity.tab_id), Some(identity))
     }
     pub fn prepare_delete_session(&self, id: SessionId) -> Result<PreparedClose> {
         self.prepare_close(CloseTarget::Session(id), None)
@@ -88,40 +95,40 @@ impl Host {
     ) -> Result<PreparedClose> {
         let mut inner = self.lock()?;
         let data = storage::read(&inner.db)?;
-        let (tabs, session) = match target {
-            CloseTarget::Tab(id) => (vec![id], data.tab(id)?.session_id),
-            CloseTarget::Session(id) => (data.session(id)?.tabs.iter().map(|t| t.id).collect(), id),
-        };
+        let (tabs, session) = close_scope(&data, &target)?;
         ensure_not_prepared(&inner.registry, &tabs, Some(session))?;
-        let terminals = tabs
-            .iter()
-            .filter_map(|tab_id| {
-                inner
-                    .registry
-                    .live
-                    .get(tab_id)
-                    .map(|generation| TerminalIdentity {
-                        tab_id: *tab_id,
-                        generation: *generation,
-                    })
-            })
-            .collect::<Vec<_>>();
-        if expected.is_some_and(|expected| terminals.as_slice() != [expected]) {
+        let live = &inner.registry.live;
+        if expected.is_some_and(|expected| live.get(&expected.tab_id) != Some(&expected.generation))
+        {
             return Err(Error::new(
                 ErrorCode::Conflict,
                 "Terminal generation is no longer current.",
             ));
         }
+        let terminals = tabs
+            .iter()
+            .filter_map(|tab_id| {
+                live.get(tab_id).map(|generation| TerminalIdentity {
+                    tab_id: *tab_id,
+                    generation: *generation,
+                })
+            })
+            .collect::<Vec<_>>();
         let token = CleanupToken::new();
         inner.registry.pending.insert(
             token,
             PendingClose {
                 target,
                 revision: data.state.revision,
+                tabs: tabs.clone(),
                 terminals: terminals.clone(),
             },
         );
-        Ok(PreparedClose { token, terminals })
+        Ok(PreparedClose {
+            token,
+            tabs,
+            terminals,
+        })
     }
     /// Commit only after EVERY listed identity has completed owned cleanup.
     /// The token is an in-process trusted-adapter capability, never a remote RPC method.
@@ -142,26 +149,21 @@ impl Host {
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "Cleanup token was not found."))?;
         let target = pending.target.clone();
         let revision = pending.revision;
+        let tabs = pending.tabs.clone();
         let terminals = pending.terminals.clone();
         let mut last_ms = inner.registry.last_settlement_ms;
         let snapshot =
             self.update_locked(&mut inner, ChangeReason::Sessions, |data, registry| {
-                if data.state.revision != revision {
+                if data.state.revision != revision || close_scope(data, &target)?.0 != tabs {
                     return Err(Error::new(
                         ErrorCode::Conflict,
                         "Metadata changed during cleanup; prepare a new cleanup token.",
                     ));
                 }
-                let affected = match target {
-                    CloseTarget::Tab(id) => vec![data.tab(id)?.id],
-                    CloseTarget::Session(id) => {
-                        data.session(id)?.tabs.iter().map(|t| t.id).collect()
-                    }
-                };
-                for id in affected {
-                    if let Some(generation) = registry.live.get(&id) {
+                for id in &tabs {
+                    if let Some(generation) = registry.live.get(id) {
                         if !terminals.contains(&TerminalIdentity {
-                            tab_id: id,
+                            tab_id: *id,
                             generation: *generation,
                         }) {
                             return Err(Error::new(
@@ -176,7 +178,9 @@ impl Host {
                     }
                 }
                 match (target, settlement) {
-                    (CloseTarget::Tab(id), None) => remove_tab(data, id)?,
+                    (CloseTarget::Subtree(_) | CloseTarget::Row(_), None) => {
+                        remove_tabs(data, &tabs)?
+                    }
                     (CloseTarget::Session(id), None) => remove_session(data, id),
                     (CloseTarget::Session(id), Some(explicit)) => {
                         last_ms =
@@ -186,7 +190,7 @@ impl Host {
                         activity_store::apply_settlement(session, &mut last_ms, true, explicit)?;
                         data.repair_selection();
                     }
-                    (CloseTarget::Tab(_), Some(_)) => {
+                    (CloseTarget::Subtree(_) | CloseTarget::Row(_), Some(_)) => {
                         return Err(Error::new(
                             ErrorCode::Conflict,
                             "Settlement requires a session cleanup token.",
@@ -208,4 +212,16 @@ impl Host {
             .ok_or_else(|| Error::new(ErrorCode::NotFound, "Cleanup token was not found."))?;
         Ok(())
     }
+}
+
+/// The tabs a close removes, parents before their subtabs, and their session.
+fn close_scope(data: &Data, target: &CloseTarget) -> Result<(Vec<TabId>, SessionId)> {
+    Ok(match *target {
+        CloseTarget::Subtree(id) => {
+            let session = data.session(data.tab(id)?.session_id)?;
+            (session.tab_tree().subtree(id), session.id)
+        }
+        CloseTarget::Row(id) => (vec![id], data.tab(id)?.session_id),
+        CloseTarget::Session(id) => (data.session(id)?.tabs.iter().map(|t| t.id).collect(), id),
+    })
 }

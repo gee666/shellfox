@@ -173,6 +173,7 @@ async fn pending_tab(client: &LocalClient, session: SessionId, cwd: &Path) -> Re
             title: None,
             cwd: Some(cwd.to_string_lossy().into_owned()),
             profile_id: ProfileId::new(if cfg!(windows) { "cmd" } else { "login-shell" })?,
+            parent_id: None,
         },
     });
     let DesktopReply::Snapshot(snapshot) = client.request(&request).await? else {

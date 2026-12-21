@@ -28,6 +28,14 @@ impl RemoteService<'_> {
             .map(|tab| tab.id)
             .collect()
     }
+    /// `getTabParents`: the links between the tabs the snapshot shows.
+    pub(super) fn visible_tab_parents(&self) -> Result<serde_json::Value, AppError> {
+        let saved = self.service.host().snapshot().map_err(host_error)?;
+        let omitted = &self.state.facts.omitted_sessions;
+        let sessions = saved.sessions.iter().filter(|s| !omitted.contains(&s.id));
+        let links = adapter::tab_parents(sessions, &self.private_tabs(&saved));
+        checked(links.map_err(AppError::from)?)
+    }
     pub(super) fn authorize_profiles(&self, command: &RemoteCommand) -> Result<(), AppError> {
         use RemoteCommand::*;
         let (session_id, tab_id, source_operation) = match command {
@@ -74,6 +82,14 @@ impl RemoteService<'_> {
                 ErrorCode::AccessDenied,
                 "Elevated sources remain local-only.",
             ));
+        }
+        if let CloseTab(v) = command {
+            if adapter::subtree_hides_tabs(session, v.tab_id, &private) {
+                return Err(failure(
+                    ErrorCode::AccessDenied,
+                    "This terminal has subtabs that can only be closed on the host.",
+                ));
+            }
         }
         Ok(())
     }

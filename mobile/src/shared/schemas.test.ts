@@ -1,5 +1,7 @@
 import { it, expect } from 'vitest';
-import { nativeEventSchema, pathSchema, requestEnvelopeSchema, requestSchemas, settingsSchema } from './schemas';
+import { nativeEventSchema, pathSchema, requestEnvelopeSchema, requestSchemas, responseSchemas, settingsSchema } from './schemas';
+import { remoteMethods } from './remote-schemas';
+import { rustRemoteMethods } from '../rust-client/remote-adapter';
 import { settings as defaultSettings } from '../session-fixtures';
 it('accepts terminal Ctrl+Space NUL without loosening other fields or input byte bounds', () => {
   const id = 'c36951c8-03f5-49c7-bb11-ad8828044a31';
@@ -78,4 +80,21 @@ it('rejects whitespace-only executable basenames', () => {
 it('rejects oversized observations and unknown fields', () => {
   expect(nativeEventSchema.safeParse({type:'observations',items:new Array(1001).fill({})}).success).toBe(false);
   expect(nativeEventSchema.safeParse({type:'unavailable',error:{code:'NATIVE_UNAVAILABLE',message:'Failed',retryable:true},token:'secret'}).success).toBe(false);
+});
+it('reads subtab links strictly and adds a subtab only by parent ID', () => {
+  const [session, tab, parent] = ['c36951c8-03f5-49c7-bb11-ad8828044a31', 'c36951c8-03f5-49c7-bb11-ad8828044a32', 'c36951c8-03f5-49c7-bb11-ad8828044a33'];
+  expect(requestSchemas.getTabParents.safeParse({}).success).toBe(true);
+  expect(requestSchemas.getTabParents.safeParse({ sessionId: session }).success).toBe(false);
+  const links = (tabs: unknown) => responseSchemas.getTabParents.safeParse({ ok: true, value: { tabs } }).success;
+  expect(links([])).toBe(true);
+  expect(links([{ tabId: tab, parentId: parent }])).toBe(true);
+  expect(links([{ tabId: tab, parentId: tab }])).toBe(false);
+  expect(links([{ tabId: tab, parentId: parent }, { tabId: tab, parentId: session }])).toBe(false);
+  expect(links([{ tabId: tab, parentId: 'parent' }])).toBe(false);
+  expect(links([{ tabId: tab, parentId: parent, depth: 1 }])).toBe(false);
+  expect(responseSchemas.getTabParents.safeParse({ ok: true, value: { tabs: [], sessions: [] } }).success).toBe(false);
+  expect(requestSchemas.addTab.safeParse({ sessionId: session, parentId: parent }).success).toBe(true);
+  expect(requestSchemas.addTab.safeParse({ sessionId: session, parentId: 'parent' }).success).toBe(false);
+  expect(remoteMethods).toContain('getTabParents');
+  expect(rustRemoteMethods).toContain('getTabParents');
 });

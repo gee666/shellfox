@@ -71,6 +71,17 @@ mod tests {
     }
 
     #[test]
+    fn a_level_move_swaps_sibling_slots_and_keeps_other_levels_in_place() {
+        // 1 and 4 are siblings; 2 and 3 are subtabs of 1, on another level.
+        let level = [(1, true), (2, false), (3, false), (4, true)];
+        assert_eq!(
+            move_tab_by(level.into_iter(), 4, -1),
+            Some(vec![4, 2, 3, 1])
+        );
+        assert_eq!(move_tab(level.into_iter(), 1, 4), Some(vec![4, 2, 3, 1]));
+    }
+
+    #[test]
     fn rejects_noop_removed_or_hidden_endpoints() {
         let tabs = [(1, true), (2, false), (3, true)];
         for (source, target) in [(1, 1), (2, 3), (1, 2), (4, 3), (1, 4)] {

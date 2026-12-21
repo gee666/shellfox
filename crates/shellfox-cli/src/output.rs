@@ -61,6 +61,14 @@ impl CliError {
     pub fn app(error: shellfox_protocol::AppError) -> anyhow::Error {
         Self::from_app(error).into()
     }
+    /// The wire error behind this failure, when its code is a wire code.
+    pub fn app_error(&self) -> Option<shellfox_protocol::AppError> {
+        Some(shellfox_protocol::AppError {
+            code: serde_json::from_value(serde_json::Value::from(self.code.as_ref())).ok()?,
+            message: self.message.clone(),
+            retryable: self.retryable,
+        })
+    }
     fn from_app(error: shellfox_protocol::AppError) -> Self {
         let code = serde_json::to_value(error.code)
             .ok()

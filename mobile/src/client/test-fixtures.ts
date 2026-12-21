@@ -37,9 +37,11 @@ export class TestTransport implements NativeRemoteTransport {
   readonly polls: ReturnType<typeof deferred<string>>[] = [];
   pair: () => Promise<string> = async () => JSON.stringify(success({ paired: true, terminalControl: 'exclusive-v1' }));
   operation: (body: string) => Promise<string> = async () => JSON.stringify(success({ cwd: '/home/work' }));
+  /** Answers getTabParents apart from `operation`, as a host with no subtabs. */
+  tabParents: () => Promise<string> = async () => JSON.stringify(success({ tabs: [] }));
   readonly request = vi.fn(async (_peerId: string, path: RemotePath, body: string): Promise<string> => {
     if (path === '/v1/pair') return this.pair();
-    if (path === '/v1/request') return this.operation(body);
+    if (path === '/v1/request') return JSON.parse(body).method === 'getTabParents' ? this.tabParents() : this.operation(body);
     if (path === '/v1/disconnect') return JSON.stringify(success({ disconnected: true }));
     const poll = deferred<string>(); this.polls.push(poll); return poll.promise;
   });

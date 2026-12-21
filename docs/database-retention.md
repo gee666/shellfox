@@ -14,7 +14,7 @@ The database has no commands, terminal output, scrollback or screen contents. Th
 
 ## What gets removed
 
-Closing a tab removes its row once the host has confirmed that the tab's processes are gone. A tab whose shell exits on its own is removed the same way. A tab whose shell failed to start keeps its error, and an automation tab keeps its result. A session whose last tab is removed stays. Deleting a session needs confirmation (`--yes` in the CLI). The host closes its terminals and removes the session and its tabs only after every close is confirmed. If a close fails, the session stays, and terminals that haven't closed keep running.
+Closing a tab removes its row and its subtabs' rows once the host has confirmed that all their processes are gone. A tab whose shell exits on its own is removed the same way, but only that row: its subtabs move up to its parent. A tab whose shell failed to start keeps its error, and an automation tab keeps its result. A session whose last tab is removed stays. Deleting a session needs confirmation (`--yes` in the CLI). The host closes its terminals and removes the session and its tabs only after every close is confirmed. If a close fails, the session stays, and terminals that haven't closed keep running.
 
 Settling closes every terminal in the session without confirmation. Once all stops are confirmed, the host removes the tabs and records the settled time in one transaction. The session keeps its ID, name, folder, environment and pin. Unsettling clears the settled time without restarting terminals.
 

@@ -159,6 +159,7 @@ impl RemoteService<'_> {
                     .map_err(AppError::from)?;
                 checked(snapshot)
             }
+            GetTabParents(_) => self.visible_tab_parents(),
             GetTerminalProfiles(_) => {
                 let mut profiles = self
                     .state

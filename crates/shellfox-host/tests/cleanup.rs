@@ -35,6 +35,7 @@ fn commit_requires_every_current_generation_to_be_confirmed_stopped() {
                 title: None,
                 cwd: None,
                 profile_id: ProfileId::default(),
+                parent_id: None,
             },
         )
         .unwrap();

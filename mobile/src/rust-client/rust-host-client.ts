@@ -29,7 +29,7 @@ interface Run {
 const allowedMethod = z.enum(rustRemoteMethods);
 /** Reads with no host side effect. Identical ones in flight share a request. */
 const sharedReads = new Set<z.infer<typeof allowedMethod>>([
-  'getSnapshot', 'getTerminalProfiles', 'getHomeDirectory', 'getUploadDeleteHours', 'getSessionStats',
+  'getSnapshot', 'getTabParents', 'getTerminalProfiles', 'getHomeDirectory', 'getUploadDeleteHours', 'getSessionStats',
   'listFiles', 'readFile', 'readFileAsset', 'completeDirectory', 'resolveDirectory', 'resolveFileLink',
 ]);
 

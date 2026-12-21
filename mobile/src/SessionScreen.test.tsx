@@ -13,6 +13,7 @@ import type { MenuConfig } from './ActionMenu';
 import type { TerminalViewState } from './terminal/terminal-view-props';
 import { TerminalOperationError } from './terminal/errors';
 import { SessionScreen, type SessionControlIntent } from './SessionScreen';
+import { LastViewed } from './tab-levels';
 
 type NativeProps = {
   children?: ReactNode; accessibilityLabel?: string; accessibilityRole?: string; disabled?: boolean;
@@ -50,7 +51,7 @@ function setup(connected = true, item: SessionDto = session(), remembered: strin
   let machine: MachineView = {
     peer: { id: 'host', hostname: 'workstation', online: true, addresses: ['100.64.0.2'] },
     client, state: { ...client.getState(), status: connected ? 'connected' : 'disconnected', connectionId: 'test' },
-    snapshot: snapshot([item]), snapshotConnectionId: 'test', busyTabIds: item.tabs[0] ? { [item.tabs[0].id]: true } : {},
+    snapshot: snapshot([item]), snapshotConnectionId: 'test', busyTabIds: item.tabs[0] ? { [item.tabs[0].id]: true } : {}, tabParents: null,
   };
   let model: ShellfoxModel = {
     ready: true, loading: false, network: { status: 'online', loginUrl: null, error: null }, peers: [], machines: [machine],
@@ -59,7 +60,7 @@ function setup(connected = true, item: SessionDto = session(), remembered: strin
     login: vi.fn(), logout: vi.fn(), renameDevice: vi.fn(), refresh: vi.fn(), retryStart: vi.fn(),
   };
   const captured = vi.fn(), openFiles = vi.fn();
-  const ui = () => <SessionScreen openFiles={openFiles} onControlIntentCaptured={captured} controlIntent={controlIntent} machine={machine} sessionId={item.id} model={model} back={vi.fn()} prompt={vi.fn()} />;
+  const ui = () => <SessionScreen openFiles={openFiles} onControlIntentCaptured={captured} controlIntent={controlIntent} machine={machine} sessionId={item.id} model={model} lastViewed={new LastViewed()} back={vi.fn()} prompt={vi.fn()} />;
   const view = render(ui());
   const update = (changes: Partial<MachineView>) => {
     machine = { ...machine, ...changes }; model = { ...model, machines: [machine] }; view.rerender(ui());

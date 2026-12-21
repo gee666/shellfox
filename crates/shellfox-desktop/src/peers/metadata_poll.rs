@@ -93,7 +93,7 @@ impl Root {
             self.peer_ui.metadata_polls.insert(cycle.peer.clone(), None);
             cx.spawn_in(window, async move |root, cx| {
                 let started = Instant::now();
-                let result = api.snapshot().await;
+                let result = api.catalog().await;
                 let _ = root.update_in(cx, |root, _, cx| {
                     root.peer_ui.metadata_polls.remove(&cycle.peer);
                     if !root.peers.current(&cycle) {
@@ -103,12 +103,12 @@ impl Root {
                         return;
                     }
                     match result {
-                        Ok(snapshot) => {
+                        Ok(peer_catalog) => {
                             root.peer_ui.catalog_reads.insert(
                                 cycle.peer.clone(),
                                 CatalogRead::new(cycle.generation, catalog, started),
                             );
-                            if root.peers.catalog(&cycle, snapshot) {
+                            if root.peers.catalog(&cycle, peer_catalog) {
                                 root.reconcile_peer_file_catalog(&cycle.peer, cx);
                             }
                         }

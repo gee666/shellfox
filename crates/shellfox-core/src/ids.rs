@@ -57,6 +57,10 @@ id!(TabId);
 id!(Generation);
 id!(CleanupToken);
 
+/// The profile of read-only automation replay tabs. They stay top-level and
+/// never have subtabs.
+pub const AUTOMATION_PROFILE_ID: &str = "automation-pipe";
+
 /// Opaque profile metadata, not permission to execute a path or command.
 /// Availability and executable selection belong to the trusted terminal adapter.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -70,6 +74,9 @@ impl ProfileId {
     }
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+    pub fn is_automation(&self) -> bool {
+        self.0 == AUTOMATION_PROFILE_ID
     }
 }
 impl Default for ProfileId {

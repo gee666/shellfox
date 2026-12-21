@@ -86,6 +86,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("eye", include_bytes!("../assets/icons/eye.svg")),
     ("eye-off", include_bytes!("../assets/icons/eye-off.svg")),
     ("folder", include_bytes!("../assets/icons/folder.svg")),
+    ("tabs-tree", include_bytes!("../assets/icons/tabs-tree.svg")),
     ("pin", include_bytes!("../assets/icons/pin.svg")),
     ("settle", include_bytes!("../assets/icons/settle.svg")),
     ("unsettle", include_bytes!("../assets/icons/unsettle.svg")),

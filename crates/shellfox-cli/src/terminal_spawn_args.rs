@@ -1,19 +1,24 @@
 //! Grammar for `terminals start|run|wait`: options and an optional session
 //! first, then `--` and the program with its literal arguments.
-use crate::{manager_args::Target, output::CliError};
+use crate::{
+    manager_args::{Parent, Target},
+    output::CliError,
+};
 use anyhow::Result;
 use shellfox_core::{EnvVar, ProfileId, SessionId, TabId};
 use shellfox_service::local_api::{SpawnTerminal, TerminalCommand};
 use std::time::Duration;
 
-pub const START_USAGE: &str = "Usage: shellfox terminals start [SESSION_UUID|--current|--id UUID] [--cwd PATH] [--title TEXT] [--profile ID] [--env NAME[=VALUE]]... [-- PROGRAM [ARG...]]";
-pub const RUN_USAGE: &str = "Usage: shellfox terminals run [SESSION_UUID|--current|--id UUID] [--cwd PATH] [--title TEXT] [--env NAME[=VALUE]]... -- PROGRAM [ARG...]";
+pub const START_USAGE: &str = "Usage: shellfox terminals start [SESSION_UUID|--current|--id UUID] [--parent TERMINAL_UUID|--subtab] [--cwd PATH] [--title TEXT] [--profile ID] [--env NAME[=VALUE]]... [-- PROGRAM [ARG...]]";
+pub const RUN_USAGE: &str = "Usage: shellfox terminals run [SESSION_UUID|--current|--id UUID] [--parent TERMINAL_UUID|--subtab] [--cwd PATH] [--title TEXT] [--env NAME[=VALUE]]... -- PROGRAM [ARG...]";
 pub const WAIT_USAGE: &str = "Usage: shellfox terminals wait TERMINAL_UUID [--timeout SECONDS]";
 
-/// A terminal to start. No session starts it detached.
+/// A terminal to start. No session and no parent start it detached.
 #[derive(PartialEq)]
 pub struct Spawn {
+    /// None with a parent takes the parent's session.
     pub session: Option<Target>,
+    pub parent: Option<Parent>,
     /// Its `session_id` is filled in once `session` is resolved.
     pub input: SpawnTerminal,
 }
@@ -50,7 +55,8 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
         None => (words, None),
     };
     let mut session = None;
-    let mut current = false;
+    let (mut current, mut subtab) = (false, false);
+    let mut parent = None;
     let (mut cwd, mut title, mut profile) = (None, None, None);
     let mut env = Vec::new();
     let mut index = 0;
@@ -68,14 +74,19 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
             Some((flag, value)) => (flag, Some(value)),
             None => (word, None),
         };
-        if flag == "--current" {
-            if inline.is_some() || current {
+        if flag == "--current" || flag == "--subtab" {
+            let seen = if flag == "--current" {
+                &mut current
+            } else {
+                &mut subtab
+            };
+            if inline.is_some() || *seen {
                 return Err(usage());
             }
-            current = true;
+            *seen = true;
             continue;
         }
-        let valued = ["--env", "--id", "--cwd", "--title"];
+        let valued = ["--env", "--id", "--cwd", "--title", "--parent"];
         if !valued.contains(&flag) && (run || flag != "--profile") {
             return Err(CliError::usage(format!("Unknown option: {flag}")));
         }
@@ -102,6 +113,7 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
                 session = Some(session_id(value)?);
                 continue;
             }
+            "--parent" => &mut parent,
             "--cwd" => &mut cwd,
             "--title" => &mut title,
             _ => &mut profile,
@@ -127,6 +139,7 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
     if current && session.is_some() {
         return Err(CliError::usage("Choose --current or one session UUID."));
     }
+    let parent = Parent::parse(parent.as_deref(), subtab)?;
     let session = match session {
         Some(id) => Some(Target::Id(id)),
         None => current.then_some(Target::Current),
@@ -142,6 +155,7 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
     }
     let input = SpawnTerminal {
         session_id: None,
+        parent_tab_id: None,
         title,
         cwd,
         profile_id,
@@ -150,7 +164,11 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
     };
     shellfox_protocol::Validate::validate(&input)
         .map_err(|_| CliError::usage("Invalid program, argument or environment variable."))?;
-    Ok(Spawn { session, input })
+    Ok(Spawn {
+        session,
+        parent,
+        input,
+    })
 }
 
 /// `NAME=VALUE`, or `NAME` to pass on this shell's value.
@@ -224,100 +242,5 @@ fn parse_wait(words: &[&str]) -> Result<Follow> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn usage(words: &[&str], run: bool) -> String {
-        let error = parse_spawn(words, run).expect_err("usage error");
-        error
-            .downcast_ref::<CliError>()
-            .expect("CliError")
-            .message
-            .clone()
-    }
-
-    #[test]
-    fn the_program_and_its_arguments_stay_literal() {
-        let spawn = parse_spawn(
-            &[
-                "--env",
-                "A=1",
-                "--env=B=x=y",
-                "--",
-                "node",
-                "",
-                "a b",
-                "--json",
-                "--",
-            ],
-            true,
-        )
-        .unwrap();
-        assert_eq!(spawn.session, None);
-        let command = spawn.input.command.unwrap();
-        assert_eq!(command.program, "node");
-        assert_eq!(command.args, ["", "a b", "--json", "--"]);
-        let env: Vec<_> = spawn
-            .input
-            .env
-            .iter()
-            .map(|v| (v.name.as_str(), v.value.as_str()))
-            .collect();
-        assert_eq!(env, [("A", "1"), ("B", "x=y")]);
-        assert!(
-            !format!("{:?}", parse_spawn(&["--env", "S=secret"], false).unwrap())
-                .contains("secret")
-        );
-    }
-
-    #[test]
-    fn a_session_is_optional_and_named_once() {
-        let id = "67e55044-10b1-426f-9247-bb680e5fe0c8";
-        let spawn = parse_spawn(&[id, "--title", "worker"], false).unwrap();
-        assert_eq!(spawn.session, Some(Target::Id(id.parse().unwrap())));
-        assert_eq!(spawn.input.title.as_deref(), Some("worker"));
-        let spawn = parse_spawn(&["--current"], false).unwrap();
-        assert_eq!(spawn.session, Some(Target::Current));
-        assert!(parse_spawn(&[id, "--id", id], false).is_err());
-        assert!(parse_spawn(&[id, "--current"], false).is_err());
-        assert!(parse_spawn(&[id, id], false).is_err());
-    }
-
-    #[test]
-    fn invalid_combinations_are_usage_errors() {
-        assert!(usage(&[], true).starts_with("Usage: shellfox terminals run"));
-        assert!(usage(&["--"], true).starts_with("Usage: shellfox terminals run"));
-        assert_eq!(
-            usage(&["--title", "a", "--title", "b"], false),
-            "Duplicate option: --title"
-        );
-        assert_eq!(usage(&["--nope"], false), "Unknown option: --nope");
-        assert_eq!(
-            usage(&["--profile", "cmd", "--", "x"], true),
-            "Unknown option: --profile"
-        );
-        assert!(usage(&["--profile", "cmd", "--", "x"], false).starts_with("--profile"));
-        assert_eq!(
-            usage(&["--env", "=1"], false),
-            "--env requires NAME=VALUE or NAME."
-        );
-        assert!(usage(&["--env", "SHELLFOX_SURELY_UNSET_9"], false).contains("is not set"));
-        assert_eq!(usage(&["--cwd"], false), "Missing value for --cwd");
-    }
-
-    #[test]
-    fn wait_takes_one_terminal_and_an_optional_timeout() {
-        let id = "67e55044-10b1-426f-9247-bb680e5fe0c8";
-        assert_eq!(
-            parse_follow("wait", &[id, "--timeout", "1.5"]).unwrap(),
-            Follow::Wait {
-                tab: id.parse().unwrap(),
-                timeout: Some(Duration::from_millis(1500)),
-            }
-        );
-        assert!(parse_follow("wait", &[]).is_err());
-        assert!(parse_follow("wait", &[id, id]).is_err());
-        assert!(parse_follow("wait", &[id, "--timeout", "-1"]).is_err());
-        assert!(parse_follow("wait", &[id, "--timeout=1", "--timeout=2"]).is_err());
-    }
-}
+#[path = "terminal_spawn_args_tests.rs"]
+mod tests;

@@ -33,6 +33,7 @@ fn source(creation: bool, observation: Option<Observation>) -> SourceFacts {
                 use_process_title: false,
                 cwd: "C:\\fixture".into(),
                 ordinal: 0,
+                parent_id: None,
                 created_at: "2026-01-01T00:00:00.000Z".into(),
                 profile_id: ProfileId::new("cmd").unwrap(),
                 wsl_launch: None,

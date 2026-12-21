@@ -1,31 +1,49 @@
 //! `terminals` commands: metadata calls, and one-shot writes that never start a shell.
 use super::*;
-use crate::manager_local_terminal::controlled_elsewhere;
+use crate::{manager_local_terminal::controlled_elsewhere, node_run::can_confirm};
 
 pub(super) async fn terminals(host: &Host<'_>, op: TerminalOp, options: &Options) -> Result<Value> {
     Ok(match op {
-        TerminalOp::List(None) => tabs(
-            snapshot(host).await?["sessions"]
-                .as_array()
-                .map_or(&[][..], Vec::as_slice),
-        ),
-        TerminalOp::List(Some(target)) => {
-            let explicit = matches!(target, Target::Id(_));
-            let id = session_id(host, target).await?;
-            match find_session(&snapshot(host).await?, id) {
-                Ok(session) => session["tabs"].clone(),
-                Err(_) if !explicit => json!([]),
-                Err(error) => return Err(error),
-            }
+        TerminalOp::List { session, tab } => {
+            let listed = match session {
+                None => tabs(
+                    snapshot(host).await?["sessions"]
+                        .as_array()
+                        .map_or(&[][..], Vec::as_slice),
+                ),
+                Some(target) => {
+                    let explicit = matches!(target, Target::Id(_));
+                    let id = session_id(host, target).await?;
+                    match find_session(&snapshot(host).await?, id) {
+                        Ok(session) => session["tabs"].clone(),
+                        Err(_) if !explicit => json!([]),
+                        Err(error) => return Err(error),
+                    }
+                }
+            };
+            crate::subtabs::list(host, listed, tab).await?
         }
         TerminalOp::Create {
             session,
+            parent,
             title,
             profile,
             cwd,
         } => {
-            let id = session_id(host, session).await?;
+            let (id, parent) = match parent {
+                Some(parent) => {
+                    let (id, parent) = crate::subtabs::place(host, session, parent).await?;
+                    (id, Some(parent))
+                }
+                None => (
+                    session_id(host, session.unwrap_or(Target::Current)).await?,
+                    None,
+                ),
+            };
             let mut payload = json!({ "sessionId": id });
+            if let Some(parent) = parent {
+                payload["parentId"] = json!(parent);
+            }
             if let Some(title) = title {
                 payload["title"] = json!(title);
             }
@@ -61,7 +79,19 @@ pub(super) async fn terminals(host: &Host<'_>, op: TerminalOp, options: &Options
             .await?
         }
         TerminalOp::Close(tab) => {
-            confirm(options.json, options.yes, &format!("Close terminal {tab}"))?;
+            if !options.yes {
+                can_confirm(options.json, &format!("Close terminal {tab}"))?;
+                // The close takes every subtab with it. Without the links the
+                // prompt just leaves out the count.
+                let links = crate::subtabs::links(host).await.ok().flatten();
+                let count = links.map_or(0, |links| crate::subtabs::descendants(&links, tab));
+                let what = match count {
+                    0 => format!("Close terminal {tab}"),
+                    1 => format!("Close terminal {tab} and its subtab"),
+                    count => format!("Close terminal {tab} and its {count} subtabs"),
+                };
+                confirm(options.json, false, &what)?;
+            }
             if let Host::Local(local) = host {
                 return local.close_tab(tab, None).await;
             }
@@ -74,10 +104,12 @@ pub(super) async fn terminals(host: &Host<'_>, op: TerminalOp, options: &Options
         }
         TerminalOp::Read(input) => host.call(Call::ReadTerminal(input)).await?,
         TerminalOp::Start(spawn) => json!(crate::terminal_run::start(host, *spawn).await?),
-        TerminalOp::Open { tab, session } => {
-            json!(crate::terminal_run::place(host, tab, Some(session)).await?)
-        }
-        TerminalOp::Detach(tab) => json!(crate::terminal_run::place(host, tab, None).await?),
+        TerminalOp::Open {
+            tab,
+            session,
+            parent,
+        } => json!(crate::terminal_run::open(host, tab, session, parent).await?),
+        TerminalOp::Detach(tab) => json!(crate::terminal_run::detach(host, tab).await?),
         TerminalOp::ListDetached => json!(crate::terminal_run::detached(host).await?),
         TerminalOp::Write { tab, data, take } => {
             let data = match data {

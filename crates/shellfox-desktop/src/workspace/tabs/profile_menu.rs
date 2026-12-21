@@ -3,13 +3,15 @@ mod semantics;
 use gpui::{
     AnyElement, Context, FocusHandle, Pixels, Point, TextStyle, Window, div, prelude::*, px,
 };
-use shellfox_core::{AddTab, ProfileId, SessionId};
+use shellfox_core::{AddTab, ProfileId, SessionId, TabId};
 use shellfox_host::HostRequest;
 use shellfox_service::native::NativeAction;
 
 pub(crate) struct ProfileMenu {
     position: Point<Pixels>,
     session: SessionId,
+    /// The level the menu was opened on; its new tab joins it.
+    parent: Option<TabId>,
     epoch: u64,
     focus: FocusHandle,
     choices: Vec<Choice>,
@@ -47,6 +49,9 @@ impl Root {
             return;
         };
         let epoch = self.workspace.navigation.epoch();
+        let parent = self
+            .local_tree_model(cx)
+            .and_then(|model| model.level().parent);
         let choices: Vec<_> = self
             .workspace
             .profiles
@@ -72,6 +77,7 @@ impl Root {
         self.tabs.profile_menu = Some(ProfileMenu {
             position,
             session,
+            parent,
             epoch,
             focus,
             choices,
@@ -118,7 +124,7 @@ impl Root {
         {
             return;
         }
-        let (id, session) = (choice.id.clone(), menu.session);
+        let (id, session, parent) = (choice.id.clone(), menu.session, menu.parent);
         self.dismiss_profile_menu(window, cx);
         if let Ok(profile_id) = ProfileId::new(id) {
             self.submit_native(
@@ -128,6 +134,7 @@ impl Root {
                         title: None,
                         cwd: None,
                         profile_id,
+                        parent_id: parent,
                     },
                 }),
                 AfterAction::NewTab,

@@ -2,9 +2,9 @@
 use anyhow::{Result, anyhow};
 use shellfox_client::{Client, ClientState, ConnectionStatus};
 use shellfox_protocol::{
-    AuthenticatedPeerId, ClientId, Disconnected, Endpoint, GetSnapshot, ManagerSnapshot,
-    OutboundTransport, PairResponse, PollResponse, Reply, Request, RequestLimits, TransportError,
-    TransportFuture,
+    AuthenticatedPeerId, ClientId, Disconnected, Endpoint, GetSnapshot, GetTabParents,
+    ManagerSnapshot, OutboundTransport, PairResponse, PollResponse, Reply, Request, RequestLimits,
+    TabParent, TabParents, TransportError, TransportFuture,
 };
 use std::{future::Future, sync::Arc};
 
@@ -80,6 +80,16 @@ impl V1Binding {
         let connection = self.state().connection_id;
         snapshot(
             self.v1_reply_with_connection(connection, &GetSnapshot {})
+                .await?,
+        )
+    }
+
+    /// The host's subtab links; None when the host predates subtabs. Any
+    /// other failure is an error.
+    pub async fn v1_tab_parents(&self) -> Result<Option<Vec<TabParent>>> {
+        let connection = self.state().connection_id;
+        tab_parents(
+            self.v1_reply_with_connection(connection, &GetTabParents {})
                 .await?,
         )
     }
@@ -162,6 +172,14 @@ fn snapshot(reply: Reply<ManagerSnapshot>) -> Result<ManagerSnapshot> {
     }
 }
 
+fn tab_parents(reply: Reply<TabParents>) -> Result<Option<Vec<TabParent>>> {
+    match reply {
+        Reply::Success(parents) => Ok(Some(parents.tabs)),
+        Reply::Failure(error) if shellfox_client::predates_subtabs(&error) => Ok(None),
+        Reply::Failure(error) => Err(anyhow!(error.message)),
+    }
+}
+
 fn value<T>(reply: Reply<T>) -> Result<T> {
     match reply {
         Reply::Success(value) => Ok(value),
@@ -203,6 +221,24 @@ mod snapshot_tests {
             message: "Facts changed during collection.".into(),
             retryable: true,
         })
+    }
+
+    #[test]
+    fn only_an_old_host_reads_as_no_links() {
+        let parents = |code, retryable| {
+            tab_parents(Reply::Failure(AppError {
+                code,
+                message: "Invalid or bounded remote request.".into(),
+                retryable,
+            }))
+        };
+        assert!(parents(ErrorCode::Unsupported, false).unwrap().is_none());
+        assert!(parents(ErrorCode::Validation, false).unwrap().is_none());
+        assert!(parents(ErrorCode::Validation, true).is_err());
+        assert!(parents(ErrorCode::NotFound, false).is_err());
+        assert!(parents(ErrorCode::TargetLost, true).is_err());
+        let links = tab_parents(Reply::Success(TabParents { tabs: vec![] })).unwrap();
+        assert_eq!(links, Some(vec![]));
     }
 
     #[test]

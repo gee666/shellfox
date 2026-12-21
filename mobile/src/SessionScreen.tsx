@@ -1,23 +1,26 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuid } from 'uuid';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import type { TabDto } from './shared/contracts';
-import { isAutomationView, isViewableTab } from './shared/terminal-view';
+import { isAutomationView } from './shared/terminal-view';
 import type { MachineView, ShellfoxModel } from './useShellfox';
 import { Button, Note, useUi } from './ui';
 import type { PromptConfig } from './Prompt';
 import { TerminalView } from './terminal/TerminalView';
 import { ActionMenu, type MenuConfig } from './ActionMenu';
-import { tabDot } from './shared/terminal-status';
 import { StatusIndicator } from './StatusIndicator';
 import { ConnectionStatus } from './ConnectionStatus';
 import { TerminalOperationError } from './terminal/errors';
 import type { TerminalViewState } from './terminal/terminal-view-props';
 import { isConnectionFailure } from './connection-status';
-import { RemoteClientError } from './client/protocol';
 import { FolderButton } from './FileTransferBar';
+import { FileIconButton } from './FileIconButton';
 import type { FileOpenRequest } from './file-browser-types';
 import { SwipeView } from './SwipeView';
+import { sessionTabTree, useTabSelection, type LastViewed } from './tab-levels';
+import { tabActions } from './tab-actions';
+import { TabStrip, type TabViewProps } from './TabStrip';
+import { TabTreeSheet } from './TabTreeSheet';
 
 export interface SessionControlIntent { id: string; connectionId: string | null }
 interface FocusIntent extends SessionControlIntent { tabId?: string; generation?: TabDto['generation'] }
@@ -28,6 +31,7 @@ export function SessionScreen({
   onControlIntentCaptured,
   sessionId,
   model,
+  lastViewed,
   back,
   prompt,
   openFiles,
@@ -37,6 +41,8 @@ export function SessionScreen({
   onControlIntentCaptured?: (id: string) => void;
   sessionId: string;
   model: ShellfoxModel;
+  /** Shared by every session screen, so a level remembers its last tab across visits. */
+  lastViewed: LastViewed;
   back: () => void;
   prompt: (value: PromptConfig) => void;
   openFiles: (request: { sessionId: string; tabId?: string; openRequest?: FileOpenRequest }, resume?: boolean) => void;
@@ -45,10 +51,15 @@ export function SessionScreen({
   const metadataCurrent = machine.snapshotConnectionId === machine.state.connectionId;
   const session = machine.snapshot?.sessions.find((item) => item.id === sessionId);
   const tabs = session?.tabs ?? [];
-  const [selected, setSelected] = useState<string | null>(null);
+  const tabParents = machine.tabParents;
+  const subtabs = tabParents !== null;
+  const tree = useMemo(() => sessionTabTree(tabs, tabParents), [tabs, tabParents]);
+  const byId = useMemo(() => new Map(tabs.map(tab => [tab.id, tab])), [tabs]);
+  const [activeId, setSelected] = useTabSelection(tree);
   const [menu, setMenu] = useState<MenuConfig | null>(null);
-  const active =
-    tabs.find((tab) => tab.id === selected) ?? tabs.find(isViewableTab) ?? tabs[0];
+  const [treeOpen, setTreeOpen] = useState(false);
+  // With no viewable tab left, the first one still explains why nothing is shown.
+  const active = (activeId === null ? undefined : byId.get(activeId)) ?? tabs[0];
   const [focusIntent, setFocusIntent] = useState<FocusIntent | null>(() => controlIntent
     ? { ...controlIntent, ...(metadataCurrent && active ? { tabId: active.id, generation: active.generation } : {}) } : null);
   useEffect(() => {
@@ -99,93 +110,40 @@ export function SessionScreen({
   const run = (operation: () => Promise<void>) => {
     void operation().catch(model.report);
   };
-  const manageTab = (tab: TabDto) => {
-    const index = tabs.findIndex((item) => item.id === tab.id);
-    const move = (offset: number) =>
-      run(async () => {
-        const order = tabs.map((item) => item.id);
-        const target = index + offset;
-        if (index < 0 || target < 0 || target >= order.length) return;
-        [order[index], order[target]] = [order[target], order[index]];
-        const result = await client.request('reorderTabs', { sessionId, tabIds: order });
-        if (!result.ok) throw new Error(result.error.message);
-        await model.refresh(client);
-      });
-    setMenu({
-      title: tab.title,
-      detail: tab.cwd,
-      actions: [
-        {
-          title: 'Rename',
-          action: () =>
-            prompt({
-              title: 'Rename terminal',
-              label: 'Name',
-              initial: tab.title,
-              submit: async (title) => {
-                const result = await client.request('renameTab', { sessionId, tabId: tab.id, title });
-                if (!result.ok) throw new Error(result.error.message);
-                await model.refresh(client);
-              },
-            }),
-        },
-        ...(index > 0 ? [{ title: 'Move left', action: () => move(-1) }] : []),
-        ...(index >= 0 && index < tabs.length - 1 ? [{ title: 'Move right', action: () => move(1) }] : []),
-        {
-          title: 'Close terminal...',
-          danger: true,
-          action: () =>
-            Alert.alert(
-              'Close remote terminal?',
-              'This terminates the shell and its processes on the host.',
-              [
-                { text: 'Cancel', style: 'cancel' },
-                {
-                  text: 'Close terminal',
-                  style: 'destructive',
-                  onPress: () =>
-                    run(async () => {
-                      if (!tab.generation)
-                        throw new Error('Terminal identity is unavailable. Reconnect first.');
-                      const result = await client.request('closeTab', {
-                        tabId: tab.id,
-                        generation: tab.generation,
-                      });
-                      if (!result.ok) throw new Error(result.error.message);
-                      await model.refresh(client);
-                    }),
-                },
-              ],
-            ),
-        },
-      ],
-    });
+  const select = (id: string) => {
+    const tab = byId.get(id);
+    setSelected(id);
+    setTreeOpen(false);
+    if (tab) setFocusIntent({ id: uuid(), connectionId: machine.state.connectionId, tabId: tab.id, generation: tab.generation });
   };
-  const add = (profileId?: string) =>
-    run(async () => {
-      const previous = new Set(tabs.map(tab => tab.id));
-      const added = await client.request('addTab', { sessionId, ...(profileId ? { profileId } : {}) });
-      if (!added.ok) throw new RemoteClientError(added.error);
-      const created = added.value.tabs.find(tab => !previous.has(tab.id) && tab.lifecycle !== 'closed');
-      await model.refresh(client);
-      if (created) setSelected(created.id);
-    });
-  const chooseProfile = () =>
-    run(async () => {
-      const result = await client.request('getTerminalProfiles', {});
-      if (!result.ok) throw new RemoteClientError(result.error);
-      const profiles = result.value.profiles.filter(profile => profile.available && !profile.elevation);
-      setMenu({
-        title: 'New terminal',
-        detail: 'Choose a shell on the host.',
-        actions: profiles.map(profile => ({ title: profile.label, action: () => add(profile.id) })),
-      });
-    });
+  const scope = `${machine.peer.id}
+${sessionId}`;
+  useEffect(() => { if (activeId !== null) lastViewed.remember(scope, tree, activeId); }, [lastViewed, scope, tree, activeId]);
+  const enter = (parent: string) => {
+    const child = lastViewed.child(scope, tree, parent);
+    if (child !== null) select(child);
+  };
+  const actions = tabActions({
+    client, sessionId, tabs, tree, subtabs, run, prompt, select, enter,
+    refresh: () => model.refresh(client), showMenu: setMenu,
+  });
+  const menuFor = (build: (tab: TabDto) => MenuConfig) => (id: string) => {
+    const tab = byId.get(id);
+    setTreeOpen(false);
+    if (tab) setMenu(build(tab));
+  };
+  const levelParent = active && tree.contains(active.id) ? tree.parent(active.id) : null;
+  const connected = !!session && metadataCurrent && machine.state.status === 'connected';
+  useEffect(() => { if (!connected || !subtabs) setTreeOpen(false); }, [connected, subtabs]);
+  const view: TabViewProps = {
+    tree, tabs: byId, active: activeId, busy: machine.busyTabIds, loading: !metadataCurrent, select, enter,
+    manage: menuFor(actions.tabMenu),
+  };
   return (
-    <SwipeView onRight={session && metadataCurrent && machine.state.status === 'connected'
-      ? () => openFiles({ sessionId, tabId: active?.id }, true) : undefined}>
+    <SwipeView onRight={connected ? () => openFiles({ sessionId, tabId: active?.id }, true) : undefined}>
     <View style={styles.page}>
       {menu && <ActionMenu menu={menu} close={() => setMenu(null)} />}
+      {treeOpen && connected && subtabs && <TabTreeSheet {...view} manage={menuFor(actions.nodeMenu)} close={() => setTreeOpen(false)} />}
       <View style={styles.header}>
         <Button title="‹ Sessions" subtle onPress={back} />
         <View style={styles.grow}>
@@ -197,7 +155,8 @@ export function SessionScreen({
             <ConnectionStatus model={model} peerId={machine.peer.id} terminalState={phase} />
           </View>
         </View>
-        <FolderButton disabled={!session || !metadataCurrent || machine.state.status !== 'connected'}
+        {subtabs && <FileIconButton icon="tree" label="Tabs tree" size={36} disabled={!connected} onPress={() => setTreeOpen(true)} />}
+        <FolderButton disabled={!connected}
           onPress={() => openFiles({ sessionId, tabId: active?.id })} />
         <Pressable
           accessibilityRole="button"
@@ -205,8 +164,8 @@ export function SessionScreen({
           accessibilityState={{ disabled: !session?.canAddTab || machine.state.status !== 'connected' }}
           disabled={!session?.canAddTab || machine.state.status !== 'connected'}
           accessibilityHint="Tap to add the default shell. Long press to choose a profile."
-          onPress={() => add()}
-          onLongPress={chooseProfile}
+          onPress={() => actions.add(undefined, levelParent)}
+          onLongPress={() => actions.chooseProfile(levelParent)}
           style={({ pressed }) => ({
             width: 44, height: 44, borderRadius: 22, borderWidth: 1, borderColor: colors.line,
             alignItems: 'center', justifyContent: 'center',
@@ -233,52 +192,14 @@ export function SessionScreen({
         </View>
       ) : (
         <>
-          <View style={{ borderBottomWidth: 1, borderColor: colors.line }}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ paddingHorizontal: 8 }}
-            >
-              {tabs.map((tab) => {
-                const indicator = tabDot(tab, machine.busyTabIds[tab.id]);
-                return (
-                <Pressable
-                  key={tab.id}
-                  accessibilityRole="tab"
-                  accessibilityLabel={tab.title}
-                  accessibilityState={{ selected: active?.id === tab.id }}
-                  onPress={() => {
-                    setSelected(tab.id);
-                    setFocusIntent({ id: uuid(), connectionId: machine.state.connectionId, tabId: tab.id, generation: tab.generation });
-                  }}
-                  onLongPress={() => manageTab(tab)}
-                  style={{
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                    minHeight: 44,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 7,
-                    borderBottomWidth: 2,
-                    borderColor: active?.id === tab.id ? colors.accent : 'transparent',
-                  }}
-                >
-                  <StatusIndicator kind={indicator.kind} loading={!metadataCurrent} label={metadataCurrent ? indicator.title : 'Loading terminal'} />
-                  <Text style={{ color: active?.id === tab.id ? colors.text : colors.muted }}>
-                    {tab.title}
-                  </Text>
-                </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
+          <TabStrip {...view} />
           {canAttach && terminalError?.key === terminalKey && <View style={[styles.row, { paddingHorizontal: 12, paddingVertical: 6 }]}><View style={styles.grow}><Note error>{terminalError.message}</Note></View><Button title="Dismiss" subtle onPress={() => setTerminalError(null)} /></View>}
+          <SwipeView onLeft={connected && subtabs ? () => setTreeOpen(true) : undefined}>
           {canAttach && active ? (
             <TerminalView
               key={`${active.id}/${active.generation ?? ''}`}
               api={terminalApi}
               uploadApi={client}
-
               tabId={active.id}
               readOnly={isAutomationView(active)}
               takeoverIntent={focusIntent?.connectionId === machine.state.connectionId && focusIntent?.tabId === active.id
@@ -296,6 +217,7 @@ export function SessionScreen({
                 : active?.lifecycle === 'closed' ? <Note>This terminal has exited.</Note> : null}
             </View>
           )}
+          </SwipeView>
         </>
       )}
     </View>

@@ -34,6 +34,10 @@ pub struct AddTab {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[serde(default, deserialize_with = "crate::validation::optional")]
     pub cwd: Option<String>,
+    /// Makes it a subtab of this tab. Hosts that predate subtabs reject the field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "crate::ids::optional_wire_id")]
+    pub parent_id: Option<TabId>,
 }
 impl Validate for AddTab {
     fn validate(&self) -> Result<(), ValidationError> {

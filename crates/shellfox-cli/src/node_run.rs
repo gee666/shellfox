@@ -283,15 +283,20 @@ pub(crate) fn interactive() -> bool {
     std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
 }
 
-pub(crate) fn confirm(json: bool, yes: bool, what: &str) -> Result<()> {
-    if yes {
-        return Ok(());
-    }
-    if json || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+/// Fails unless `confirm` can ask: an interactive terminal without `--json`.
+pub(crate) fn can_confirm(json: bool, what: &str) -> Result<()> {
+    if json || !interactive() {
         return Err(CliError::usage(format!(
             "{what} requires --yes in noninteractive or JSON mode."
         )));
     }
+    Ok(())
+}
+pub(crate) fn confirm(json: bool, yes: bool, what: &str) -> Result<()> {
+    if yes {
+        return Ok(());
+    }
+    can_confirm(json, what)?;
     print!("{what}? [y/N] ");
     std::io::stdout().flush()?;
     let mut answer = String::new();

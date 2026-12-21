@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 import { useUi } from './ui';
 
-export type FileIcon = 'preview' | 'edit' | 'reload' | 'close' | 'back' | 'folder' | 'copy' | 'download' | 'upload' | 'save' | 'wrap' | 'more' | 'code' | 'go' | 'document' | 'up' | 'plus' | 'image' | 'symlink';
+export type FileIcon = 'preview' | 'edit' | 'reload' | 'close' | 'back' | 'folder' | 'copy' | 'download' | 'upload' | 'save' | 'wrap' | 'more' | 'code' | 'go' | 'document' | 'up' | 'plus' | 'image' | 'symlink' | 'tree';
 /** App-owned geometry. Every glyph uses the same centered 20dp box. */
 export function FileIconGlyph({ icon, color, testID }: { icon: FileIcon; color: string; testID?: string }) {
   const line = { position: 'absolute' as const, backgroundColor: color, borderRadius: 1 };
@@ -43,7 +43,14 @@ export function FileIconGlyph({ icon, color, testID }: { icon: FileIcon; color: 
         <View style={[border, { left: 6, top: 2, width: 8, height: 6, borderTopWidth: 0 }]} />
         <View style={[border, { left: 5, top: 11, width: 10, height: 7, borderBottomWidth: 0 }]} />
       </> : icon === 'more' ? [3, 8.5, 14].map(left => <View key={left} style={[line, { left, top: 8.5, width: 3, height: 3, borderRadius: 2 }]} />)
-      : icon === 'preview' ? <View style={{ width: 19, height: 12, borderWidth: 1.5, borderColor: color, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }}>
+      : icon === 'tree' ? <>
+        <View style={[border, { left: 1, top: 1, width: 7, height: 6 }]} />
+        <View style={[line, { left: 3.75, top: 7, width: 1.5, height: 9 }]} />
+        <View style={[line, { left: 4, top: 9.25, width: 6, height: 1.5 }]} />
+        <View style={[line, { left: 4, top: 15.25, width: 6, height: 1.5 }]} />
+        <View style={[border, { left: 10, top: 7, width: 9, height: 5 }]} />
+        <View style={[border, { left: 10, top: 13, width: 9, height: 5 }]} />
+      </> : icon === 'preview' ? <View style={{ width: 19, height: 12, borderWidth: 1.5, borderColor: color, borderRadius: 10, alignItems: 'center', justifyContent: 'center' }}>
         <View style={{ width: 5, height: 5, borderWidth: 1.5, borderColor: color, borderRadius: 3 }} />
       </View> : icon === 'edit' ? <>
         <View style={[border, { left: 2, bottom: 2, width: 13, height: 12 }]} />

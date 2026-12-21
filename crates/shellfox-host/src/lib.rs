@@ -77,12 +77,17 @@ struct Registry {
 }
 #[derive(Clone)]
 enum CloseTarget {
-    Tab(TabId),
+    /// A tab and every subtab below it.
+    Subtree(TabId),
+    /// One tab only; its subtabs move up to its parent.
+    Row(TabId),
     Session(SessionId),
 }
 struct PendingClose {
     target: CloseTarget,
     revision: u64,
+    /// The tabs the commit removes, fixed at prepare.
+    tabs: Vec<TabId>,
     terminals: Vec<TerminalIdentity>,
 }
 /// A child forked by any thread holds a copy of the lock until it execs, so a

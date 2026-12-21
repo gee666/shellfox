@@ -160,10 +160,20 @@ impl RemoteState {
                     .session(&snapshot, session)
                     .and_then(checked)
             }
-            (Ok(snapshot), Kind::Tab { session }) => self
-                .bind(service)
-                .session(&snapshot, session)
-                .and_then(checked),
+            (Ok(snapshot), Kind::Tab { session }) => {
+                // The close took the tab's subtabs too; drop every gone tab's facts.
+                if let (Some(facts), Some(saved)) = (
+                    self.facts.sessions.get_mut(&session),
+                    snapshot.sessions.iter().find(|saved| saved.id == session),
+                ) {
+                    facts
+                        .tabs
+                        .retain(|id, _| saved.tabs.iter().any(|tab| tab.id == *id));
+                }
+                self.bind(service)
+                    .session(&snapshot, session)
+                    .and_then(checked)
+            }
             (Ok(_), Kind::Session { session }) => {
                 self.facts.sessions.remove(&session);
                 checked(wire::Deleted { deleted: true })

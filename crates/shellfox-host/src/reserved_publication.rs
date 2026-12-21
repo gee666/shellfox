@@ -116,6 +116,7 @@ impl Host {
                     use_process_title: false,
                     cwd: input.cwd.clone(),
                     ordinal: 0,
+                    parent_id: None,
                     created_at: time.clone(),
                     wsl_launch: WslLaunchBinding::for_new_tab(&input.profile_id),
                     profile_id: input.profile_id,

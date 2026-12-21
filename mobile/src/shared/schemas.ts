@@ -87,6 +87,8 @@ const directoryPromptRequest = z.object({ path: directoryPromptPathSchema }).str
 export const CLIPBOARD_COPY_BYTES = 1024 * 1024;
 export const CLIPBOARD_PASTE_BYTES = 65536;
 const sessionId = z.object({ sessionId: idSchema }).strict();
+/** One link per visible subtab; top-level tabs are absent. */
+export const tabParentsSchema = z.object({ tabs: z.array(z.object({ tabId: idSchema, parentId: idSchema }).strict().refine(link => link.tabId !== link.parentId, 'A tab cannot be its own parent.')).max(10000).refine(links => new Set(links.map(link => link.tabId)).size === links.length, 'Duplicate tab IDs') }).strict();
 export const requestSchemas = {
   ...fileTransferRequestSchemas,
   listFiles: fileLocationSchema,
@@ -101,6 +103,7 @@ export const requestSchemas = {
   chooseSshKeyFile: empty,
   getSnapshot: empty,
   getSessionStats: z.object({ sessionId: idSchema.optional() }).strict(),
+  getTabParents: empty,
   setVisibleSessions: z.object({ sessionIds: z.array(idSchema).max(10000).refine(ids => new Set(ids).size === ids.length, 'Duplicate session IDs') }).strict(),
   getHomeDirectory: empty,
   resolveDirectory: directoryPromptRequest,
@@ -118,7 +121,7 @@ export const requestSchemas = {
   setTerminalEnv: z.object({ env: envVarsSchema }).strict(),
   setCliIntegration: z.object({ installed: z.literal(true) }).strict(),
   createSession: z.object({ title: titleSchema.optional(), cwd: pathSchema, requestId: idSchema }).strict(),
-  addTab: z.object({ sessionId: idSchema, title: titleSchema.optional(), profileId: profileIdSchema.optional(), cwd: pathSchema.optional() }).strict(),
+  addTab: z.object({ sessionId: idSchema, title: titleSchema.optional(), profileId: profileIdSchema.optional(), cwd: pathSchema.optional(), parentId: idSchema.optional() }).strict(),
   getTerminalProfiles: empty,
   attachTerminal: z.object({ tabId: idSchema, afterSequence: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(), generation: idSchema.optional() }).strict(),
   takeTerminalControl: z.object(terminalIdentity).strict(),
@@ -183,6 +186,7 @@ export const responseSchemas = {
   renameTab: resultSchema(sessionSchema), reorderTabs: resultSchema(sessionSchema),
   activateSession: resultSchema(sessionSchema), refreshSessionMembership: resultSchema(sessionSchema), prepareSessionRegistration: resultSchema(registrationGuideSchema),
   getSessionStats: resultSchema(z.object({ sessions: z.array(sessionSchema.extend({ env: storedEnvVarsSchema.length(0) })).max(10000), tabs: z.array(tabStatSchema).max(64) }).strict()),
+  getTabParents: resultSchema(tabParentsSchema),
   getSnapshot: resultSchema(snapshotSchema), createSession: resultSchema(sessionSchema), addTab: resultSchema(sessionSchema), focusSession: resultSchema(z.object({ focused: z.literal(true) }).strict()), renameSession: resultSchema(sessionSchema), setSessionPinned: resultSchema(sessionSchema), settleSession: resultSchema(sessionSchema), unsettleSession: resultSchema(sessionSchema), deleteSession: resultSchema(z.object({ deleted: z.literal(true) }).strict()), clearSessionError: resultSchema(sessionSchema), retryTab: resultSchema(sessionSchema), saveSettings: resultSchema(settingsSchema), setExplorerIntegration: resultSchema(explorerSchema), chooseDirectory: resultSchema(z.object({ cwd: pathSchema }).strict().nullable()),
 } as const;
 // Stable descriptive aliases for callers consuming native validation.

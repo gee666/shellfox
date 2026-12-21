@@ -220,6 +220,7 @@ fn parse_command(words: &[String]) -> Result<Command> {
                     title: options.title()?,
                     cwd,
                     profile_id: options.profile()?,
+                    parent_id: None,
                 },
             }
         }

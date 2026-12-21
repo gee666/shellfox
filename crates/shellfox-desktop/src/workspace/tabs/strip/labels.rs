@@ -5,10 +5,14 @@ pub(super) fn tab_label_text(
     title: SharedString,
     administrator: bool,
     closeable: bool,
+    subtabs: Option<usize>,
 ) -> (SharedString, Option<Pixels>) {
     // A tab caps at 180 px. The label reserves padding, dot and gap (32), the
-    // right separator (1), and optional close control or badge.
-    let width = px(147. - if closeable { 26. } else { 0. } - if administrator { 41. } else { 0. });
+    // right separator (1), and optional close control, Admin badge and
+    // subtab badge.
+    let badge = subtabs.map_or(0., crate::subtabs::badge_width);
+    let width =
+        px(147. - if closeable { 26. } else { 0. } - if administrator { 41. } else { 0. } - badge);
     let style = TextStyle {
         font_family: crate::ui_font::family().into(),
         ..Default::default()

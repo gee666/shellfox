@@ -257,12 +257,20 @@ impl Data {
                     .tabs
                     .iter()
                     .find(|t| Some(t.id) == self.state.selection.tab_id)
-                    .or_else(|| s.tabs.first())
-                    .map(|t| t.id),
+                    .map(|t| t.id)
+                    .or_else(|| default_tab(s)),
             },
             None => Selection::default(),
         };
     }
+}
+/// The tab a session shows when nothing in it is selected: its first top-level tab.
+pub(crate) fn default_tab(session: &Session) -> Option<TabId> {
+    session
+        .tabs
+        .iter()
+        .find(|tab| tab.parent_id.is_none())
+        .map(|tab| tab.id)
 }
 /// Metadata knows only settled or not; clients and the CLI rank by live status.
 fn order(session: &Session) -> SessionOrder<'_> {

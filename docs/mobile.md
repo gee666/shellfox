@@ -8,6 +8,16 @@ The terminal row has separate system-keyboard and special-key icons. They toggle
 
 Both clients show live directory matches. Desktop arrows choose a candidate, the first Enter accepts it, and the next submits the chosen directory. Tab completion remains available. A sole exact match is hidden; ambiguous siblings stay visible. Mobile suggestions select the path without creating a session.
 
+## Subtabs
+
+The tab strip shows one level of the session's tab tree: the active tab and its siblings. Below the top level it starts with an accent back button that returns to the top-level tab, and two or more levels down an up arrow that selects the parent. A tab with subtabs carries a branch badge with the number of tabs below it, colored by the most urgent status among them. Tap the badge to show that level, at the subtab you viewed there last or else the first one. The app remembers this per host and session until it quits. The plus adds a tab at the level you are on.
+
+Hold a tab for Rename, New subtab, Subtabs (N), Move left or right within the level, and Close. Tabs on the 16th level, the deepest the host allows, have no New subtab. Closing a tab closes its subtabs too, and the confirmation gives their count. A shell that exits on its own takes only its own tab; the host moves its subtabs up to its parent.
+
+The branch button left of the folder button opens the tree of the current top-level tab. A left swipe on the terminal does the same. Tap a node to show that tab. Hold it for New subtab, Rename and Close. When the shown tab goes away, the app starts from the highest tab that went with it and picks its previous sibling, then the next one, then the nearest remaining parent, then the first top-level tab.
+
+Each refresh reads `getSnapshot`, then `getTabParents`, and draws both together. A host that answers `getTabParents` with UNSUPPORTED or a non-retryable VALIDATION error predates subtabs. The app then shows every tab at the top level, hides the subtab controls and never sends `addTab.parentId`. Any other failure keeps the links already read on that connection.
+
 ## Files navigation
 
 The folder button on the sessions list opens the host's home folder. In a terminal session, it opens that terminal's current working directory. Each folder-button tap starts a fresh browser, with a discard prompt if the previous browser has unsaved edits.

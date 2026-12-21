@@ -1,13 +1,27 @@
-use super::menu::TabMenu;
-use crate::{root::Root, theme::Palette, workspace::AfterAction};
+use crate::{
+    root::Root,
+    subtabs::{MenuItem, TabMenu, TabSource},
+    theme::Palette,
+    workspace::AfterAction,
+};
 use gpui::{Context, Div, EntityId, Render, SharedString, Stateful, Window, div, prelude::*, px};
 use shellfox_host::{HostRequest, SessionId, TabId};
 use shellfox_service::native::NativeAction;
 
 mod order;
 
+/// The menu of a tab in the local strip.
+pub(super) const STRIP_MENU: [MenuItem; 5] = [
+    MenuItem::Rename,
+    MenuItem::NewSubtab,
+    MenuItem::MoveLeft,
+    MenuItem::MoveRight,
+    MenuItem::Close,
+];
+
+/// One window's strip of one local session, valid while the selection stays.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct TabStrip {
+pub(crate) struct TabStrip {
     window_root: EntityId,
     session: SessionId,
     selection_epoch: u64,
@@ -41,6 +55,10 @@ impl Render for TabPreview {
 }
 
 impl TabStrip {
+    pub(crate) fn session(self) -> SessionId {
+        self.session
+    }
+
     pub(super) fn drag_label(
         self,
         label: Stateful<Div>,
@@ -102,8 +120,9 @@ impl Root {
                 {
                     self.open_tab_menu(
                         TabMenu::new(
-                            scope,
+                            TabSource::Local(scope),
                             id,
+                            STRIP_MENU.to_vec(),
                             gpui::point(bounds.left(), bounds.bottom() - px(2.)),
                         )
                         .with_keyboard_focus(),
@@ -137,7 +156,8 @@ impl Root {
         cx.stop_propagation();
     }
 
-    pub(super) fn tab_reorder_scope(&self, cx: &Context<Self>) -> Option<TabStrip> {
+    /// The strip while it accepts edits: no dialog, menu or close holds it.
+    pub(crate) fn tab_reorder_scope(&self, cx: &Context<Self>) -> Option<TabStrip> {
         if self.host.is_none()
             || self.close.closing
             || self.dialogs.user_action_pending
@@ -148,6 +168,11 @@ impl Root {
         {
             return None;
         }
+        self.local_strip(cx)
+    }
+
+    /// The strip's identity, whether or not it accepts edits right now.
+    pub(crate) fn local_strip(&self, cx: &Context<Self>) -> Option<TabStrip> {
         Some(TabStrip {
             window_root: cx.entity_id(),
             session: self.selected_session()?,
@@ -166,27 +191,15 @@ impl Root {
         self.reorder_local_tab(drag.strip, drag.tab, Some(target), None, window, cx);
     }
 
-    pub(super) fn can_move_local_tab(&self, strip: TabStrip, id: TabId, offset: isize) -> bool {
-        let Some(session) = self.snapshot.as_ref().and_then(|snapshot| {
-            snapshot
-                .sessions
-                .iter()
-                .find(|session| session.id == strip.session)
-        }) else {
-            return false;
-        };
-        let tabs = || {
-            session
-                .tabs
-                .iter()
-                .filter(|tab| self.local_tab_viewable(tab))
-        };
-        let Some(index) = tabs().position(|tab| tab.id == id) else {
+    /// Whether `id` can move by `offset` within its level.
+    pub(crate) fn can_move_local_tab(&self, strip: TabStrip, id: TabId, offset: isize) -> bool {
+        let level = self.local_level_of(strip.session);
+        let Some(index) = level.iter().position(|tab| *tab == id) else {
             return false;
         };
         index
             .checked_add_signed(offset)
-            .is_some_and(|target| target < tabs().count())
+            .is_some_and(|target| target < level.len())
     }
 
     pub(super) fn move_local_tab(
@@ -220,10 +233,12 @@ impl Root {
         }) else {
             return;
         };
+        // Only the shown level moves; other tabs keep their flat positions.
+        let level = self.local_level_of(session.id);
         let tabs = session
             .tabs
             .iter()
-            .map(|tab| (tab.id, self.local_tab_viewable(tab)));
+            .map(|tab| (tab.id, level.contains(&tab.id)));
         let tab_ids = match (target, offset) {
             (Some(target), None) => order::move_tab(tabs, source, target),
             (None, Some(offset)) => order::move_tab_by(tabs, source, offset),

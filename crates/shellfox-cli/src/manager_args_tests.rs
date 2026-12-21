@@ -99,11 +99,17 @@ fn terminal_operations_keep_their_0_9_arity() {
     let tab: TabId = T.parse().unwrap();
     assert_eq!(
         parsed(&["tm", "list"]),
-        ManagerCommand::Terminals(TerminalOp::List(None))
+        ManagerCommand::Terminals(TerminalOp::List {
+            session: None,
+            tab: None
+        })
     );
     assert_eq!(
         parsed(&["tm", "list", "--current"]),
-        ManagerCommand::Terminals(TerminalOp::List(Some(Target::Current)))
+        ManagerCommand::Terminals(TerminalOp::List {
+            session: Some(Target::Current),
+            tab: None
+        })
     );
     assert_eq!(
         parsed(&["terminals", "write", T, "ls\n", "--take"]),
@@ -151,6 +157,56 @@ fn terminal_operations_keep_their_0_9_arity() {
         assert!(parse(bad).is_err(), "{bad:?}");
     }
     assert!(parse(&["terminals", "attach", T]).unwrap().is_none());
+}
+
+#[test]
+fn subtab_options_name_a_parent_and_its_session() {
+    let tab: TabId = T.parse().unwrap();
+    let create = |words: &[&str]| parsed(&[&["tm", "create"], words].concat());
+    let subtab = |session, parent| {
+        ManagerCommand::Terminals(TerminalOp::Create {
+            session,
+            parent,
+            title: None,
+            profile: None,
+            cwd: None,
+        })
+    };
+    assert_eq!(create(&[]), subtab(Some(Target::Current), None));
+    // A parent names the session unless one is given explicitly.
+    assert_eq!(
+        create(&["--parent", T]),
+        subtab(None, Some(Parent::Tab(tab)))
+    );
+    assert_eq!(
+        create(&[S, "--parent", T]),
+        subtab(Some(Target::Id(id())), Some(Parent::Tab(tab)))
+    );
+    assert_eq!(create(&["--subtab"]), subtab(None, Some(Parent::Current)));
+    assert_eq!(
+        parsed(&["tm", "open", T, "--parent", T]),
+        ManagerCommand::Terminals(TerminalOp::Open {
+            tab,
+            session: None,
+            parent: Some(tab)
+        })
+    );
+    // `tree` is `list`; --tab limits it to one subtree.
+    assert_eq!(
+        parsed(&["tm", "tree", "--tab", T]),
+        ManagerCommand::Terminals(TerminalOp::List {
+            session: None,
+            tab: Some(tab)
+        })
+    );
+    for bad in [
+        &["tm", "create", "--parent", T, "--subtab"][..],
+        &["tm", "create", "--parent", "short"],
+        &["tm", "list", "--detached", "--tab", T],
+        &["tm", "open", T, "--subtab"],
+    ] {
+        assert!(parse(bad).is_err(), "{bad:?}");
+    }
 }
 
 #[test]

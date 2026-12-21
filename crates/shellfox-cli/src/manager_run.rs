@@ -78,20 +78,21 @@ pub async fn session_id(host: &Host<'_>, target: Target) -> Result<SessionId> {
     };
     Ok(id)
 }
+/// The terminal this command runs in, from SHELLFOX_TERMINAL_MARKER.
+pub(crate) fn marker(missing: &str) -> Result<TabId> {
+    std::env::var("SHELLFOX_TERMINAL_MARKER")
+        .ok()
+        .and_then(|marker| marker.parse::<TabId>().ok())
+        .ok_or_else(|| CliError::usage(missing))
+}
 async fn current(host: &Host<'_>) -> Result<SessionId> {
     let Host::Local(local) = host else {
         return Err(CliError::usage(
             "A remote session ID is required. Local terminal context is never sent to another host.",
         ));
     };
-    let marker = std::env::var("SHELLFOX_TERMINAL_MARKER")
-        .ok()
-        .and_then(|marker| marker.parse::<TabId>().ok())
-        .ok_or_else(|| {
-            CliError::usage(
-                "No current session. Supply a session UUID or run inside a Shellfox terminal.",
-            )
-        })?;
+    let marker =
+        marker("No current session. Supply a session UUID or run inside a Shellfox terminal.")?;
     // The command runs inside this tab, so a saved tab is live. The
     // activity feed is not used: it can lag a command typed as the shell starts.
     let session = local
@@ -109,7 +110,7 @@ async fn current(host: &Host<'_>) -> Result<SessionId> {
     }
 }
 
-async fn snapshot(host: &Host<'_>) -> Result<Value> {
+pub(crate) async fn snapshot(host: &Host<'_>) -> Result<Value> {
     host.call(call("getSnapshot", json!({}))?).await
 }
 fn find_session(snapshot: &Value, id: SessionId) -> Result<Value> {
@@ -204,7 +205,8 @@ async fn sessions(
     let payload = filters
         .id
         .map_or_else(|| json!({}), |id| json!({ "sessionId": id }));
-    let stats = host.call(call("getSessionStats", payload)?).await?;
+    let mut stats = host.call(call("getSessionStats", payload)?).await?;
+    crate::subtabs::merge_sessions(host, &mut stats["sessions"]).await?;
     let result = session_view::filter(&stats, &filters);
     if mode() != Mode::Human {
         return print_value(if listing == Listing::List {
@@ -247,7 +249,8 @@ async fn session(
         SessionOp::Refresh => Call::Refresh(id),
         SessionOp::Delete => {
             if !options.yes && mode() == Mode::Human && crate::node_run::interactive() {
-                let stats = host.call(call("getSessionStats", target.clone())?).await?;
+                let mut stats = host.call(call("getSessionStats", target.clone())?).await?;
+                crate::subtabs::merge_sessions(host, &mut stats["sessions"]).await?;
                 let style = Style(color(true));
                 let preview = session_view::format(Listing::List, &stats, style, terminal_width())
                     + &session_view::format(Listing::Processes, &stats, style, terminal_width());

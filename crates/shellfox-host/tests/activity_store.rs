@@ -239,6 +239,7 @@ fn prepared_tab_or_session_cleanup_blocks_activity_and_resume_without_changing_t
                     title: None,
                     cwd: None,
                     profile_id: ProfileId::default(),
+                    parent_id: None,
                 },
             )
             .unwrap();

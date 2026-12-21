@@ -6,6 +6,8 @@ mod legacy_scope_tests;
 #[cfg(test)]
 mod stalled_disk_tests;
 #[cfg(test)]
+mod subtab_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod title_tests;

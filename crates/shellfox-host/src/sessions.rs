@@ -45,8 +45,8 @@ impl Host {
                 .tabs
                 .iter()
                 .find(|t| Some(t.id) == data.state.selection.tab_id)
-                .or_else(|| session.tabs.first())
-                .map(|t| t.id);
+                .map(|t| t.id)
+                .or_else(|| crate::storage::default_tab(session));
             let changed = data.state.selection
                 != Selection {
                     session_id: Some(id),
@@ -99,7 +99,7 @@ pub(crate) fn ensure_not_prepared(
     session: Option<SessionId>,
 ) -> Result<()> {
     if registry.pending.values().any(|p| match p.target {
-        CloseTarget::Tab(id) => tabs.contains(&id),
+        CloseTarget::Subtree(_) | CloseTarget::Row(_) => p.tabs.iter().any(|t| tabs.contains(t)),
         CloseTarget::Session(id) => Some(id) == session,
     }) {
         return Err(Error::new(

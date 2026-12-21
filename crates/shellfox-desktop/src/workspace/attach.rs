@@ -116,10 +116,7 @@ impl Root {
                 .sessions
                 .iter()
                 .flat_map(|session| &session.tabs)
-                .any(|tab| {
-                    tab.id == id
-                        && tab.profile_id.as_str() == shellfox_service::AUTOMATION_PROFILE_ID
-                })
+                .any(|tab| tab.id == id && tab.profile_id.is_automation())
         });
         // A read-only view only watches, so it never takes control.
         let takeover = recovery == Some(TerminalRecovery::TakeControl) && !read_only;
@@ -412,6 +409,7 @@ mod tests {
                     use_process_title: false,
                     cwd: "~".into(),
                     ordinal: 0,
+                    parent_id: None,
                     created_at: "2025-01-01T00:00:00.000Z".into(),
                     profile_id: ProfileId::default(),
                     wsl_launch: None,

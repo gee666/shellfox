@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NetworkPeer, NetworkStatus } from './network';
 import type { Preferences } from './preferences';
 import { snapshotSchema } from './shared/schemas';
-import type { RemoteResponse } from './shared/remote-contracts';
+import type { RemoteMethod, RemoteResponse } from './shared/remote-contracts';
+import type { HostClient } from './client/host-client';
+import type { RequestOptions } from './client/operations';
 import { attachment, deferred, flush, ids, session as testSession, TestTransport } from './client/test-fixtures';
 import { withAttachmentPicker } from './attachment-picker-lifecycle';
 import { sessionDot, tabDot } from './shared/terminal-status';
@@ -45,6 +47,14 @@ const snapshot = snapshotSchema.parse({
 let changeState: (state: string) => void;
 let removeListener: ReturnType<typeof vi.fn>;
 let transport: TestTransport;
+/** Spies on snapshot reads only; subtab links still come from the test host. */
+function spySnapshots(client: HostClient) {
+  const request = client.request.bind(client);
+  const reads = vi.fn((options?: RequestOptions) => request('getSnapshot', {}, options));
+  vi.spyOn(client, 'request').mockImplementation(((method: RemoteMethod, payload: never, options?: RequestOptions) =>
+    method === 'getSnapshot' ? reads(options) : request(method, payload, options)) as HostClient['request']);
+  return reads;
+}
 async function settle() { await act(async () => { await flush(); }); }
 async function foreground(state: string) { await act(async () => { changeState(state); await flush(); }); }
 
@@ -437,7 +447,7 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     mocks.status.mockResolvedValue(online);
     const { result } = renderHook(useShellfox); await settle();
     await act(async () => { await result.current.connect(host); await flush(); });
-    const client = result.current.machines[0].client, request = vi.spyOn(client, 'request');
+    const client = result.current.machines[0].client, request = spySnapshots(client);
     const busy = { ok: false as const, error: { code: 'VALIDATION' as const, message: 'The host is busy. Try again in a moment.', retryable: true } };
     request.mockResolvedValueOnce(busy).mockResolvedValueOnce({ ok: true, value: { ...snapshot, revision: 5 } });
     let pending = Promise.resolve(); act(() => { pending = result.current.refresh(client); });
@@ -445,7 +455,7 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     expect(request).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); await pending; });
     expect(request).toHaveBeenCalledTimes(2);
-    expect(request).toHaveBeenLastCalledWith('getSnapshot', {}, { background: true });
+    expect(request).toHaveBeenLastCalledWith({ background: true });
     expect(result.current.machines[0].snapshot?.revision).toBe(5);
     request.mockResolvedValueOnce(busy).mockResolvedValueOnce(busy);
     act(() => { pending = result.current.refresh(client); });
@@ -460,7 +470,7 @@ describe('mobile state lifecycle with mocked native boundary', () => {
     mocks.status.mockResolvedValue(online);
     const { result } = renderHook(useShellfox); await settle();
     await act(async () => { await result.current.connect(host); await flush(); });
-    const client = result.current.machines[0].client, request = vi.spyOn(client, 'request');
+    const client = result.current.machines[0].client, request = spySnapshots(client);
     const lost = { ok: false as const, error: { code: 'NATIVE_UNAVAILABLE' as const, message: 'Remote connection failed.', retryable: true } };
     request.mockResolvedValueOnce(lost).mockResolvedValueOnce(lost).mockResolvedValueOnce({ ok: true, value: { ...snapshot, revision: 7 } });
     let pending = Promise.resolve(); act(() => { pending = result.current.refresh(client); });

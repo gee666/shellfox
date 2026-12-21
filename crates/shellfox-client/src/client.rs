@@ -39,6 +39,7 @@ const IDEMPOTENT_READS: &[&str] = &[
     GetTerminalProfiles::METHOD,
     GetHomeDirectory::METHOD,
     GetSessionStats::METHOD,
+    GetTabParents::METHOD,
     ListFiles::METHOD,
     ReadFile::METHOD,
     ReadFileAsset::METHOD,

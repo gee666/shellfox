@@ -1,5 +1,6 @@
 use super::*;
 use crate::manager_args::{Filters, Listing};
+use shellfox_core::TabId;
 
 fn stats() -> Value {
     json!({
@@ -76,5 +77,34 @@ fn tables_and_trees_are_the_0_9_text() {
     assert_eq!(
         format(Listing::Stats, &json!({ "sessions": [] }), Style(false), 80),
         "  No matching sessions.\n"
+    );
+}
+
+#[test]
+fn subtab_rows_follow_their_parent_one_step_deeper() {
+    let (root, child, other) = (TabId::new(), TabId::new(), TabId::new());
+    let stats = json!({
+        "sessions": [{ "id": "a", "title": "Backend", "tabs": [
+            { "id": root, "title": "root" },
+            { "id": other, "title": "other" },
+            { "id": child, "title": "child", "parentId": root },
+        ] }],
+        "tabs": [],
+    });
+    let text = format(Listing::Processes, &stats, Style(false), usize::MAX);
+    let rows: Vec<_> = text.lines().skip(1).collect();
+    assert_eq!(
+        rows[0],
+        format!("    +- root  {root}  RSS n/a  duration n/a")
+    );
+    assert_eq!(rows[1], "       Processes n/a.");
+    assert_eq!(
+        rows[2],
+        format!("       +- child  {child}  RSS n/a  duration n/a")
+    );
+    assert_eq!(rows[3], "          Processes n/a.");
+    assert_eq!(
+        rows[4],
+        format!("    +- other  {other}  RSS n/a  duration n/a")
     );
 }

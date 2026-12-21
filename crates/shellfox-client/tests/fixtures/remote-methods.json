@@ -37,6 +37,7 @@
   "writeImageFile",
   "readFileAsset",
   "getSessionStats",
+  "getTabParents",
   "resolveDirectory",
   "createDirectory",
   "completeDirectory",

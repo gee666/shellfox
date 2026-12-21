@@ -97,7 +97,7 @@ function machine(items: SessionDto[] = [session()], id = 'host'): MachineView {
   return {
     peer: { id, hostname: 'workstation', addresses: [], online: true }, client,
     state: { peerId: id, status: 'connected', connectionId: 'connection-1', lastError: null },
-    snapshot: snapshot(items), snapshotConnectionId: 'connection-1', busyTabIds: {},
+    snapshot: snapshot(items), snapshotConnectionId: 'connection-1', busyTabIds: {}, tabParents: null,
   };
 }
 const open = vi.fn();

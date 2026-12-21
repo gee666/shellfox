@@ -43,6 +43,7 @@ pub struct Root {
     pub(crate) snapshot: Option<Snapshot>,
     pub(crate) workspace: crate::workspace::WorkspaceState,
     pub(crate) tabs: crate::workspace::tabs::TabsState,
+    pub(crate) subtabs: crate::subtabs::SubtabUi,
     pub(crate) sidebar: crate::sidebar::SidebarUi,
     pub(crate) files: crate::files::FilesArea,
     pub(crate) settings: crate::settings::SettingsSlot,
@@ -170,15 +171,15 @@ impl Root {
             .iter()
             .find(|item| item.id == selected_session)?;
         let selected = self.workspace.navigation.selected().tab_id;
-        let mut visible = session
-            .tabs
-            .iter()
-            .filter(|tab| self.local_tab_viewable(tab));
-        visible
-            .clone()
-            .find(|tab| Some(tab.id) == selected)
-            .or_else(|| visible.next())
-            .map(|tab| tab.id)
+        let tree = self.local_tree(session);
+        // An exited shell stays listed until the host removes it; show its
+        // successor meanwhile.
+        selected
+            .filter(|id| tree.contains(*id))
+            .or_else(|| {
+                selected.and_then(|id| session.tab_tree().successor(id, |tab| tree.contains(tab)))
+            })
+            .or_else(|| tree.children(None).first().copied())
     }
     pub(crate) fn selected_session(&self) -> Option<SessionId> {
         if !self.is_local_source() {

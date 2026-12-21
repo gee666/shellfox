@@ -33,6 +33,7 @@ fn add() -> AddTab {
         title: None,
         cwd: None,
         profile_id: ProfileId::default(),
+        parent_id: None,
     }
 }
 #[test]

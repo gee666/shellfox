@@ -2,7 +2,7 @@
 //! what crosses, what never leaves this machine, and how replies map to codes.
 use super::*;
 use crate::{
-    manager_args::{ManagerCommand, PathOp, SessionOp, Target},
+    manager_args::{ManagerCommand, Parent, PathOp, SessionOp, Target, TerminalOp},
     manager_run::{execute, write_peer, Host, Options},
 };
 use serde_json::json;
@@ -51,6 +51,9 @@ impl OutboundTransport for FakePeer {
                 ),
                 (_, "takeTerminalControl") => ok(json!({ "taken": true })),
                 (_, "detachTerminal") => ok(json!({ "detached": true })),
+                // A host from before subtabs rejects the unknown method.
+                (_, "getTabParents") => json!({ "ok": false, "error": {
+                    "code": "VALIDATION", "message": "Invalid or bounded remote request.", "retryable": false } }),
                 _ => {
                     json!({ "ok": false, "error": { "code": "NOT_FOUND", "message": "Session not found.", "retryable": false } })
                 }
@@ -181,5 +184,37 @@ async fn requests_and_failures_round_trip_on_the_v1_wire() {
             "Request detachTerminal",
             "Disconnect ",
         ]
+    );
+}
+
+#[tokio::test]
+async fn a_host_from_before_subtabs_never_gets_a_parent() {
+    let peer = FakePeer {
+        approved: true,
+        ..Default::default()
+    };
+    let host = Host::Peer(Peer::pair(peer_id(), Box::new(peer.clone())).await.unwrap());
+    let create = ManagerCommand::Terminals(TerminalOp::Create {
+        session: None,
+        parent: Some(Parent::Tab(TAB.parse().unwrap())),
+        title: None,
+        profile: None,
+        cwd: None,
+    });
+    let error = execute(&host, create, &options()).await.unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "This host does not support subtabs. Update Shellfox on it."
+    );
+    assert_eq!(code(error), "UNSUPPORTED");
+    // A close in JSON mode without --yes fails before it reads anything.
+    let close = ManagerCommand::Terminals(TerminalOp::Close(TAB.parse().unwrap()));
+    assert_eq!(
+        code(execute(&host, close, &options()).await.unwrap_err()),
+        "VALIDATION"
+    );
+    assert_eq!(
+        *peer.seen.lock().unwrap(),
+        ["Pair ", "Request getTabParents"]
     );
 }

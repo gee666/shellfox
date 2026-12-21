@@ -47,6 +47,7 @@ impl<T: OutboundTransport> Client<T> {
             RemoteCommand::WriteImageFile(request) => self.command_response(request).await,
             RemoteCommand::ReadFileAsset(request) => self.command_response(request).await,
             RemoteCommand::GetSessionStats(request) => self.command_response(request).await,
+            RemoteCommand::GetTabParents(request) => self.command_response(request).await,
             RemoteCommand::ResolveDirectory(request) => self.command_response(request).await,
             RemoteCommand::CreateDirectory(request) => self.command_response(request).await,
             RemoteCommand::CompleteDirectory(request) => self.command_response(request).await,

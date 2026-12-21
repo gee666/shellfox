@@ -1,5 +1,20 @@
 [
   {
+    "method": "getTabParents",
+    "payload": {},
+    "response": {
+      "ok": true,
+      "value": {
+        "tabs": [
+          {
+            "tabId": "20000000-0000-4000-8000-000000000002",
+            "parentId": "20000000-0000-4000-8000-000000000001"
+          }
+        ]
+      }
+    }
+  },
+  {
     "method": "beginFileRead",
     "payload": {
       "sessionId": "40000000-0000-4000-8000-000000000001",

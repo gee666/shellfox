@@ -26,6 +26,7 @@ fn untitled() -> AddTab {
         title: None,
         cwd: None,
         profile_id: ProfileId::new("login-shell").unwrap(),
+        parent_id: None,
     }
 }
 

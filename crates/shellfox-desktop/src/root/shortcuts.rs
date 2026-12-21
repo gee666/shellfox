@@ -1,4 +1,4 @@
-//! Sidebar and Files shortcuts as GPUI actions. The workspace offers the
+//! Sidebar, Files and Tabs tree shortcuts as GPUI actions. The workspace offers the
 //! `LayoutShortcuts` key context only while no dialog, menu or IME
 //! composition owns the keyboard, so blocked keystrokes reach that owner.
 use crate::{editor_composition::EditorOutcome, root::Root};
@@ -6,7 +6,7 @@ use gpui::{App, Context, KeyBinding, KeyContext, Window, actions};
 
 actions!(
     shellfox_layout,
-    [ToggleSessions, ToggleFiles, ToggleFolders]
+    [ToggleSessions, ToggleFiles, ToggleFolders, ToggleTabsTree]
 );
 
 const CONTEXT: &str = "LayoutShortcuts";
@@ -16,11 +16,12 @@ pub(crate) fn bind_keys(cx: &mut App) {
     cx.bind_keys(bindings());
 }
 
-fn bindings() -> [KeyBinding; 3] {
+fn bindings() -> [KeyBinding; 4] {
     [
         KeyBinding::new("secondary-b", ToggleSessions, Some(CONTEXT)),
         KeyBinding::new("secondary-shift-b", ToggleFiles, Some(CONTEXT)),
         KeyBinding::new("secondary-shift-e", ToggleFolders, Some(CONTEXT)),
+        KeyBinding::new("secondary-shift-y", ToggleTabsTree, Some(CONTEXT)),
     ]
 }
 
@@ -110,6 +111,19 @@ impl Root {
         cx.notify();
     }
 
+    pub(crate) fn on_toggle_tabs_tree(
+        &mut self,
+        _: &ToggleTabsTree,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.open || self.current_tree_model(cx).is_none() {
+            cx.propagate();
+            return;
+        }
+        self.toggle_subtab_panel(window, cx);
+    }
+
     pub(crate) fn toggle_sessions_layout(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let restore = self.sidebar.visible
             && (self.sidebar.region.contains_focused(window, cx)
@@ -129,6 +143,8 @@ impl Root {
                 files.visible && files.panel_focus.contains_focused(window, cx)
             });
         self.toggle_files(cx);
+        // Files and the Tabs tree share the right side.
+        self.subtabs.open = false;
         if restore && self.files.panel.as_ref().is_none_or(|files| !files.visible) {
             if self.is_local_source() && self.selected_tab().is_none() {
                 self.focus_files_toggle(window, cx);
@@ -174,10 +190,11 @@ mod tests {
         } else {
             "ctrl"
         };
-        let expected: [(&str, &dyn Action); 3] = [
+        let expected: [(&str, &dyn Action); 4] = [
             ("b", &ToggleSessions),
             ("shift-b", &ToggleFiles),
             ("shift-e", &ToggleFolders),
+            ("shift-y", &ToggleTabsTree),
         ];
         // Electron binds nothing to a lone Alt or Alt+Enter; both reach the terminal.
         for stroke in ["alt", "alt-enter", "enter"] {

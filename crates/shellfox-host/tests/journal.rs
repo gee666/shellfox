@@ -150,6 +150,7 @@ fn the_disk_replays_every_kind_of_change_to_the_same_store() {
                     title: None,
                     cwd: None,
                     profile_id: ProfileId::default(),
+                    parent_id: None,
                 },
             )
             .unwrap();

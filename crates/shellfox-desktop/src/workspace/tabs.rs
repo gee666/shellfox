@@ -3,14 +3,14 @@
 pub(crate) mod activity;
 pub(crate) mod close;
 pub(crate) mod focus;
-pub(crate) mod menu;
 pub(crate) mod pane;
 pub(crate) mod pending;
 pub(crate) mod profile_menu;
 pub(crate) mod reorder;
 pub(crate) mod scroll;
 pub(crate) mod strip;
-pub(crate) use menu::TabMenu;
+mod tree;
+use crate::subtabs::TabMenu;
 pub(crate) use scroll::TabScroll;
 
 use crate::{root::StartupError, terminal::TerminalView};

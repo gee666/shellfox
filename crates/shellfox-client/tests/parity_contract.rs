@@ -22,7 +22,7 @@ fn all_remote_command_names_match_the_complete_active_ts_allowlist() {
     let expected: Vec<String> =
         serde_json::from_str(include_str!("fixtures/remote-methods.json")).unwrap();
     assert_eq!(REMOTE_METHODS, expected);
-    assert_eq!(REMOTE_METHODS.len(), 46);
+    assert_eq!(REMOTE_METHODS.len(), 47);
 }
 #[test]
 fn remaining_types_roundtrip_active_zod_validated_fixture_shapes() {
@@ -37,6 +37,7 @@ fn remaining_types_roundtrip_active_zod_validated_fixture_shapes() {
             "writeImageFile" => contract::<WriteImageFile>(&fixture),
             "readFileAsset" => contract::<ReadFileAsset>(&fixture),
             "getSessionStats" => contract::<GetSessionStats>(&fixture),
+            "getTabParents" => contract::<GetTabParents>(&fixture),
             "resolveDirectory" => contract::<ResolveDirectory>(&fixture),
             "createDirectory" => contract::<CreateDirectory>(&fixture),
             "completeDirectory" => contract::<CompleteDirectory>(&fixture),

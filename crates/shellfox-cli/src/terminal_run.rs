@@ -3,7 +3,7 @@
 //! session. `run` and `wait` follow the terminal until its program exits and
 //! end with its exit code, so scripts use them like a child process.
 use crate::{
-    manager_args::Target,
+    manager_args::{Parent, Target},
     manager_local::{unexpected, Local},
     manager_run::{session_id, Host},
     output::{print_value, CliError},
@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::Result;
 use serde_json::json;
-use shellfox_core::{SessionId, TabId};
+use shellfox_core::TabId;
 use shellfox_protocol::{ReadTerminal, ScreenState, TerminalRead};
 use shellfox_service::{
     local::LocalClient,
@@ -42,26 +42,54 @@ async fn record(local: &Local<'_>, request: LocalApiRequest) -> Result<TerminalR
 pub(crate) async fn start(host: &Host<'_>, spawn: Spawn) -> Result<TerminalRecord> {
     let local = local_only(host, "start")?;
     let mut input = spawn.input;
-    input.session_id = match spawn.session {
-        Some(target) => Some(session_id(host, target).await?),
-        None => None,
+    (input.session_id, input.parent_tab_id) = match (spawn.parent, spawn.session) {
+        (Some(parent), session) => {
+            let (session, parent) = crate::subtabs::place(host, session, parent).await?;
+            (Some(session), Some(parent))
+        }
+        (None, Some(target)) => (Some(session_id(host, target).await?), None),
+        (None, None) => (None, None),
     };
     record(local, LocalApiRequest::Spawn { input }).await
 }
 
-/// Adds a detached terminal to a session (`open`), or detaches it.
-pub(crate) async fn place(
+/// Adds a detached terminal to a session, as a subtab of `parent` if set.
+/// Without a session the parent's is used.
+pub(crate) async fn open(
     host: &Host<'_>,
     tab: TabId,
     session: Option<Target>,
+    parent: Option<TabId>,
 ) -> Result<TerminalRecord> {
-    let operation = if session.is_some() { "open" } else { "detach" };
-    let local = local_only(host, operation)?;
-    let session: Option<SessionId> = match session {
-        Some(target) => Some(session_id(host, target).await?),
-        None => None,
+    let local = local_only(host, "open")?;
+    let (session, parent) = match parent {
+        Some(parent) => {
+            let (session, parent) =
+                crate::subtabs::place(host, session, Parent::Tab(parent)).await?;
+            (session, Some(parent))
+        }
+        None => (
+            session_id(host, session.unwrap_or(Target::Current)).await?,
+            None,
+        ),
     };
-    record(local, LocalApiRequest::MoveTerminal { tab, session }).await
+    let request = LocalApiRequest::MoveTerminal {
+        tab,
+        session: Some(session),
+        parent,
+    };
+    record(local, request).await
+}
+
+/// Takes a terminal out of its session; it keeps running.
+pub(crate) async fn detach(host: &Host<'_>, tab: TabId) -> Result<TerminalRecord> {
+    let local = local_only(host, "detach")?;
+    let request = LocalApiRequest::MoveTerminal {
+        tab,
+        session: None,
+        parent: None,
+    };
+    record(local, request).await
 }
 
 pub(crate) async fn detached(host: &Host<'_>) -> Result<Vec<TerminalRecord>> {
@@ -75,7 +103,7 @@ pub async fn follow(client: &LocalClient, command: Follow, json: bool) -> Result
     let host = Host::Local(local);
     match command {
         Follow::Run(spawn) => {
-            let attached = spawn.session.is_some();
+            let attached = spawn.session.is_some() || spawn.parent.is_some();
             let started = start(&host, *spawn).await?;
             let tab = started.tab_id;
             let sink = if json {

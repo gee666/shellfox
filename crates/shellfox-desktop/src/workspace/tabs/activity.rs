@@ -2,7 +2,7 @@ use crate::{host_client::HostClient, root::Root};
 use gpui::{Context, Task, Window};
 
 mod dot;
-pub(crate) use dot::status_dot;
+pub(crate) use dot::{status_color, status_dot};
 use shellfox_core::{Session, Tab, TabId, TerminalIdentity};
 use shellfox_service::{NativeTabActivity, activity::AgentState};
 use std::collections::HashMap;
@@ -75,7 +75,7 @@ impl Root {
 
     pub(crate) fn local_tab_viewable(&self, tab: &Tab) -> bool {
         tab_is_viewable(
-            tab.profile_id.as_str(),
+            tab.profile_id.is_automation(),
             self.tabs.activity.states.get(&tab.id),
         )
     }
@@ -216,9 +216,8 @@ fn local_dot(activity: Option<&NativeTabActivity>, view_failed: bool) -> AgentSt
     }
 }
 
-fn tab_is_viewable(profile: &str, activity: Option<&NativeTabActivity>) -> bool {
-    profile == shellfox_service::AUTOMATION_PROFILE_ID
-        || activity.is_none_or(|activity| !activity.closed || activity.error.is_some())
+fn tab_is_viewable(automation: bool, activity: Option<&NativeTabActivity>) -> bool {
+    automation || activity.is_none_or(|activity| !activity.closed || activity.error.is_some())
 }
 
 #[cfg(test)]
@@ -242,11 +241,11 @@ mod tests {
             process_title: None,
             controlled: false,
         };
-        assert!(!tab_is_viewable("pwsh", Some(&closed)));
-        assert!(tab_is_viewable("pwsh", None));
-        assert!(tab_is_viewable("automation-pipe", Some(&closed)));
+        assert!(!tab_is_viewable(false, Some(&closed)));
+        assert!(tab_is_viewable(false, None));
+        assert!(tab_is_viewable(true, Some(&closed)));
         closed.error = Some("Terminal failed to start.".into());
-        assert!(tab_is_viewable("pwsh", Some(&closed)));
+        assert!(tab_is_viewable(false, Some(&closed)));
     }
 
     #[test]

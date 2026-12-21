@@ -12,6 +12,10 @@ pub(crate) enum Editor {
     Rename(Entity<Field>),
     Environment(Entity<Field>),
     Delete,
+    /// A tab title, edited in place on the strip.
+    RenameTab(TabId, Entity<Field>),
+    /// Confirms closing a tab with subtabs or running agents.
+    CloseTab(TabId),
 }
 
 pub(crate) struct PeerSessionDialog {
@@ -24,8 +28,10 @@ pub(crate) struct PeerSessionDialog {
 impl PeerSessionDialog {
     pub(crate) fn field(&self) -> Option<&Entity<Field>> {
         match &self.editor {
-            Editor::Rename(field) | Editor::Environment(field) => Some(field),
-            Editor::Delete => None,
+            Editor::Rename(field) | Editor::Environment(field) | Editor::RenameTab(_, field) => {
+                Some(field)
+            }
+            Editor::Delete | Editor::CloseTab(_) => None,
         }
     }
 }
@@ -85,6 +91,44 @@ impl Root {
         cx.notify();
     }
 
+    /// Renames a peer tab in place, or asks before closing it.
+    pub(super) fn open_peer_tab_dialog(
+        &mut self,
+        cycle: source::PeerCycle,
+        session: SessionId,
+        tab: TabId,
+        close: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialogs.current.is_some() {
+            return;
+        }
+        let Some(title) = self
+            .peer_session(&cycle, session)
+            .and_then(|session| session.tabs.iter().find(|item| item.id == tab))
+            .map(|tab| tab.title.clone())
+        else {
+            return;
+        };
+        let prior = window.focused(cx);
+        let editor = if close {
+            self.dialogs.modal_focus.focus(window);
+            Editor::CloseTab(tab)
+        } else {
+            let field = Field::tab_title(title, cx);
+            field.read(cx).focus(window);
+            Editor::RenameTab(tab, field)
+        };
+        self.dialogs.current = Some(Dialog::PeerSession(PeerSessionDialog {
+            cycle,
+            id: session,
+            editor,
+            prior,
+        }));
+        cx.notify();
+    }
+
     pub(crate) fn confirm_peer_session_dialog(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(Dialog::PeerSession(dialog)) = &self.dialogs.current else {
             return;
@@ -108,6 +152,23 @@ impl Root {
                 Mutation::Environment(env)
             }
             Editor::Delete => Mutation::Delete,
+            Editor::RenameTab(tab, field) => {
+                let title = field.read(cx).text.trim();
+                if shellfox_core::validation::title(title).is_err() {
+                    return;
+                }
+                Mutation::RenameTab(*tab, title.to_owned())
+            }
+            Editor::CloseTab(tab) => {
+                let Some(generation) = self
+                    .peer_session(&dialog.cycle, dialog.id)
+                    .and_then(|session| session.tabs.iter().find(|item| item.id == *tab))
+                    .and_then(|tab| tab.generation)
+                else {
+                    return;
+                };
+                Mutation::CloseTab(*tab, generation)
+            }
         };
         self.mutate_peer_session(dialog.cycle.clone(), dialog.id, action, window, cx);
     }

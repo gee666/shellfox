@@ -15,6 +15,9 @@ pub struct SpawnTerminal {
     /// None starts it without a session.
     #[serde(default)]
     pub session_id: Option<SessionId>,
+    /// Makes it a subtab of this tab of `session_id`.
+    #[serde(default)]
+    pub parent_tab_id: Option<TabId>,
     #[serde(default)]
     pub title: Option<String>,
     /// An existing absolute directory.
@@ -51,6 +54,7 @@ impl Validate for SpawnTerminal {
             core(shellfox_core::validation::title(title))?;
         }
         core(shellfox_core::validate_env(&self.env, cfg!(windows)))?;
+        ensure(self.parent_tab_id.is_none() || self.session_id.is_some())?;
         if let Some(command) = &self.command {
             // A profile picks a shell; a program runs in place of it.
             ensure(self.profile_id.is_none())?;
@@ -252,6 +256,7 @@ mod tests {
     fn a_spawn_request_rejects_bad_programs_and_variables() {
         let spawn = |command: Option<TerminalCommand>, env: Vec<EnvVar>| SpawnTerminal {
             session_id: None,
+            parent_tab_id: None,
             title: None,
             cwd: std::env::temp_dir().to_string_lossy().into_owned(),
             profile_id: None,
@@ -273,5 +278,10 @@ mod tests {
         assert!(spawn(None, vec![var("A", "1"), var("A", "2")])
             .validate()
             .is_err());
+        let orphan = SpawnTerminal {
+            parent_tab_id: Some(TabId::new()),
+            ..spawn(None, vec![])
+        };
+        assert!(orphan.validate().is_err());
     }
 }

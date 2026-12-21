@@ -59,6 +59,26 @@ pub enum Target {
     Id(SessionId),
     Current,
 }
+/// The tab a new terminal becomes a subtab of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Parent {
+    Tab(TabId),
+    /// `--subtab`: the terminal this command runs in.
+    Current,
+}
+impl Parent {
+    /// `--parent TAB` or `--subtab`, never both.
+    pub(crate) fn parse(tab: Option<&str>, subtab: bool) -> Result<Option<Self>> {
+        match (tab, subtab) {
+            (Some(_), true) => Err(CliError::usage("Choose --parent or --subtab.")),
+            (Some(id), false) => Ok(Some(Self::Tab(uuid(
+                id,
+                "--parent requires a full terminal UUID.",
+            )?))),
+            (None, subtab) => Ok(subtab.then_some(Self::Current)),
+        }
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum SessionOp {
@@ -76,10 +96,16 @@ pub enum SessionOp {
 
 #[derive(Debug, PartialEq)]
 pub enum TerminalOp {
-    /// None lists every session's terminals.
-    List(Option<Target>),
+    List {
+        /// None lists every session's terminals.
+        session: Option<Target>,
+        /// Only this terminal and its subtabs.
+        tab: Option<TabId>,
+    },
     Create {
-        session: Target,
+        /// None takes the parent's session.
+        session: Option<Target>,
+        parent: Option<Parent>,
         title: Option<String>,
         profile: Option<String>,
         cwd: Option<String>,
@@ -104,10 +130,12 @@ pub enum TerminalOp {
     Read(shellfox_protocol::ReadTerminal),
     /// A new terminal, in a session or detached.
     Start(Box<crate::terminal_spawn_args::Spawn>),
-    /// Adds a detached terminal to a session as its last tab.
+    /// Adds a detached terminal to a session as its last tab, or as a subtab.
     Open {
         tab: TabId,
-        session: Target,
+        /// None takes the parent's session.
+        session: Option<Target>,
+        parent: Option<TabId>,
     },
     /// Takes a terminal out of its session; it keeps running.
     Detach(TabId),

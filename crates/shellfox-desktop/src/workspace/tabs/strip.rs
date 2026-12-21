@@ -1,9 +1,10 @@
-use super::{close::CloseButton, menu::TabMenu};
+use super::{close::CloseButton, reorder::STRIP_MENU};
 use crate::{
     accessibility::{Role, SemanticNode},
     assets::tooltip,
     dialogs::Dialog,
     root::Root,
+    subtabs::{self, TabMenu, TabSource, TreeModel},
     theme::Palette,
     workspace::tabs::activity::status_dot,
 };
@@ -18,15 +19,17 @@ impl Root {
     pub(super) fn render_terminal_tabs(
         &self,
         session: &Session,
+        model: &TreeModel,
         window: &Window,
         palette: Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let selected = self.selected_tab();
-        let visible_tabs: Vec<_> = session
+        let selected = model.selected;
+        let visible_tabs: Vec<_> = model
+            .level()
             .tabs
             .iter()
-            .filter(|tab| self.local_tab_viewable(tab))
+            .filter_map(|id| session.tabs.iter().find(|tab| tab.id == *id))
             .collect();
         let visible: Rc<[TabId]> = visible_tabs.iter().map(|tab| tab.id).collect();
         let selected_index = selected.and_then(|id| {
@@ -69,8 +72,14 @@ impl Root {
                 tab.profile_id.as_str() == shellfox_terminal::elevated::ADMINISTRATOR_PROFILE_ID;
             let title = gpui::SharedString::from(self.display_tab_title(tab).to_owned());
             let close_target = self.tab_close_identity(id);
-            let (visible_title, title_width) =
-                tab_label_text(window, title.clone(), administrator, close_target.is_some());
+            let badge = model.badge(id);
+            let (visible_title, title_width) = tab_label_text(
+                window,
+                title.clone(),
+                administrator,
+                close_target.is_some(),
+                badge.map(|badge| badge.count),
+            );
             let focus = self.tabs.scroll.focus_handle(id, cx).tab_stop(active);
             let click_focus = focus.clone();
             let context_focus = focus.clone();
@@ -119,6 +128,15 @@ impl Root {
                         .when(cfg!(windows), |title| title.relative().top(px(1.)))
                         .child(visible_title),
                 )
+                .children(badge.map(|badge| {
+                    let source = model.source.clone();
+                    subtabs::badge(id, badge, palette).on_click(cx.listener(
+                        move |root, _, window, cx| {
+                            cx.stop_propagation();
+                            root.enter_subtabs(&source, id, window, cx);
+                        },
+                    ))
+                }))
                 .children(self.resource_guard_held_marker(id, palette))
                 .on_click(
                     cx.listener(move |root, event: &gpui::ClickEvent, window, cx| {
@@ -143,7 +161,10 @@ impl Root {
                         };
                         let mut node = SemanticNode::new(node_id, Some(parent), Role::Tab, name);
                         node.data.set_selected(active);
-                        let status = self.tab_status_label(id, state);
+                        let mut status = self.tab_status_label(id, state);
+                        if let Some(badge) = badge {
+                            status = format!("{status}. {}", subtabs::count_label(badge.count));
+                        }
                         node.data
                             .set_description(match self.resource_guard_held_label(id) {
                                 Some(held) => format!("{status}. {held}"),
@@ -253,7 +274,13 @@ impl Root {
                     let item = item.on_mouse_down(
                         gpui::MouseButton::Right,
                         cx.listener(move |root, event: &gpui::MouseDownEvent, window, cx| {
-                            root.open_tab_menu(TabMenu::new(scope, id, event.position), window, cx);
+                            let menu = TabMenu::new(
+                                TabSource::Local(scope),
+                                id,
+                                STRIP_MENU.to_vec(),
+                                event.position,
+                            );
+                            root.open_tab_menu(menu, window, cx);
                         }),
                     );
                     scope.drop_target(item, id, palette, cx)
@@ -275,53 +302,5 @@ impl Root {
         } else {
             tabs.into_any_element()
         }
-    }
-
-    pub(crate) fn focus_tab_label(&self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
-        self.tabs.scroll.reveal_on_paint(id);
-        self.tabs.scroll.focus_handle(id, cx).focus(window);
-        cx.notify();
-    }
-
-    pub(crate) fn handle_tab_semantic_action(
-        &mut self,
-        action: &crate::accessibility::SemanticAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if !matches!(
-            &action.kind,
-            crate::accessibility::SemanticActionKind::Focus
-                | crate::accessibility::SemanticActionKind::Click
-        ) {
-            return false;
-        }
-        let Some(session_id) = self.selected_session() else {
-            return false;
-        };
-        let Some(tab_id) = self.snapshot.as_ref().and_then(|snapshot| {
-            snapshot
-                .sessions
-                .iter()
-                .find(|session| session.id == session_id)
-                .and_then(|session| {
-                    session.tabs.iter().find_map(|tab| {
-                        let key = format!("workspace/terminal-tab/{}", tab.id);
-                        (self.semantics.context.frame().id_for(&key).ok() == Some(action.target))
-                            .then_some(tab.id)
-                    })
-                })
-        }) else {
-            return false;
-        };
-        self.focus_tab_label(tab_id, window, cx);
-        if matches!(
-            &action.kind,
-            crate::accessibility::SemanticActionKind::Click
-        ) {
-            self.select_tab(tab_id, window, cx);
-        }
-        cx.notify();
-        true
     }
 }

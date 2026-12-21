@@ -21,7 +21,7 @@ export function parseRustOperationId(value: string): RustOperationId { return op
 // This is the current Rust allowlist, not every operation in the legacy client.
 // Raw terminal writes and ACKs belong to the native encoder/consumption path.
 export const rustRemoteMethods = [
-  'getSnapshot', 'getTerminalProfiles', 'getHomeDirectory', 'createSession', 'addTab',
+  'getSnapshot', 'getTabParents', 'getTerminalProfiles', 'getHomeDirectory', 'createSession', 'addTab',
   'activateSession', 'renameSession', 'renameTab', 'reorderTabs', 'setSessionPinned',
   'settleSession', 'unsettleSession', 'deleteSession', 'clearSessionError',
   'setSessionEnv', 'setTerminalEnv', 'getUploadDeleteHours', 'setUploadDeleteHours', 'setVisibleSessions', 'attachTerminal',

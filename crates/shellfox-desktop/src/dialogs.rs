@@ -81,7 +81,15 @@ impl Root {
             .mt(px(2.))
             .child(title.clone())
             .on_mouse_down_out(cx.listener(|root, _, window, cx| {
-                if matches!(root.dialogs.current, Some(Dialog::RenameTab { .. })) {
+                let editing = match &root.dialogs.current {
+                    Some(Dialog::RenameTab { .. }) => true,
+                    Some(Dialog::PeerSession(dialog)) => matches!(
+                        dialog.editor,
+                        crate::peers::session_dialog::Editor::RenameTab(..)
+                    ),
+                    _ => false,
+                };
+                if editing {
                     root.confirm_dialog(window, cx);
                 }
             }))
