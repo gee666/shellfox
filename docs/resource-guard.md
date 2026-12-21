@@ -14,15 +14,17 @@ Memory counts available memory, not used memory: MemAvailable on Linux, `ullAvai
 
 ## Who hears what
 
-The guard types only into tabs where an enabled Settings > Agents rule matches a running process. A tab whose shell has the foreground never gets text, because the text would run as a command.
+The guard types only into working agent tabs: an enabled Settings > Agents rule matches a running process and the tab's dot flashes green. Idle agents are left alone, since a message would wake them and cost a turn. A tab whose shell has the foreground never gets text, because the text would run as a command.
 
-- A warning goes to agent tabs whose terminal printed something in the last 30 seconds. Idle agents are left alone, since a message would wake them and cost a turn. The same warning repeats to a tab at most every `repeat_after_minutes`.
+- A warning goes to working agents. The same warning repeats to a tab at most every `repeat_after_minutes`.
 - "Killed" goes to the tab that started the victim. A container that no tab can be tied to is announced to every working agent.
 - The all-clear goes to the tabs that were warned or lost a process.
 
+A message still queued when its tab goes idle is dropped.
+
 The host types the text and then, 200 ms later, Enter. It needs no controller lease, so the desktop, phone or CLI that holds the tab keeps control. Messages start with `messages.prefix` and fit on one line.
 
-If the user's last keystroke in a tab was anything but Enter, Ctrl+C or Ctrl+U, the agent's input probably holds a half-typed draft. Typed text would join it. The message waits instead: the tab shows a yellow dot and, when active, a banner with the text. It goes out once the user submits or clears the draft, after a check that started later still finds the agent. An all-clear cancels a warning still waiting for the same resource.
+If the user's last keystroke in a tab was anything but Enter, Ctrl+C or Ctrl+U, the agent's input probably holds a half-typed draft. Typed text would join it. The message waits instead: the tab shows a yellow dot and, when active, a banner with the text. It goes out once the user submits or clears the draft, after a check that started later still finds the agent, and only while the agent works. An all-clear cancels a warning still waiting for the same resource.
 
 ## What gets killed
 

@@ -33,8 +33,6 @@ use std::time::{Duration, Instant};
 
 /// How often the owner re-reads the settings and the tabs.
 const REFRESH: Duration = Duration::from_secs(1);
-/// A terminal that printed within this long counts as working.
-const WORKING_MS: u64 = 30_000;
 
 #[derive(Default)]
 pub(crate) struct ResourceGuard {
@@ -133,7 +131,6 @@ impl Service {
         }
     }
     fn resource_guard_tabs(&self) -> Vec<TabInput> {
-        let now = self.activity.now_ms().unwrap_or(0);
         let folders: std::collections::HashMap<TabId, String> = self
             .host
             .snapshot()
@@ -150,13 +147,12 @@ impl Service {
             .iter()
             .map(|(tab, terminal)| {
                 let identity = terminal.runtime.identity();
-                let sink = self.activity.owner.live_output_sink(identity);
-                let busy = sink.as_ref().is_some_and(|sink| {
-                    sink.status().0
-                        || sink
-                            .last_meaningful_output_ms()
-                            .is_some_and(|at| now.saturating_sub(at) < WORKING_MS)
-                });
+                // The same signal that flashes the tab's dot green.
+                let busy = self
+                    .activity
+                    .owner
+                    .live_output_sink(identity)
+                    .is_some_and(|sink| sink.status().0);
                 let wsl = match self.activity.owner.guest_target(identity) {
                     Some(crate::activity::integration::GuestTarget::Tab { distro, account }) => {
                         Some(model::GuestTarget {
@@ -188,12 +184,15 @@ impl Service {
             now,
             hold,
             guard.checked_ms,
-            |tab| TabState {
-                agent: agents.contains(&tab) && terminals.contains_key(&tab),
-                draft: terminals
+            |tab| {
+                let sink = terminals
                     .get(&tab)
-                    .and_then(|t| owner.live_output_sink(t.runtime.identity()))
-                    .and_then(|sink| sink.draft()),
+                    .and_then(|t| owner.live_output_sink(t.runtime.identity()));
+                TabState {
+                    working: agents.contains(&tab)
+                        && sink.as_ref().is_some_and(|sink| sink.status().0),
+                    draft: sink.and_then(|sink| sink.draft()),
+                }
             },
             |bodies| messages.line(bodies),
         );

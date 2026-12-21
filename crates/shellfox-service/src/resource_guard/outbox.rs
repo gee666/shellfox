@@ -1,5 +1,5 @@
 //! Messages on their way into agent terminals. A message waits while the user
-//! has a half-typed draft in that tab, is dropped once no agent runs there, and
+//! has a half-typed draft in that tab, is dropped once no agent works there, and
 //! is typed only after a check that started after the user's last keystroke
 //! still found the agent, so it never lands in a shell. Text and Enter are two
 //! writes, so no program takes the pair for a paste.
@@ -21,8 +21,8 @@ pub enum Step {
 /// What the owner knows about a tab now.
 #[derive(Clone, Copy, Debug)]
 pub struct TabState {
-    /// The latest check found an agent there.
-    pub agent: bool,
+    /// The latest check found an agent there and its terminal is working now.
+    pub working: bool,
     /// Whether the user's last keystrokes left a draft, and when they were typed.
     pub draft: Option<(bool, u64)>,
 }
@@ -89,7 +89,7 @@ impl Outbox {
                 continue;
             }
             let state = state(*tab);
-            if !state.agent {
+            if !state.working {
                 queue.notices.clear();
                 continue;
             }

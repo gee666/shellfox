@@ -105,7 +105,7 @@ impl Policy {
                         &config.messages.clear,
                         &[("resource", resource.label()), ("free", free)],
                     );
-                    for tab in check.tabs.iter().filter(|t| t.agent) {
+                    for tab in check.tabs.iter().filter(|t| t.working()) {
                         if track.affected.contains(&tab.tab) {
                             outcome.notices.push(notice(
                                 tab.tab,
@@ -217,20 +217,12 @@ impl Policy {
             ],
         );
         // A container nobody could be tied to: every working agent hears of it.
-        let tabs: Vec<TabId> = match victim.tab {
-            Some(tab) => check
-                .tabs
-                .iter()
-                .filter(|t| t.tab == tab && t.agent)
-                .map(|t| t.tab)
-                .collect(),
-            None => check
-                .tabs
-                .iter()
-                .filter(|t| t.agent && t.busy)
-                .map(|t| t.tab)
-                .collect(),
-        };
+        let tabs: Vec<TabId> = check
+            .tabs
+            .iter()
+            .filter(|t| t.working() && victim.tab.is_none_or(|tab| t.tab == tab))
+            .map(|t| t.tab)
+            .collect();
         track.affected.extend(tabs.iter().copied());
         self.last_kill_ms.insert(machine, check.now_ms);
         outcome.kill = Some(KillOrder {
@@ -246,7 +238,7 @@ impl Policy {
 /// Working agent tabs on `machine`. Nobody is tied to a container VM's
 /// containers for sure, so its warnings reach every working agent.
 fn warn_targets(tabs: &[TabView], machine: Machine) -> Vec<TabId> {
-    let working = |t: &&TabView| t.agent && t.busy;
+    let working = |t: &&TabView| t.working();
     let on: Vec<TabId> = tabs
         .iter()
         .filter(working)

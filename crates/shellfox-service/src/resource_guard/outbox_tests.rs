@@ -18,7 +18,10 @@ fn line(bodies: &[String]) -> String {
     format!("[guard] {}", bodies.join(" "))
 }
 fn agent(draft: Option<(bool, u64)>) -> impl Fn(TabId) -> TabState {
-    move |_| TabState { agent: true, draft }
+    move |_| TabState {
+        working: true,
+        draft,
+    }
 }
 
 #[test]
@@ -66,15 +69,16 @@ fn a_draft_holds_messages_until_the_user_submits() {
 }
 
 #[test]
-fn nothing_is_typed_once_no_agent_runs_there() {
+fn nothing_is_typed_once_no_agent_works_there() {
     let tab = TabId::new();
     let mut outbox = Outbox::default();
     outbox.push(vec![notice(tab, NoticeKind::Killed, "Killed.")]);
-    let shell = |_| TabState {
-        agent: false,
+    // An idle agent or a shell: the dot isn't flashing green.
+    let idle = |_| TabState {
+        working: false,
         draft: None,
     };
-    assert!(outbox.due(1_000, true, 900, shell, line).is_empty());
+    assert!(outbox.due(1_000, true, 900, idle, line).is_empty());
     assert!(
         outbox.due(2_000, true, 1_900, agent(None), line).is_empty(),
         "dropped"

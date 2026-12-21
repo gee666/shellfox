@@ -8,6 +8,8 @@ struct Fixture {
     agent: TabId,
     idle_agent: TabId,
     shell: TabId,
+    /// Whether `agent` is working.
+    busy: bool,
     processes: Vec<Process>,
 }
 impl Fixture {
@@ -19,6 +21,7 @@ impl Fixture {
             agent,
             idle_agent: TabId::new(),
             shell: TabId::new(),
+            busy: true,
             processes: Vec::new(),
         };
         fixture.process(agent, 1, None, "bash", true, false);
@@ -58,7 +61,7 @@ impl Fixture {
             busy,
         };
         vec![
-            view(self.agent, true, true),
+            view(self.agent, true, self.busy),
             view(self.idle_agent, true, false),
             view(self.shell, false, true),
         ]
@@ -136,6 +139,17 @@ fn all_clear_goes_to_warned_tabs_once_the_clear_threshold_is_reached() {
         f.check(15, 12).notices.len() == 1,
         "a new shortage warns again"
     );
+}
+
+#[test]
+fn an_idle_agent_hears_nothing() {
+    let mut f = Fixture::new();
+    f.check(0, 12);
+    f.busy = false;
+    assert!(f.check(605, 12).notices.is_empty(), "no repeated warning");
+    let order = f.check(610, 2).kill.expect("a kill");
+    assert!(order.notices.is_empty(), "no kill notice");
+    assert!(f.check(620, 50).notices.is_empty(), "no all-clear");
 }
 
 #[test]

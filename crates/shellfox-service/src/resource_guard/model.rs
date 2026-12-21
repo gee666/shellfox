@@ -148,10 +148,14 @@ pub struct TabView {
     pub machines: Vec<Machine>,
     /// An enabled agent rule matches one of its processes.
     pub agent: bool,
-    /// Its terminal printed something recently.
+    /// Its terminal is working: the tab's dot flashes green.
     pub busy: bool,
 }
 impl TabView {
+    /// An agent at work, the only kind of tab the guard types into.
+    pub fn working(&self) -> bool {
+        self.agent && self.busy
+    }
     pub fn on(&self, machine: Machine) -> bool {
         // Host memory and disk run out for every tab, WSL ones included.
         machine == Machine::Host || self.machines.contains(&machine)
