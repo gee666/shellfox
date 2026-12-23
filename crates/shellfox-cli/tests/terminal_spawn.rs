@@ -287,6 +287,35 @@ fn finished_subtabs_leave_no_tab_and_only_the_newest_results() -> Result<()> {
     stopped
 }
 
+#[test]
+fn a_program_tab_closed_by_hand_leaves_no_exit_code() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = (|| {
+        let session = host.json(&["session", "create", ".", "--json"])?;
+        let session = session["id"].as_str().context("session id")?.to_owned();
+        let start = ["terminals", "start", &session, "--json"];
+        let started = host.json(&words(&start, &echo_line()))?;
+        let tab = started["tabId"].as_str().context("tabId")?.to_owned();
+        let wait = ["terminals", "wait", &tab, "--timeout", "60", "--json"];
+        let (code, waited) = std::thread::scope(|scope| {
+            let waiter = scope.spawn(|| host.reply(&wait));
+            host.json(&["terminals", "close", &tab, "--yes", "--json"])?;
+            waiter.join().expect("waiter")
+        })?;
+        // TARGET_LOST if wait saw it running, NOT_FOUND if the close came first.
+        let error = waited["error"]["code"].as_str().unwrap_or_default();
+        let lost = ["TARGET_LOST", "NOT_FOUND"].contains(&error);
+        ensure!(code == 1 && lost, "{waited}");
+        let (code, late) = host.reply(&["terminals", "wait", &tab, "--json"])?;
+        ensure!(code == 1 && late["error"]["code"] == "NOT_FOUND", "{late}");
+        Ok(())
+    })();
+    let stopped = host.stop();
+    result?;
+    stopped
+}
+
 /// The caller's folder is this package's; a tab in a named session or under a
 /// named parent must not open there.
 fn opens_in_the_folder_it_belongs_to(host: &Fixture) -> Result<()> {
