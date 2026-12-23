@@ -50,6 +50,9 @@ pub(crate) async fn start(host: &Host<'_>, spawn: Spawn) -> Result<TerminalRecor
         (None, Some(target)) => (Some(session_id(host, target).await?), None),
         (None, None) => (None, None),
     };
+    if let (true, Some(session)) = (spawn.inherit_folder, input.session_id) {
+        input.cwd = crate::subtabs::folder(host, session, input.parent_tab_id).await?;
+    }
     record(local, LocalApiRequest::Spawn { input }).await
 }
 

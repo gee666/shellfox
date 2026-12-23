@@ -66,6 +66,16 @@ fn a_session_is_optional_and_named_once() {
 }
 
 #[test]
+fn a_named_session_or_parent_lends_its_folder_unless_cwd_is_given() {
+    let id = "67e55044-10b1-426f-9247-bb680e5fe0c8";
+    let inherits = |words: &[&str]| parse_spawn(words, false).unwrap().inherit_folder;
+    assert!(inherits(&[id]) && inherits(&["--id", id]) && inherits(&["--parent", id]));
+    assert!(!inherits(&[id, "--cwd", "."]) && !inherits(&["--parent", id, "--cwd=."]));
+    // Detached, or in the terminal this command runs in: the caller's folder.
+    assert!(!inherits(&[]) && !inherits(&["--current"]) && !inherits(&["--subtab"]));
+}
+
+#[test]
 fn invalid_combinations_are_usage_errors() {
     assert!(usage(&[], true).starts_with("Usage: shellfox terminals run"));
     assert!(usage(&["--"], true).starts_with("Usage: shellfox terminals run"));

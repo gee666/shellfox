@@ -173,6 +173,8 @@ fn scenario(host: &Fixture) -> Result<()> {
     ensure!(kept["state"] == "closed" && kept["exitCode"] == 7, "{kept}");
     ensure!(kept["sessionId"] == session, "{kept}");
 
+    opens_in_the_folder_it_belongs_to(host)?;
+
     // A session's shell tab closes with its shell, so wait says it is gone.
     let shell = host.json(&["terminals", "start", &session, "--json"])?;
     let shell_tab = shell["tabId"].as_str().context("tabId")?;
@@ -213,6 +215,29 @@ fn scenario(host: &Fixture) -> Result<()> {
         .any(|t| t["tabId"] == tab && t["exitCode"] == 3));
     host.json(&["terminals", "close", &tab, "--yes", "--json"])?;
     ensure!(detached(host)?.is_empty(), "close left the terminal behind");
+    Ok(())
+}
+
+/// The caller's folder is this package's; a tab in a named session or under a
+/// named parent must not open there.
+fn opens_in_the_folder_it_belongs_to(host: &Fixture) -> Result<()> {
+    let (home, sub) = (host.data.join("home"), host.data.join("home").join("sub"));
+    std::fs::create_dir_all(&sub)?;
+    let text = |path: &std::path::Path| path.to_str().map(str::to_owned).context("UTF-8 path");
+    let session = host.json(&["session", "create", &text(&home)?, "--json"])?;
+    let id = session["id"].as_str().context("session id")?.to_owned();
+    let start = |rest: &[&str]| host.json(&[&["terminals", "start", "--json"], rest].concat());
+    let own = start(&[&id])?;
+    ensure!(own["cwd"] == session["cwd"], "{own} not in {session}");
+    let elsewhere = start(&[&id, "--cwd", &text(&sub)?])?;
+    ensure!(elsewhere["cwd"] != session["cwd"], "{elsewhere}");
+    let parent = elsewhere["tabId"].as_str().context("tabId")?;
+    let below = start(&["--parent", parent])?;
+    ensure!(
+        below["cwd"] == elsewhere["cwd"],
+        "{below} not in {elsewhere}"
+    );
+    host.json(&["session", "delete", &id, "--yes", "--json"])?;
     Ok(())
 }
 

@@ -19,7 +19,11 @@ pub struct Spawn {
     /// None with a parent takes the parent's session.
     pub session: Option<Target>,
     pub parent: Option<Parent>,
-    /// Its `session_id` is filled in once `session` is resolved.
+    /// No `--cwd`, and a session or parent named by UUID: it opens in that one's
+    /// folder, since this command may run in an unrelated one.
+    pub inherit_folder: bool,
+    /// Its `session_id` is filled in once `session` is resolved, and its `cwd`
+    /// is replaced when `inherit_folder` is set.
     pub input: SpawnTerminal,
 }
 // Debug must never show arguments or variable values.
@@ -144,6 +148,11 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
         Some(id) => Some(Target::Id(id)),
         None => current.then_some(Target::Current),
     };
+    let inherit_folder = cwd.is_none()
+        && match (&parent, &session) {
+            (Some(parent), _) => matches!(parent, Parent::Tab(_)),
+            (None, session) => matches!(session, Some(Target::Id(_))),
+        };
     let invoking = std::env::current_dir()?;
     let cwd = crate::launch_args::directory(cwd.as_deref().unwrap_or("."), &invoking)?;
     let profile_id = profile
@@ -167,6 +176,7 @@ pub fn parse_spawn(words: &[&str], run: bool) -> Result<Spawn> {
     Ok(Spawn {
         session,
         parent,
+        inherit_folder,
         input,
     })
 }

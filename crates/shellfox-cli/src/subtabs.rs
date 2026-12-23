@@ -69,6 +69,31 @@ pub(crate) async fn place(
     Ok((owner, parent))
 }
 
+/// The folder a new tab of `session` opens in: its parent's, else the session's.
+pub(crate) async fn folder(
+    host: &Host<'_>,
+    session: SessionId,
+    parent: Option<TabId>,
+) -> Result<String> {
+    let snapshot = snapshot(host).await?;
+    let by_id = |rows: &Value, id: String| {
+        rows.as_array()
+            .and_then(|rows| rows.iter().find(|row| row["id"] == id))
+            .cloned()
+    };
+    let found = by_id(&snapshot["sessions"], session.to_string())
+        .ok_or_else(|| not_found("Session not found."))?;
+    let owner = match parent {
+        Some(parent) => by_id(&found["tabs"], parent.to_string())
+            .ok_or_else(|| not_found("Parent terminal not found."))?,
+        None => found,
+    };
+    owner["cwd"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(crate::manager_local::unexpected)
+}
+
 /// The host's subtab links. None when the host predates subtabs and doesn't
 /// know the method; it then has none.
 pub(crate) async fn links(host: &Host<'_>) -> Result<Option<Links>> {
