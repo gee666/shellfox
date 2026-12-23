@@ -158,6 +158,9 @@ impl RemoteService<'_> {
     }
 
     pub(super) fn add_tab(&mut self, input: wire::AddTab) -> Result<serde_json::Value, AppError> {
+        self.service
+            .ensure_room()
+            .map_err(|error| failure(ErrorCode::LaunchFailed, &error.to_string()))?;
         let host = self.service.host();
         let before = host.snapshot().map_err(host_error)?;
         let session = before

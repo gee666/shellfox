@@ -1,3 +1,4 @@
+use crate::owner::launching::LaunchFailure;
 use crate::terminals::OwnedTerminal;
 use crate::*;
 use shellfox_core::{Generation, TerminalIdentity};
@@ -230,9 +231,17 @@ impl Service {
         };
         self.start_launch(launch, plan)
     }
-    /// Running and retained terminals this host keeps at once.
-    fn max_terminals(&self) -> Result<usize> {
-        Ok(self.host.global_settings()?.max_terminals as usize)
+    /// Refuses a new terminal once `maxTerminals` run. Callers that add a tab
+    /// for it check first, so a refusal leaves no tab behind.
+    pub(crate) fn ensure_room(&mut self) -> Result<()> {
+        let most = self.host.global_settings()?.max_terminals as usize;
+        self.evict_finished_detached(most);
+        if self.terminals.len() >= most {
+            return Err(anyhow::Error::new(LaunchFailure(format!(
+                "This host is at its limit of open terminals ({most}). Close some or raise maxTerminals in Settings."
+            ))));
+        }
+        Ok(())
     }
     /// Starts one terminal without waiting for it; see `start_terminal`.
     pub(crate) fn start_launch(
@@ -241,11 +250,7 @@ impl Service {
         plan: LaunchPlan,
     ) -> Result<()> {
         self.assert_accepting()?;
-        let most = self.max_terminals()?;
-        self.evict_finished_detached(most);
-        if self.terminals.len() >= most {
-            bail!("This host already runs {most} terminals, the maximum set in Settings.");
-        }
+        self.ensure_room()?;
         let tab = launch.tab_id;
         let explicit_admin = plan.explicit_admin;
         let native = plan.command.is_some();

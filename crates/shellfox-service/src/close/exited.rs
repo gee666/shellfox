@@ -78,7 +78,7 @@ impl Service {
             .and_then(|session| session.tab_tree().children(Some(tab)).first().copied()))
     }
     /// Starts a close unless one for `tab` failed just now. False if it didn't.
-    fn close_exited(&mut self, tab: TabId, target: CloseTarget) -> bool {
+    pub(crate) fn close_exited(&mut self, tab: TabId, target: CloseTarget) -> bool {
         if !self.exit_attempt(tab) {
             return false;
         }

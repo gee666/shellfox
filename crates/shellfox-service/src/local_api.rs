@@ -313,6 +313,7 @@ impl Service {
                 anyhow::bail!("Closes run on the owner's close route.")
             }
             AddTab { id, input } => {
+                self.ensure_room()?;
                 let before = self.host().snapshot()?;
                 let after = self.host().add_tab(id, input)?;
                 LocalApiResponse::Snapshot(self.start_new_tab(&before, after)?)

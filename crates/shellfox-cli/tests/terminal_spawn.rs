@@ -313,7 +313,7 @@ fn the_terminal_limit_is_a_setting_and_counts_only_running_terminals() -> Result
         started(host.json(&start)?)?;
         let (code, refused) = host.reply(&start)?;
         let message = refused["error"]["message"].as_str().unwrap_or_default();
-        ensure!(code == 1 && message.contains("2 terminals"), "{refused}");
+        ensure!(code == 1 && message.contains("(2)"), "{refused}");
         // A finished one makes room by itself.
         host.json(&["terminals", "write", &first, "done\r", "--json"])?;
         host.json(&["terminals", "wait", &first, "--timeout", "60", "--json"])?;
@@ -330,6 +330,54 @@ fn the_terminal_limit_is_a_setting_and_counts_only_running_terminals() -> Result
                 == 3
         );
         ensure!(host.reply(&start)?.0 == 1, "a start passed the lower limit");
+        Ok(())
+    })();
+    let stopped = host.stop();
+    result?;
+    stopped
+}
+
+#[test]
+fn a_start_that_fails_or_is_refused_leaves_no_tab() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = (|| {
+        let session = host.json(&["session", "create", ".", "--json"])?;
+        let session = session["id"].as_str().context("session id")?.to_owned();
+        let tabs = || {
+            let listed = host.json(&["terminals", "list", &session, "--json"])?;
+            let ids = listed.as_array().context("tabs")?.iter();
+            Ok::<_, anyhow::Error>(ids.map(|t| t["id"].clone()).collect::<Vec<_>>())
+        };
+        let before = tabs()?;
+        let root = before[0].as_str().context("root")?;
+        let missing = ["shellfox-no-such-program"];
+        let start = ["terminals", "start", "--parent", root, "--json"];
+        let (code, reply) = host.reply(&words(&start, &missing))?;
+        ensure!(
+            code == 1 && reply["error"]["code"] == "LAUNCH_FAILED",
+            "{reply}"
+        );
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while tabs()? != before {
+            ensure!(Instant::now() < deadline, "a failed start left its tab");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // At the limit no tab is added in the first place.
+        let one = r#"{"maxTerminals":1}"#;
+        host.json(&["settings", "update", "--input", one, "--json"])?;
+        let program = words(&start, &echo_line());
+        let create = ["terminals", "create", &session, "--json"];
+        for refused in [&program[..], &create[..]] {
+            let (code, reply) = host.reply(refused)?;
+            let message = reply["error"]["message"].as_str().unwrap_or_default();
+            ensure!(
+                code == 1 && reply["error"]["code"] == "LAUNCH_FAILED",
+                "{reply}"
+            );
+            ensure!(message.contains("(1)"), "{reply}");
+            ensure!(tabs()? == before, "a refused start left a tab");
+        }
         Ok(())
     })();
     let stopped = host.stop();

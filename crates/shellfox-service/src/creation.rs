@@ -90,6 +90,9 @@ impl Service {
         &mut self,
         request: shellfox_host::HostRequest,
     ) -> Result<Snapshot> {
+        if matches!(request, shellfox_host::HostRequest::AddTab { .. }) {
+            self.ensure_room()?;
+        }
         match request {
             shellfox_host::HostRequest::CreateSession(input) => {
                 self.create_application_session(input)

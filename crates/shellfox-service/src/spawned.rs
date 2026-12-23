@@ -6,6 +6,7 @@ use shellfox_core::{EnvVar, Generation, ProfileId, SessionId, TabId};
 use shellfox_protocol::{validation::ensure, ScreenState, Validate, ValidationError};
 use std::collections::{BTreeMap, HashSet};
 
+mod cleanup;
 mod service;
 
 /// `shellfox terminals start|run`: one new terminal.
@@ -106,7 +107,7 @@ pub(crate) struct Spawned {
     next_order: u64,
     /// The program each command terminal runs.
     programs: BTreeMap<TabId, String>,
-    /// Detached terminals whose start failed; removed once closed.
+    /// Terminals whose start failed; removed once closed.
     failed: HashSet<TabId>,
     /// Closes of detached terminals waiting for their runtime to stop.
     pub(crate) closing: Vec<DetachedClose>,
@@ -191,9 +192,7 @@ impl Spawned {
         self.detached.remove(&tab)
     }
     pub(crate) fn start_failed(&mut self, tab: TabId) {
-        if self.detached.contains_key(&tab) {
-            self.failed.insert(tab);
-        }
+        self.failed.insert(tab);
     }
     pub(crate) fn failed(&self) -> Vec<TabId> {
         self.failed.iter().copied().collect()

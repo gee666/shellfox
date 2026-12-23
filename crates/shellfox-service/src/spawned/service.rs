@@ -1,5 +1,4 @@
 use super::*;
-use crate::close::{CloseDone, STOP_DEADLINE};
 use crate::{
     launch::LaunchPlan,
     local_api::LocalApiResponse,
@@ -11,7 +10,6 @@ use shellfox_core::{AddTab, TerminalIdentity, TerminalLaunch, WslLaunchBinding};
 use shellfox_protocol::{AppError, ErrorCode};
 use shellfox_runtime::{Phase, SourceKind};
 use shellfox_terminal::PtyCommand;
-use std::time::Instant;
 
 fn refused(code: ErrorCode, message: &str) -> anyhow::Error {
     anyhow::Error::new(AppError {
@@ -20,18 +18,14 @@ fn refused(code: ErrorCode, message: &str) -> anyhow::Error {
         retryable: false,
     })
 }
-/// LAUNCH_FAILED, naming what failed to start. A tab added for it stays, as
-/// for a new tab whose shell fails, so the message names it for closing.
-fn failure(error: &anyhow::Error, tab: Option<TabId>) -> anyhow::Error {
+/// LAUNCH_FAILED, naming what failed to start.
+fn failure(error: &anyhow::Error) -> anyhow::Error {
     let cause = error.root_cause();
-    let kept = tab.map_or(String::new(), |tab| {
-        format!(" Its tab {tab} stays in the session.")
-    });
     anyhow::Error::new(LaunchFailure(format!(
-        "The terminal could not be started: {cause}{kept}"
+        "The terminal could not be started: {cause}"
     )))
 }
-fn not_found() -> anyhow::Error {
+pub(super) fn not_found() -> anyhow::Error {
     refused(ErrorCode::NotFound, "Terminal not found.")
 }
 
@@ -45,9 +39,10 @@ impl Service {
             None => {
                 let saved = self.host().preferences()?.default_profile_id;
                 self.folder_launch_profile(&saved, &input.cwd)
-                    .map_err(|error| failure(&error, None))?
+                    .map_err(|error| failure(&error))?
             }
         };
+        self.ensure_room().map_err(|error| failure(&error))?;
         let program = input.command.as_ref().map(|c| c.program.clone());
         let command = input.command.map(|command| PtyCommand {
             program: command.program.into(),
@@ -86,9 +81,10 @@ impl Service {
             detached,
             ..LaunchPlan::default()
         };
-        let kept = (!detached).then_some(tab);
-        self.start_launch(launch, plan)
-            .map_err(|error| failure(&error, kept))?;
+        if let Err(error) = self.start_launch(launch, plan) {
+            self.drop_failed_start(tab);
+            return Err(failure(&error));
+        }
         if detached {
             self.spawned.detach(tab, input.title, input.cwd, profile_id);
             let identity = self.terminals[&tab].runtime.identity();
@@ -101,24 +97,17 @@ impl Service {
         }
         self.spawned_reply(tab)
     }
-    /// The reply to a spawn whose start settled. A detached terminal that
-    /// failed to start is closed and forgotten.
+    /// The reply to a spawn whose start settled.
     pub(crate) fn spawned_reply(&mut self, tab: TabId) -> Result<LocalApiResponse> {
         match self.start_terminal(tab) {
             Ok(()) => Ok(LocalApiResponse::Terminal(self.terminal_record(tab)?)),
             Err(error) => {
-                if self.spawned.is_detached(tab) {
-                    self.spawned.start_failed(tab);
-                    if let Some(identity) = self.registration(tab) {
-                        let _ = self.begin_terminal_stop(identity);
-                    }
-                }
-                let kept = (!self.spawned.is_detached(tab)).then_some(tab);
-                Err(failure(&error, kept))
+                self.drop_failed_start(tab);
+                Err(failure(&error))
             }
         }
     }
-    fn registration(&self, tab: TabId) -> Option<TerminalIdentity> {
+    pub(super) fn registration(&self, tab: TabId) -> Option<TerminalIdentity> {
         let terminal = self.terminals.get(&tab)?;
         Some(TerminalIdentity {
             tab_id: tab,
@@ -266,80 +255,5 @@ impl Service {
         self.activity.owner.set_home(identity, session);
         self.activity.dirty = true;
         self.terminal_record(tab)
-    }
-    /// Removes the tab of a program that exited, as `detach` does. Its result
-    /// stays readable by ID. The caller has closed its subtabs.
-    pub(crate) fn release_finished_program(&mut self, tab: TabId) -> Result<()> {
-        if let Some(terminal) = self.terminals.get_mut(&tab) {
-            // Still set when everyone waiting for the start left early.
-            terminal.start_deadline = None;
-        }
-        self.move_terminal(tab, None, None)?;
-        let surplus = self.spawned.keep_result(tab);
-        if let Some(identity) = surplus.and_then(|tab| self.registration(tab)) {
-            self.confirm_stopped(identity)?;
-        }
-        Ok(())
-    }
-    /// Stops a detached terminal and forgets it. `done` answers once it
-    /// stopped, on a later owner pass, so other clients aren't held up.
-    pub(crate) fn close_detached(&mut self, tab: TabId, done: CloseDone) {
-        let Some(identity) = self.registration(tab) else {
-            return done(Err(not_found()));
-        };
-        if let Err(error) = self.begin_terminal_stop(identity) {
-            return done(Err(error));
-        }
-        self.spawned.closing.push(DetachedClose {
-            identity,
-            deadline: Instant::now() + STOP_DEADLINE,
-            done,
-        });
-        self.pump_spawned();
-    }
-    /// Answers detached closes whose runtime stopped, and forgets detached
-    /// terminals whose start failed once they closed.
-    pub(crate) fn pump_spawned(&mut self) {
-        for close in std::mem::take(&mut self.spawned.closing) {
-            let result = match self.confirm_stopped(close.identity) {
-                Ok(false) if Instant::now() < close.deadline => {
-                    self.spawned.closing.push(close);
-                    continue;
-                }
-                Ok(false) => Err(anyhow::anyhow!(
-                    "Owned terminal cleanup not confirmed; the terminal is retained."
-                )),
-                Ok(true) => self.host().snapshot().map_err(Into::into),
-                Err(error) => Err(error),
-            };
-            (close.done)(result);
-        }
-        for tab in self.spawned.failed() {
-            let Some(identity) = self.registration(tab) else {
-                self.spawned.forget(tab);
-                continue;
-            };
-            if let Err(error) = self.confirm_stopped(identity) {
-                eprintln!(
-                    "A detached terminal that failed to start could not be cleaned up: {error:#}"
-                );
-                self.spawned.give_up(tab);
-            }
-        }
-    }
-    /// Makes room for a new terminal: the oldest finished detached ones go.
-    pub(crate) fn evict_finished_detached(&mut self, most: usize) {
-        for tab in self.spawned.by_age() {
-            if self.terminals.len() < most {
-                return;
-            }
-            let finished = self
-                .terminals
-                .get(&tab)
-                .is_some_and(|terminal| terminal.runtime.phase() == Phase::Closed);
-            if let Some(identity) = self.registration(tab).filter(|_| finished) {
-                let _ = self.confirm_stopped(identity);
-            }
-        }
     }
 }
