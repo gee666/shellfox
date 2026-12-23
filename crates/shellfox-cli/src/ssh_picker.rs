@@ -57,7 +57,7 @@ impl Picker<'_> {
         for (i, (name, endpoint, cwd)) in labels.into_iter().enumerate() {
             let name = pad(&fit(&name, names), names);
             let endpoint = pad(&fit(&endpoint, targets), targets);
-            let cwd = fit(&cwd, cwd_cols);
+            let cwd = fit_path(&cwd, cwd_cols);
             let mut line = if start + i == selected {
                 format!(
                     "  {}",
@@ -99,6 +99,15 @@ fn fit(text: &str, n: usize) -> String {
     }
     let head: Vec<_> = text.encode_utf16().take(n.saturating_sub(1)).collect();
     format!("{}…", String::from_utf16_lossy(&head))
+}
+/// Drops the start of a long path: its last folders say which one it is.
+fn fit_path(path: &str, n: usize) -> String {
+    if len(path) <= n {
+        return path.to_owned();
+    }
+    let units: Vec<_> = path.encode_utf16().collect();
+    let tail = &units[units.len() - n.saturating_sub(1)..];
+    format!("…{}", String::from_utf16_lossy(tail))
 }
 pub(super) fn wrap(text: &str, width: usize) -> String {
     let mut out = String::with_capacity(text.len());
@@ -160,4 +169,17 @@ pub(super) fn target(user: &str, host: &str, port: u16) -> String {
         format!(":{port}")
     };
     escape(&format!("{user}{host}{port}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_folder_keeps_its_end_and_a_long_name_its_start() {
+        assert_eq!(fit_path("/srv/projects/api", 8), "…cts/api");
+        assert_eq!(fit("/srv/projects/api", 8), "/srv/pr…");
+        assert_eq!(fit_path("/srv/api", 8), "/srv/api");
+        assert_eq!(fit_path("/srv/api", 0), "…");
+    }
 }

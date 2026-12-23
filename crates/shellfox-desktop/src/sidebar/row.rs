@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    assets::{ellipsis, inline_ellipsis},
+    assets::{inline_ellipsis, path_ellipsis},
     dialogs::Dialog,
     workspace::tabs::activity::status_dot,
 };
@@ -156,7 +156,7 @@ impl Root {
                 .text_size(px(11.))
                 .text_color(palette.muted)
                 .tooltip(tooltip(session.cwd.clone(), palette))
-                .child(ellipsis(shorten_home(&session.cwd), 14.)),
+                .child(path_ellipsis(shorten_home(&session.cwd), 14.)),
         );
         let settle = icon_button(
             "session-settle",

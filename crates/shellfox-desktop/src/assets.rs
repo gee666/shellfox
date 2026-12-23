@@ -1,3 +1,6 @@
+mod ellipsis;
+
+pub(crate) use ellipsis::{ellipsis, inline_ellipsis, path_ellipsis};
 use gpui::{AppContext, AssetSource, SharedString};
 use std::borrow::Cow;
 
@@ -248,52 +251,6 @@ pub(crate) fn toolbar_tip(
             .opacity(0.)
             .group_hover("toolbar-tooltip", |style| style.opacity(1.)),
     )
-}
-
-pub(crate) fn ellipsis(text: impl Into<SharedString>, line_height: f32) -> impl gpui::IntoElement {
-    use gpui::prelude::*;
-    use gpui::px;
-    let text = text.into();
-    // A flex item can be measured at its intrinsic width before it shrinks.
-    // Use the final bounds so the ellipsis always fits the actual column.
-    gpui::canvas(
-        |_, _, _| (),
-        move |bounds, _, window, cx| {
-            let style = window.text_style();
-            let font_size = style.font_size.to_pixels(window.rem_size());
-            let system = window.text_system();
-            let mut runs = vec![style.to_run(text.len())];
-            let shortened = system.line_wrapper(style.font(), font_size).truncate_line(
-                text.clone(),
-                bounds.size.width,
-                "…",
-                &mut runs,
-            );
-            let line = system.shape_line(shortened, font_size, &runs, None);
-            let _ = line.paint(bounds.origin, px(line_height), window, cx);
-        },
-    )
-    .w_full()
-    .h(px(line_height))
-}
-
-pub(crate) fn inline_ellipsis(
-    text: impl Into<SharedString>,
-    line_height: f32,
-) -> impl gpui::IntoElement {
-    use gpui::{div, prelude::*, px};
-    let text = text.into();
-    // Reserve the label's natural width so adjacent icons follow short labels.
-    div()
-        .relative()
-        .h(px(line_height))
-        .child(div().invisible().whitespace_nowrap().child(text.clone()))
-        .child(
-            div()
-                .absolute()
-                .inset_0()
-                .child(ellipsis(text, line_height)),
-        )
 }
 
 #[cfg(test)]

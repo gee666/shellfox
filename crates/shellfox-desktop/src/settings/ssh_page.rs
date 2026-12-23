@@ -136,7 +136,7 @@ impl SettingsPanel {
                     controls::column(1.)
                         .text_size(px(10.))
                         .text_color(p.muted)
-                        .child(crate::assets::ellipsis(
+                        .child(crate::assets::path_ellipsis(
                             profile.remote_cwd.clone().unwrap_or_default(),
                             16.,
                         )),

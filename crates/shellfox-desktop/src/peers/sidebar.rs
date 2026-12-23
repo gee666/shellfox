@@ -1,7 +1,7 @@
 use super::*;
 use crate::sidebar::list::Entry;
 use crate::{
-    assets::{ellipsis, icon_button, icon_sized, inline_ellipsis, tooltip},
+    assets::{icon_button, icon_sized, inline_ellipsis, tooltip},
     sidebar::row::{shorten_home, status_label},
     workspace::tabs::activity::status_dot,
 };

@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     accessibility::{SemanticAction, SemanticActionKind},
-    assets::inline_ellipsis,
+    assets::{inline_ellipsis, path_ellipsis},
     peers::session_dialog::Editor,
     sidebar::session_menu::Item,
 };
@@ -190,7 +190,7 @@ impl Root {
                 .text_size(px(11.))
                 .text_color(palette.muted)
                 .tooltip(tooltip(cwd.to_owned(), palette))
-                .child(ellipsis(shorten_home(cwd), 14.)),
+                .child(path_ellipsis(shorten_home(cwd), 14.)),
         );
         div()
             .id(gpui::SharedString::from(format!(

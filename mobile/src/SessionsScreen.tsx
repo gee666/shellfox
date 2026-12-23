@@ -308,7 +308,7 @@ const SessionRow = memo(function SessionRow({ session, peerId, client, kind, lab
         <StatusIndicator kind={kind} loading={loading} label={loading ? 'Loading session' : label} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={styles.label}>{session.pinnedAt ? '• ' : ''}{session.title}</Text>
-          <Text numberOfLines={1} style={[styles.subtitle, { marginTop: 0 }]}>{session.cwd}</Text>
+          <Text numberOfLines={1} ellipsizeMode="head" style={[styles.subtitle, { marginTop: 0 }]}>{session.cwd}</Text>
         </View>
       </Pressable>
       <Pressable accessibilityRole="button" accessibilityLabel={`Manage ${session.title}`} onPress={() => manage(client, session)} style={compact.control}>
