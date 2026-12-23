@@ -89,6 +89,7 @@ impl TerminalView {
             ),
             "Accessible selection was not accepted by the bounded presentation queue"
         );
+        self.sent_selection.clear();
         self.cursor_reset_epoch = next;
         cx.notify();
         Ok(())

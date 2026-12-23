@@ -109,6 +109,8 @@ impl TerminalView {
             self.grid = grid;
             return;
         }
+        // Its cells belong to the old grid.
+        self.end_selection_drag(cx);
         let result = self.apply_terminal(
             |lease| Command::Resize {
                 lease,
@@ -127,7 +129,6 @@ impl TerminalView {
             Ok(false) => return,
             Err(error) => self.status = format!("Resize rejected: {error}"),
         }
-        self.selection_drag.finish();
         self.link_press = None;
         cx.notify();
     }

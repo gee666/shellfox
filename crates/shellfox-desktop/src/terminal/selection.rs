@@ -92,7 +92,7 @@ impl TerminalView {
                     self.select(Some(Selection::All), cx);
                     cx.stop_propagation();
                 } else if let Some(delta) = page_scroll(&event.keystroke, self.screen.rows) {
-                    self.scroll_lines(delta);
+                    self.scroll_lines(delta, cx);
                     cx.stop_propagation();
                 } else if let Some(key) = input::key_event(
                     &event.keystroke,
@@ -129,7 +129,8 @@ impl TerminalView {
         if self.failed {
             return false;
         }
-        let selected = self.screen.cells.iter().any(|cell| cell.selected);
+        self.send_dragged_selection(cx);
+        let selected = self.has_selection();
         let text = match &mut self.backend {
             Backend::Fixture(terminal) => Some(terminal.copy_selection()),
             Backend::Peer(peer) => Some(peer.terminal.view_copy(&mut peer.presentation)),
@@ -169,28 +170,13 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         if mods.shift && !self.mouse_tracking {
-            let selection = match &self.screen {
-                super::SharedScreen::Native(frame) => frame.selection.zip(Some(frame.top_row)),
-                super::SharedScreen::Peer(frame) => {
-                    frame.selection.zip(Some(frame.rendered.top_row))
-                }
-                _ => None,
-            }
-            .and_then(|(previous, top)| {
-                let y = previous.anchor.row.checked_sub(top)?;
-                if y >= u64::from(self.screen.rows) {
-                    return None;
-                }
-                let start = ViewportPoint {
-                    x: previous.anchor.x,
-                    y: y as u16,
-                };
-                Some((start, previous.rectangle))
-            });
-            if let Some((start, rectangle)) = selection {
+            if let Some((start, rectangle)) = self.selection_anchor() {
                 self.selection_drag.begin(start, rectangle);
-                let selection = self.selection_drag.extend(point);
-                self.select(selection, cx);
+                if self.selection_drag.extend(point) {
+                    cx.notify();
+                } else {
+                    self.select(None, cx);
+                }
             }
             return;
         }
@@ -213,56 +199,6 @@ impl TerminalView {
             _ => {}
         }
     }
-
-    pub(super) fn select(&mut self, selection: Option<Selection>, cx: &mut Context<Self>) {
-        let result = self.apply_presentation(
-            shellfox_runtime::PresentationAction::Selection { selection },
-            |terminal| terminal.set_selection(selection),
-        );
-        match result {
-            Ok(()) => {
-                // Only an accepted, known local selection gesture resets this
-                // view's cursor blink. Only inequality matters, so it wraps.
-                self.cursor_reset_epoch = self.cursor_reset_epoch.wrapping_add(1);
-            }
-            Err(error) => self.status = format!("Selection rejected: {error}"),
-        }
-        cx.notify();
-    }
-}
-
-/// Drag bookkeeping stays separate from the terminal's authoritative selection.
-#[derive(Default)]
-pub struct SelectionDrag {
-    anchor: Option<ViewportPoint>,
-    rectangle: bool,
-    pub moved: bool,
-}
-
-impl SelectionDrag {
-    pub fn begin(&mut self, point: ViewportPoint, rectangle: bool) {
-        self.anchor = Some(point);
-        self.rectangle = rectangle;
-        self.moved = false;
-    }
-
-    pub fn extend(&mut self, point: ViewportPoint) -> Option<Selection> {
-        let start = self.anchor?;
-        self.moved |= start.x != point.x || start.y != point.y;
-        self.moved.then_some(Selection::Range {
-            start,
-            end: point,
-            rectangle: self.rectangle,
-        })
-    }
-
-    pub fn active(&self) -> bool {
-        self.anchor.is_some()
-    }
-
-    pub fn finish(&mut self) {
-        self.anchor = None;
-    }
 }
 
 #[cfg(test)]
@@ -282,60 +218,5 @@ mod tests {
                 expected
             );
         }
-    }
-
-    #[test]
-    fn drag_uses_native_unicode_and_soft_wrap_copy() {
-        let mut terminal = shellfox_ghostty_vt::Terminal::new(12, 3).unwrap();
-        terminal.feed("A界e\u{301}🙂Z".as_bytes()).unwrap();
-        let mut drag = SelectionDrag::default();
-        drag.begin(ViewportPoint { x: 5, y: 0 }, false);
-        terminal
-            .set_selection(drag.extend(ViewportPoint { x: 1, y: 0 }))
-            .unwrap();
-        assert_eq!(
-            terminal.copy_selection().unwrap().as_deref(),
-            Some("界e\u{301}🙂")
-        );
-        assert!(terminal.render().unwrap().cells[1].selected);
-        let mut wrapped = shellfox_ghostty_vt::Terminal::new(5, 3).unwrap();
-        wrapped.feed(b"abcdefghij").unwrap();
-        drag.begin(ViewportPoint { x: 0, y: 0 }, false);
-        wrapped
-            .set_selection(drag.extend(ViewportPoint { x: 4, y: 1 }))
-            .unwrap();
-        assert_eq!(
-            wrapped.copy_selection().unwrap().as_deref(),
-            Some("abcdefghij")
-        );
-    }
-
-    #[test]
-    fn column_drag_retains_rectangular_selection_through_release() {
-        let mut drag = SelectionDrag::default();
-        drag.begin(ViewportPoint { x: 1, y: 1 }, true);
-        assert!(matches!(
-            drag.extend(ViewportPoint { x: 2, y: 3 }),
-            Some(Selection::Range {
-                rectangle: true,
-                ..
-            })
-        ));
-        drag.finish();
-        assert!(!drag.active());
-    }
-
-    #[test]
-    fn click_does_not_select_and_release_stops_dragging() {
-        let mut drag = SelectionDrag::default();
-        let start = ViewportPoint { x: 2, y: 1 };
-        drag.begin(start, false);
-        assert!(drag.active());
-        assert!(drag.extend(start).is_none());
-        assert!(drag.extend(ViewportPoint { x: 5, y: 3 }).is_some());
-        assert!(drag.moved);
-        drag.finish();
-        assert!(!drag.active());
-        assert!(drag.extend(start).is_none());
     }
 }

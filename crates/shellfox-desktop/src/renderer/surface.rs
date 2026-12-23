@@ -22,6 +22,7 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
                     view.presentation_frame(),
                     view.cursor_reset_epoch,
                     view.peer_cursor(window.is_window_active() && layout_focus.is_focused(window)),
+                    view.local_selection(),
                 )
             });
             let native = state.6.as_ref();
@@ -34,7 +35,18 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
         },
         move |bounds: Bounds<Pixels>,
               (
-            (screen, base_font, cell_width, font_size, line_height, theme, presentation, _, _),
+            (
+                screen,
+                base_font,
+                cell_width,
+                font_size,
+                line_height,
+                theme,
+                presentation,
+                _,
+                _,
+                selection,
+            ),
             visual,
             phase,
         ),
@@ -60,6 +72,7 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
                     font_size,
                     line_height,
                     theme,
+                    selection,
                 },
                 super::CellOverlay {
                     row: |row, window: &mut gpui::Window| {

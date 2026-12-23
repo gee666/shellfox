@@ -13,8 +13,10 @@ mod screen;
 mod scrollbar;
 mod status_overlay;
 pub(crate) use links::FileLinkClick;
+pub(crate) use selection_drag::LocalSelection;
 pub(crate) use status_overlay::TerminalRecovery;
 mod selection;
+mod selection_drag;
 mod semantic_selection;
 pub(crate) mod semantics;
 use crate::renderer;
@@ -47,7 +49,8 @@ pub struct TerminalView {
     pub(crate) theme: TerminalTheme,
     colors: runtime::ColorSync,
     bounds: Option<gpui::Bounds<gpui::Pixels>>,
-    selection_drag: selection::SelectionDrag,
+    selection_drag: selection_drag::SelectionDrag,
+    sent_selection: selection_drag::SentSelection,
     link_press: Option<ViewportPoint>,
     links: links::LinkState,
     wheel: pointer::Wheel,
@@ -204,11 +207,14 @@ impl TerminalView {
             }
             Backend::Attached(connection) => {
                 let view = connection.access.presentation_lease();
+                let pending = match action {
+                    shellfox_runtime::PresentationAction::Selection { selection } => {
+                        runtime::Pending::Selection(selection)
+                    }
+                    _ => runtime::Pending::Applied,
+                };
                 anyhow::ensure!(
-                    self.submit(
-                        Command::Presentation { view, action },
-                        runtime::Pending::Applied
-                    ),
+                    self.submit(Command::Presentation { view, action }, pending),
                     "terminal presentation queue is full"
                 );
             }

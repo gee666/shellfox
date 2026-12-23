@@ -27,6 +27,7 @@ fn stale_presentation(error: &anyhow::Error) -> bool {
 }
 pub(super) enum Pending {
     Applied,
+    Selection(Option<shellfox_ghostty_vt::Selection>),
     SemanticSelection,
     Copy(super::clipboard::CopyTarget),
     Recovery,
@@ -149,6 +150,9 @@ impl TerminalView {
             (Some(Pending::Recovery), Ok(_)) => {
                 self.delivery.recovering = false;
             }
+            (Some(Pending::Selection(selection)), Ok(_)) => {
+                self.sent_selection.applied(selection);
+            }
             (Some(Pending::Applied), Ok(Response::Input(_))) => {
                 // The service already applied the original input context/activity policy.
                 // A receipt is success even when the encoder intentionally wrote zero bytes.
@@ -179,6 +183,9 @@ impl TerminalView {
                 }
                 if matches!(pending, Some(Pending::Recovery)) {
                     self.delivery.recovering = false;
+                }
+                if matches!(pending, Some(Pending::Selection(_))) {
+                    self.sent_selection.clear();
                 }
                 if stale_presentation(&error) {
                     // Drop this stale intent. A fresh native pull/publication is

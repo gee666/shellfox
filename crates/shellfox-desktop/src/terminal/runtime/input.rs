@@ -41,7 +41,7 @@ impl TerminalView {
     }
 
     pub(in crate::terminal) fn cancel_pointer(&mut self, cx: &mut Context<Self>) {
-        self.selection_drag.finish();
+        self.end_selection_drag(cx);
         self.link_press = None;
         self.links.file_press = None;
         self.links.menu_press = None;
@@ -73,7 +73,7 @@ impl TerminalView {
         {
             return;
         }
-        self.selection_drag.finish();
+        self.end_selection_drag(cx);
         self.link_press = None;
         self.clipboard_keys = 0;
         if self.failed || self.closing {

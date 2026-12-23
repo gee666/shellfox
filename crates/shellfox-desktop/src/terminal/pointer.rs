@@ -9,7 +9,11 @@ use shellfox_runtime::Command;
 pub(super) use wheel::Wheel;
 
 impl TerminalView {
-    fn cell_at(&self, position: gpui::Point<gpui::Pixels>, clamp: bool) -> Option<ViewportPoint> {
+    pub(super) fn cell_at(
+        &self,
+        position: gpui::Point<gpui::Pixels>,
+        clamp: bool,
+    ) -> Option<ViewportPoint> {
         // Until the first runtime frame arrives, use the requested grid.
         let grid = if self.screen.cols == 0 {
             self.grid
@@ -130,7 +134,7 @@ impl TerminalView {
         };
         self.focus.focus(window);
         self.link_press = None;
-        self.selection_drag.finish();
+        self.end_selection_drag(cx);
         let context_click = event.button == gpui::MouseButton::Right
             || cfg!(target_os = "macos")
                 && event.button == gpui::MouseButton::Left
@@ -139,9 +143,7 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
-        if event.button == gpui::MouseButton::Middle
-            && self.screen.cells.iter().any(|cell| cell.selected)
-        {
+        if event.button == gpui::MouseButton::Middle && self.has_selection() {
             self.copy_selection(cx);
         } else if self.reporting(event.modifiers) {
             self.send_mouse(
@@ -153,13 +155,7 @@ impl TerminalView {
         } else if cfg!(target_os = "linux") && event.button == gpui::MouseButton::Middle {
             self.paste_primary(cx);
         } else if cfg!(target_os = "macos") && context_click {
-            let index = usize::from(point.y) * usize::from(self.screen.cols) + usize::from(point.x);
-            if !self
-                .screen
-                .cells
-                .get(index)
-                .is_some_and(|cell| cell.selected)
-            {
+            if !self.cell_selected(point) {
                 self.select(Some(Selection::Word(point)), cx);
             }
         } else if event.button == gpui::MouseButton::Left {
@@ -180,7 +176,7 @@ impl TerminalView {
             cx.stop_propagation();
             return;
         }
-        if self.move_scrollbar_drag(event) {
+        if self.move_scrollbar_drag(event, cx) {
             cx.stop_propagation();
             cx.notify();
         } else if self.selection_drag.active() || self.held_buttons() != 0 {
@@ -197,7 +193,7 @@ impl TerminalView {
         if self.failed || self.closing {
             return;
         }
-        if self.move_scrollbar_drag(event) {
+        if self.move_scrollbar_drag(event, cx) {
             cx.stop_propagation();
             cx.notify();
             return;
@@ -217,18 +213,12 @@ impl TerminalView {
             return;
         }
         if self.selection_drag.active() {
-            if let Some(point) = self.cell_at(event.position, true)
-                && let Some(selection) = self.selection_drag.extend(point)
-            {
-                self.link_press = None;
-                self.select(Some(selection), cx);
-            }
+            self.drag_selection_to(event.position, cx);
             cx.stop_propagation();
         } else if (self.held_buttons() != 0 || self.cell_at(event.position, false).is_some())
             && self.reporting(event.modifiers)
         {
-            if event.pressed_button.is_none() && self.screen.cells.iter().any(|cell| cell.selected)
-            {
+            if event.pressed_button.is_none() && self.has_selection() {
                 return;
             }
             self.send_mouse(
@@ -271,17 +261,10 @@ impl TerminalView {
                 event.modifiers,
             );
         } else if event.button == gpui::MouseButton::Left && self.selection_drag.active() {
-            if let Some(point) = self.cell_at(event.position, true)
-                && let Some(selection) = self.selection_drag.extend(point)
-            {
-                self.select(Some(selection), cx);
-            }
-            self.selection_drag.finish();
-            if self.selection_drag.moved {
+            self.drag_selection_to(event.position, cx);
+            if self.end_selection_drag(cx) {
                 self.publish_primary(cx);
-            }
-            if !self.selection_drag.moved
-                && let Some(point) = self.link_press.take()
+            } else if let Some(point) = self.link_press.take()
                 && self.cell_at(event.position, false) == Some(point)
             {
                 self.activate_link(point, event.modifiers, cx);
@@ -334,19 +317,21 @@ impl TerminalView {
                 }
             }
         } else if steps.y != 0 {
-            self.scroll_lines(-(steps.y as isize));
+            self.scroll_lines(-(steps.y as isize), cx);
         }
         cx.stop_propagation();
         cx.notify();
     }
 
-    pub(super) fn scroll_lines(&mut self, delta: isize) -> bool {
+    pub(super) fn scroll_lines(&mut self, delta: isize, cx: &mut Context<Self>) -> bool {
         if self.failed || self.closing {
             return false;
         }
         if delta == 0 {
             return true;
         }
+        // The dragged cells are those in view before the scroll.
+        self.end_selection_drag(cx);
         let result = self.apply_presentation(
             shellfox_runtime::PresentationAction::Scroll { delta },
             |terminal| terminal.scroll(delta),
@@ -355,7 +340,6 @@ impl TerminalView {
             self.reject(format!("Scroll rejected: {error}"));
             return false;
         }
-        self.selection_drag.finish();
         self.link_press = None;
         true
     }

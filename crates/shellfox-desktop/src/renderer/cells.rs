@@ -1,5 +1,6 @@
 //! Shared paint only. Screen data is real Ghostty state, never a lease/authority DTO.
 use super::{TerminalTheme, color, paints_glyph, resolved_colors};
+use crate::terminal::LocalSelection;
 use anyhow::Result;
 use gpui::{
     App, Bounds, Font, FontStyle, FontWeight, Hsla, Pixels, TextRun, Window, fill, point, px, size,
@@ -11,6 +12,8 @@ pub(crate) struct CellStyle<'a> {
     pub font_size: f32,
     pub line_height: f32,
     pub theme: TerminalTheme,
+    /// Replaces the selection in the screen data.
+    pub selection: Option<LocalSelection>,
 }
 pub(crate) struct CellOverlay<R, C> {
     pub row: R,
@@ -35,7 +38,10 @@ where
         let y = bounds.top() + px(row as f32 * style.line_height);
         let background = |index: usize| {
             let cell = &cells[index];
-            if cell.selected {
+            let selected = style.selection.map_or(cell.selected, |selection| {
+                selection.contains(index as u16, row as u16)
+            });
+            if selected {
                 style.theme.selection()
             } else {
                 color(resolved_colors(cell).1)

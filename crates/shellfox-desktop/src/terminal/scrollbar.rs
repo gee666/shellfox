@@ -155,7 +155,7 @@ impl TerminalView {
                     bar.on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|view, event: &gpui::MouseDownEvent, _, cx| {
-                            view.start_scrollbar_drag(event.position);
+                            view.start_scrollbar_drag(event.position, cx);
                             cx.stop_propagation();
                             cx.notify();
                         }),
@@ -175,7 +175,7 @@ impl TerminalView {
         )
     }
 
-    fn start_scrollbar_drag(&mut self, position: Point<Pixels>) {
+    fn start_scrollbar_drag(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let (Some((top, _)), Some(bounds), Some(geometry)) =
             (self.viewport_rows(), self.bounds, self.scrollbar_geometry())
         else {
@@ -187,7 +187,7 @@ impl TerminalView {
         } else {
             geometry.row(y - geometry.thumb / 2.)
         };
-        if self.scroll_lines(target as isize - top as isize) {
+        if self.scroll_lines(target as isize - top as isize, cx) {
             self.scrollbar.drag = Some(Drag {
                 origin: position,
                 initial_row: target,
@@ -196,7 +196,11 @@ impl TerminalView {
         }
     }
 
-    pub(super) fn move_scrollbar_drag(&mut self, event: &gpui::MouseMoveEvent) -> bool {
+    pub(super) fn move_scrollbar_drag(
+        &mut self,
+        event: &gpui::MouseMoveEvent,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(mut drag) = self.scrollbar.drag else {
             return false;
         };
@@ -214,7 +218,7 @@ impl TerminalView {
                     / geometry.max_row as f32;
                 geometry.row(top + f32::from(event.position.y - drag.origin.y))
             };
-            if self.scroll_lines(target as isize - drag.submitted_row as isize) {
+            if self.scroll_lines(target as isize - drag.submitted_row as isize, cx) {
                 drag.submitted_row = target;
                 self.scrollbar.drag = Some(drag);
             }

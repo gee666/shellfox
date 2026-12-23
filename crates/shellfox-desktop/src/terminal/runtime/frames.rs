@@ -159,6 +159,8 @@ impl TerminalView {
         // HostClient already accepted into bounded native state before ACK.
         // Always accept, including unchanged IDs, as delivery can catch up.
         if !same_frame {
+            self.sent_selection
+                .accept_frame(frame.presentation.selection);
             self.screen = SharedScreen::Native(frame.presentation);
         }
         if frame.phase == shellfox_runtime::Phase::Closed {
