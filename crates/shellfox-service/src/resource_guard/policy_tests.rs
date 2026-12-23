@@ -86,6 +86,10 @@ impl Fixture {
         })
     }
 }
+/// The message in the shipped wording.
+fn said(notice: &Notice) -> String {
+    notice.text(&GuardMessages::default())
+}
 fn kinds(outcome: &Outcome) -> Vec<(TabId, NoticeKind)> {
     outcome.notices.iter().map(|n| (n.tab, n.kind)).collect()
 }
@@ -96,9 +100,7 @@ fn working_agents_hear_each_level_once() {
     assert!(f.check(0, 50).notices.is_empty());
     let warned = f.check(5, 12);
     assert_eq!(kinds(&warned), [(f.agent, NoticeKind::Warn)]);
-    assert!(warned.notices[0]
-        .body
-        .starts_with("Memory is at 88% (12 GB free)."));
+    assert!(said(&warned.notices[0]).starts_with("Memory is at 88% (12 GB free)."));
     assert!(warned.kill.is_none());
     assert!(
         f.check(10, 11).notices.is_empty(),
@@ -108,9 +110,7 @@ fn working_agents_hear_each_level_once() {
     f.config.kill.enabled = false;
     let critical = f.check(3_605, 2);
     assert_eq!(kinds(&critical), [(f.agent, NoticeKind::Warn)]);
-    assert!(critical.notices[0]
-        .body
-        .starts_with("Memory is at 98% (2 GB free)."));
+    assert!(said(&critical.notices[0]).starts_with("Memory is at 98% (2 GB free)."));
     assert!(f.check(3_610, 12).notices.is_empty(), "easing to a warning");
     assert!(f.check(3_615, 2).notices.is_empty(), "critical again");
 }
@@ -134,8 +134,7 @@ fn critical_kills_one_victim_at_a_time_and_tells_its_tab() {
     assert_eq!(order.victim.display_id, "3", "never pi or the shell");
     assert_eq!(order.notices.len(), 1);
     assert_eq!(order.notices[0].tab, f.agent);
-    assert!(order.notices[0]
-        .body
+    assert!(said(&order.notices[0])
         .starts_with("I killed your process node vitest (pid 3, 1 GB freed)"));
     assert!(f.check(7, 2).kill.is_none(), "waits after a kill");
     assert!(f.check(10, 2).kill.is_some());
@@ -150,9 +149,7 @@ fn all_clear_goes_to_warned_tabs_once_the_clear_threshold_is_reached() {
     assert!(f.check(5, 18).notices.is_empty(), "still under clear");
     let clear = f.check(10, 25);
     assert_eq!(kinds(&clear), [(f.agent, NoticeKind::Clear)]);
-    assert!(clear.notices[0]
-        .body
-        .starts_with("Memory is back to normal (25 GB free)."));
+    assert!(said(&clear.notices[0]).starts_with("Memory is back to normal (25 GB free)."));
     assert!(
         f.check(15, 12).notices.len() == 1,
         "a new shortage warns again"
@@ -207,4 +204,43 @@ fn a_failed_kill_is_not_retried_until_the_next_shortage() {
     assert!(f.check(10, 2).kill.is_none());
     f.check(20, 50);
     assert!(f.check(30, 2).kill.is_some());
+}
+
+/// Applies `change` to the settings while the guard runs.
+fn change(f: &mut Fixture, change: impl FnOnce(&mut ResourceGuardConfig)) {
+    let before = f.config.clone();
+    change(&mut f.config);
+    f.policy.reconfigure(&before, &f.config);
+}
+
+#[test]
+fn a_reworded_warning_reaches_agents_during_the_shortage() {
+    let mut f = Fixture::new();
+    f.check(0, 12);
+    change(&mut f, |config| {
+        config.messages.warn = "Clean up, then keep working.".into()
+    });
+    let again = f.check(5, 12);
+    assert_eq!(kinds(&again), [(f.agent, NoticeKind::Warn)]);
+    assert_eq!(
+        again.notices[0].text(&f.config.messages),
+        "Clean up, then keep working."
+    );
+    assert!(f.check(10, 12).notices.is_empty(), "once");
+    // Other settings are no news, and the all-clear is still owed.
+    change(&mut f, |config| config.kill.wait_after_kill_seconds = 9);
+    assert!(f.check(15, 12).notices.is_empty());
+    assert_eq!(kinds(&f.check(20, 25)), [(f.agent, NoticeKind::Clear)]);
+}
+
+#[test]
+fn new_thresholds_that_end_a_shortage_send_the_all_clear() {
+    let mut f = Fixture::new();
+    f.check(0, 12);
+    change(&mut f, |config| {
+        config.memory.warn_below_available = shellfox_core::Threshold::Percent(8.0)
+    });
+    // 12% is under the clear threshold, but was never low by the new settings.
+    assert_eq!(kinds(&f.check(5, 12)), [(f.agent, NoticeKind::Clear)]);
+    assert!(f.check(10, 12).notices.is_empty());
 }

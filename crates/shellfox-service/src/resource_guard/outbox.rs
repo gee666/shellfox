@@ -64,9 +64,6 @@ impl Outbox {
             queue.notices.push(notice);
         }
     }
-    pub fn clear(&mut self) {
-        self.tabs.clear();
-    }
     /// What to write now. `checked_ms` is when the latest check started.
     pub fn due(
         &mut self,
@@ -74,7 +71,7 @@ impl Outbox {
         hold: bool,
         checked_ms: u64,
         state: impl Fn(TabId) -> TabState,
-        line: impl Fn(&[String]) -> String,
+        line: impl Fn(&[Notice]) -> String,
     ) -> Vec<Step> {
         let mut steps = Vec::new();
         for (tab, queue) in &mut self.tabs {
@@ -100,8 +97,8 @@ impl Outbox {
                 }
                 _ => {}
             }
-            let bodies: Vec<String> = queue.notices.drain(..).map(|n| n.body).collect();
-            steps.push(Step::Type(*tab, line(&bodies)));
+            let notices = std::mem::take(&mut queue.notices);
+            steps.push(Step::Type(*tab, line(&notices)));
             queue.enter_at = Some(now_ms.saturating_add(ENTER_AFTER_MS));
         }
         self.tabs
@@ -113,19 +110,13 @@ impl Outbox {
         self.tabs.remove(&tab);
     }
     /// Messages waiting on a draft, for the UI.
-    pub fn held(&self, line: impl Fn(&[String]) -> String) -> Vec<HeldNotice> {
+    pub fn held(&self, line: impl Fn(&[Notice]) -> String) -> Vec<HeldNotice> {
         self.tabs
             .iter()
             .filter(|(_, queue)| !queue.notices.is_empty())
             .map(|(tab, queue)| HeldNotice {
                 tab_id: *tab,
-                text: line(
-                    &queue
-                        .notices
-                        .iter()
-                        .map(|n| n.body.clone())
-                        .collect::<Vec<_>>(),
-                ),
+                text: line(&queue.notices),
             })
             .collect()
     }

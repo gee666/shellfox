@@ -13,13 +13,27 @@ pub enum NoticeKind {
     Killed,
     Clear,
 }
-/// A message for one tab, without the prefix.
+/// What a message's placeholders stand for.
+type Values = Vec<(&'static str, String)>;
+/// A message for one tab. It is worded only when it is typed, so a message that
+/// waited still uses the current settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notice {
     pub tab: TabId,
     pub resource: Resource,
     pub kind: NoticeKind,
-    pub body: String,
+    pub values: Values,
+}
+impl Notice {
+    /// The message, without the prefix.
+    pub fn text(&self, messages: &GuardMessages) -> String {
+        let template = match self.kind {
+            NoticeKind::Warn => &messages.warn,
+            NoticeKind::Killed => &messages.killed,
+            NoticeKind::Clear => &messages.clear,
+        };
+        GuardMessages::fill(template, &self.values)
+    }
 }
 /// A kill to make. `notices` go out only once it worked.
 #[derive(Debug)]
@@ -68,6 +82,24 @@ impl Policy {
     pub fn kill_failed(&mut self, key: VictimKey) {
         self.skip.insert(key);
     }
+    /// The settings changed while running. What agents were told is kept, so they
+    /// still get their all-clear. A reworded warning is news to them, and new
+    /// thresholds judge the level afresh.
+    pub fn reconfigure(&mut self, before: &ResourceGuardConfig, now: &ResourceGuardConfig) {
+        for (resource, track) in &mut self.tracks {
+            if before.messages.warn != now.messages.warn {
+                track.told.clear();
+            }
+            let moved = if resource.is_memory() {
+                before.memory != now.memory
+            } else {
+                before.disk != now.disk
+            };
+            if moved {
+                track.state.judge_afresh();
+            }
+        }
+    }
     pub fn check(&mut self, check: &Check) -> Outcome {
         let config = check.config;
         let window = u64::from(config.kill.growth_window_seconds) * 1000;
@@ -102,17 +134,14 @@ impl Policy {
             }
             if level == Level::Normal {
                 if before != Level::Normal {
-                    let body = GuardMessages::fill(
-                        &config.messages.clear,
-                        &[("resource", resource.label()), ("free", free)],
-                    );
+                    let values = vec![("resource", resource.label()), ("free", free)];
                     for tab in check.tabs.iter().filter(|t| t.working()) {
                         if track.affected.contains(&tab.tab) {
                             outcome.notices.push(notice(
                                 tab.tab,
                                 resource,
                                 NoticeKind::Clear,
-                                &body,
+                                &values,
                             ));
                         }
                     }
@@ -123,21 +152,18 @@ impl Policy {
                 }
                 continue;
             }
-            let body = GuardMessages::fill(
-                &config.messages.warn,
-                &[
-                    ("resource", resource.label()),
-                    ("used_pct", reading.used_percent().to_string()),
-                    ("free", free),
-                ],
-            );
+            let values = vec![
+                ("resource", resource.label()),
+                ("used_pct", reading.used_percent().to_string()),
+                ("free", free),
+            ];
             for tab in warn_targets(check.tabs, resource.machine()) {
                 if track.told.get(&tab).is_none_or(|told| *told < level) {
                     track.told.insert(tab, level);
                     track.affected.insert(tab);
                     outcome
                         .notices
-                        .push(notice(tab, resource, NoticeKind::Warn, &body));
+                        .push(notice(tab, resource, NoticeKind::Warn, &values));
                 }
             }
             if level == Level::Critical && config.kill.enabled && outcome.kill.is_none() {
@@ -203,15 +229,12 @@ impl Policy {
                 ));
             }
         }
-        let body = GuardMessages::fill(
-            &check.config.messages.killed,
-            &[
-                ("process", victim.name.clone()),
-                ("pid", victim.display_id.clone()),
-                ("freed", format_size(victim.memory)),
-                ("resource", resource.label()),
-            ],
-        );
+        let values = vec![
+            ("process", victim.name.clone()),
+            ("pid", victim.display_id.clone()),
+            ("freed", format_size(victim.memory)),
+            ("resource", resource.label()),
+        ];
         // A container nobody could be tied to: every working agent hears of it.
         let tabs: Vec<TabId> = check
             .tabs
@@ -225,7 +248,7 @@ impl Policy {
             resource: resource.clone(),
             notices: tabs
                 .into_iter()
-                .map(|tab| notice(tab, resource, NoticeKind::Killed, &body))
+                .map(|tab| notice(tab, resource, NoticeKind::Killed, &values))
                 .collect(),
             victim,
         });
@@ -246,12 +269,12 @@ fn warn_targets(tabs: &[TabView], machine: Machine) -> Vec<TabId> {
     }
     on
 }
-fn notice(tab: TabId, resource: &Resource, kind: NoticeKind, body: &str) -> Notice {
+fn notice(tab: TabId, resource: &Resource, kind: NoticeKind, values: &Values) -> Notice {
     Notice {
         tab,
         resource: resource.clone(),
         kind,
-        body: body.to_owned(),
+        values: values.clone(),
     }
 }
 

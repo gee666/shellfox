@@ -25,6 +25,7 @@ use crate::Service;
 use capture::TabInput;
 pub use model::Level;
 use outbox::{Outbox, Step, TabState};
+use policy::Notice;
 use shellfox_core::{GuardMessages, ResourceGuardConfig, ResourceGuardSettings, TabId};
 pub use status::{GuardLogLine, GuardResource, HeldNotice, ResourceGuardStatus};
 use std::collections::HashSet;
@@ -48,6 +49,12 @@ pub(crate) struct ResourceGuard {
     agents: HashSet<TabId>,
     /// When the latest check started, in activity-clock ms.
     checked_ms: u64,
+}
+
+/// What is typed for `notices`, in the current wording.
+fn line(messages: &GuardMessages, notices: &[Notice]) -> String {
+    let texts: Vec<String> = notices.iter().map(|n| n.text(messages)).collect();
+    messages.line(&texts)
 }
 
 impl Service {
@@ -83,7 +90,7 @@ impl Service {
         let messages = &self.guard.messages;
         self.guard
             .book
-            .status(self.guard.outbox.held(|bodies| messages.line(bodies)))
+            .status(self.guard.outbox.held(|notices| line(messages, notices)))
     }
     fn refresh_resource_guard(&mut self) {
         let Ok(settings) = self.host.global_settings() else {
@@ -107,18 +114,21 @@ impl Service {
                 ResourceGuardConfig::default()
             });
             self.guard.messages = config.messages.clone();
-            self.guard.outbox.clear();
-            let input = worker::Input {
-                config: Arc::new(config),
-                rules: Vec::new(),
-                tabs: Vec::new(),
-                data_dir: self.directory.clone(),
-            };
-            // A restart ends the old thread after its current check.
-            self.guard.worker = None;
-            match worker::Worker::start(input, self.event_wake.clone()) {
-                Ok(worker) => self.guard.worker = Some(worker),
-                Err(error) => self.guard.book.log(format!("Could not start: {error}")),
+            let config = Arc::new(config);
+            if let Some(worker) = &self.guard.worker {
+                worker.reconfigure(config);
+                self.guard.book.log("Applied the changed settings.".into());
+            } else {
+                let input = worker::Input {
+                    config,
+                    rules: Vec::new(),
+                    tabs: Vec::new(),
+                    data_dir: self.directory.clone(),
+                };
+                match worker::Worker::start(input, self.event_wake.clone()) {
+                    Ok(worker) => self.guard.worker = Some(worker),
+                    Err(error) => self.guard.book.log(format!("Could not start: {error}")),
+                }
             }
             self.guard.running = Some(wanted);
         }
@@ -194,7 +204,7 @@ impl Service {
                     draft: sink.and_then(|sink| sink.draft()),
                 }
             },
-            |bodies| messages.line(bodies),
+            |notices| line(messages, notices),
         );
         for step in steps {
             let (tab, bytes) = match step {

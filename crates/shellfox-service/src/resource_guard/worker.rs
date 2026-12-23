@@ -38,26 +38,47 @@ pub struct Report {
     pub agents: HashSet<TabId>,
 }
 
-type Stop = Arc<(Mutex<bool>, Condvar)>;
+/// What the thread does after its current check.
+#[derive(Clone, Copy, PartialEq)]
+enum Next {
+    /// Waits for the check interval.
+    Wait,
+    /// Checks again at once: the settings changed.
+    Check,
+    Stop,
+}
+type Signal = Arc<(Mutex<Next>, Condvar)>;
 pub struct Worker {
     input: Arc<Mutex<Input>>,
     reports: mpsc::Receiver<Report>,
-    stop: Stop,
+    signal: Signal,
 }
 impl Worker {
     pub fn start(input: Input, wake: Option<shellfox_runtime::EventWake>) -> std::io::Result<Self> {
         let input = Arc::new(Mutex::new(input));
         let (sender, reports) = mpsc::channel();
-        let stop: Stop = Arc::new((Mutex::new(false), Condvar::new()));
-        let (shared, stopped) = (Arc::clone(&input), Arc::clone(&stop));
+        let signal: Signal = Arc::new((Mutex::new(Next::Wait), Condvar::new()));
+        let (shared, signalled) = (Arc::clone(&input), Arc::clone(&signal));
         std::thread::Builder::new()
             .name("shellfox-resource-guard".into())
-            .spawn(move || run(&shared, &sender, &stopped, wake))?;
+            .spawn(move || run(&shared, &sender, &signalled, wake))?;
         Ok(Self {
             input,
             reports,
-            stop,
+            signal,
         })
+    }
+    /// Applies changed settings now, keeping the levels and who was warned.
+    pub fn reconfigure(&self, config: Arc<ResourceGuardConfig>) {
+        self.update(|input| input.config = config);
+        self.signal(Next::Check);
+    }
+    fn signal(&self, next: Next) {
+        let (state, changed) = &*self.signal;
+        if let Ok(mut state) = state.lock() {
+            *state = next;
+        }
+        changed.notify_all();
     }
     pub fn update(&self, change: impl FnOnce(&mut Input)) {
         if let Ok(mut input) = self.input.lock() {
@@ -71,18 +92,14 @@ impl Worker {
 impl Drop for Worker {
     /// The thread ends after its current check; the owner never waits for it.
     fn drop(&mut self) {
-        let (flag, signal) = &*self.stop;
-        if let Ok(mut stopped) = flag.lock() {
-            *stopped = true;
-        }
-        signal.notify_all();
+        self.signal(Next::Stop);
     }
 }
 
 fn run(
     input: &Mutex<Input>,
     sender: &mpsc::Sender<Report>,
-    stop: &Stop,
+    signal: &Signal,
     wake: Option<shellfox_runtime::EventWake>,
 ) {
     let started = Instant::now();
@@ -106,22 +123,25 @@ fn run(
             wake();
         }
         let interval = Duration::from_secs(input.config.check_interval_seconds.into());
-        let (flag, signal) = &**stop;
-        let Ok(stopped) = flag.lock() else {
+        let (state, changed) = &**signal;
+        let Ok(next) = state.lock() else {
             return;
         };
-        let Ok((stopped, _)) = signal.wait_timeout_while(stopped, interval, |stopped| !*stopped)
-        else {
+        let waited = changed.wait_timeout_while(next, interval, |next| *next == Next::Wait);
+        let Ok((mut next, _)) = waited else {
             return;
         };
-        if *stopped {
+        if *next == Next::Stop {
             return;
         }
+        *next = Next::Wait;
     }
 }
 
 #[derive(Default)]
 struct Checker {
+    /// The settings of the last check.
+    config: Option<Arc<ResourceGuardConfig>>,
     policy: Policy,
     host: Option<HostProbe>,
     containers: Containers,
@@ -129,6 +149,11 @@ struct Checker {
 impl Checker {
     fn run(&mut self, input: &Input, now_ms: u64) -> Report {
         let config = &input.config;
+        if let Some(before) = self.config.replace(Arc::clone(config)) {
+            if !Arc::ptr_eq(&before, config) {
+                self.policy.reconfigure(&before, config);
+            }
+        }
         let host = self.host.get_or_insert_with(HostProbe::new);
         let mut log = Vec::new();
         let mut readings = vec![host.memory()];

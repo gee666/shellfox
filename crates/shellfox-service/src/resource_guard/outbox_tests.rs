@@ -11,11 +11,12 @@ fn notice(tab: TabId, kind: NoticeKind, body: &str) -> Notice {
         tab,
         resource: memory(),
         kind,
-        body: body.into(),
+        values: vec![("free", body.into())],
     }
 }
-fn line(bodies: &[String]) -> String {
-    format!("[guard] {}", bodies.join(" "))
+fn line(notices: &[Notice]) -> String {
+    let texts: Vec<_> = notices.iter().map(|n| n.values[0].1.as_str()).collect();
+    format!("[guard] {}", texts.join(" "))
 }
 fn agent(draft: Option<(bool, u64)>) -> impl Fn(TabId) -> TabState {
     move |_| TabState {

@@ -11,17 +11,24 @@ const FORECAST_MIN_SPAN_MS: u64 = 30_000;
 #[derive(Debug)]
 pub struct LevelState {
     pub level: Level,
+    /// The next reading ignores the old level: its thresholds changed.
+    afresh: bool,
     free: VecDeque<(u64, u64)>,
 }
 impl Default for LevelState {
     fn default() -> Self {
         Self {
             level: Level::Normal,
+            afresh: false,
             free: VecDeque::new(),
         }
     }
 }
 impl LevelState {
+    /// Leaves out the hysteresis once, after the thresholds changed.
+    pub fn judge_afresh(&mut self) {
+        self.afresh = true;
+    }
     /// The level after `reading`. Critical below `critical`; warn below `warn`,
     /// under OS pressure or when the disk fills within `minutes_to_full`; back
     /// to normal only at `clear` or above.
@@ -35,12 +42,14 @@ impl LevelState {
         let filling = self
             .forecast(reading.free, now_ms)
             .is_some_and(|minutes| minutes_to_full > 0 && minutes < f64::from(minutes_to_full));
+        let afresh = std::mem::take(&mut self.afresh);
+        let was_low = self.level != Level::Normal && !afresh;
         self.level = if reading.free < bands.critical {
             Level::Critical
         } else if reading.free < bands.warn
             || reading.pressure
             || filling
-            || (reading.free < bands.clear && self.level != Level::Normal)
+            || (reading.free < bands.clear && was_low)
         {
             Level::Warn
         } else {
