@@ -48,7 +48,6 @@ impl Service {
                     .map_err(|error| failure(&error, None))?
             }
         };
-        self.evict_finished_detached();
         let program = input.command.as_ref().map(|c| c.program.clone());
         let command = input.command.map(|command| PtyCommand {
             program: command.program.into(),
@@ -168,7 +167,7 @@ impl Service {
     }
     pub(crate) fn detached_terminals(&self) -> Result<Vec<TerminalRecord>> {
         self.spawned
-            .by_age()
+            .listed()
             .into_iter()
             .filter(|tab| self.terminals.contains_key(tab))
             .map(|tab| self.terminal_record(tab))
@@ -210,11 +209,11 @@ impl Service {
                         "The terminal already belongs to a session. Detach it first.",
                     ));
                 };
-                // A shell tab goes when its shell exits, so it would vanish at once.
-                if closed && self.spawned.program(tab).is_none() {
+                // A tab goes when its shell or program exits, so it would vanish at once.
+                if closed {
                     return Err(refused(
                         ErrorCode::Validation,
-                        "The shell already exited. Close it instead.",
+                        "The terminal already exited. Read or close it by its ID instead.",
                     ));
                 }
                 let adopted = shellfox_host::AdoptedTab {
@@ -268,6 +267,20 @@ impl Service {
         self.activity.dirty = true;
         self.terminal_record(tab)
     }
+    /// Removes the tab of a program that exited, as `detach` does: its subtabs
+    /// move up and no client shows it. Its result stays readable by ID.
+    pub(crate) fn release_finished_program(&mut self, tab: TabId) -> Result<()> {
+        if let Some(terminal) = self.terminals.get_mut(&tab) {
+            // Still set when everyone waiting for the start left early.
+            terminal.start_deadline = None;
+        }
+        self.move_terminal(tab, None, None)?;
+        let surplus = self.spawned.keep_result(tab);
+        if let Some(identity) = surplus.and_then(|tab| self.registration(tab)) {
+            self.confirm_stopped(identity)?;
+        }
+        Ok(())
+    }
     /// Stops a detached terminal and forgets it. `done` answers once it
     /// stopped, on a later owner pass, so other clients aren't held up.
     pub(crate) fn close_detached(&mut self, tab: TabId, done: CloseDone) {
@@ -315,7 +328,7 @@ impl Service {
         }
     }
     /// Makes room for a new terminal: the oldest finished detached one goes.
-    fn evict_finished_detached(&mut self) {
+    pub(crate) fn evict_finished_detached(&mut self) {
         if self.terminals.len() < MAX_TERMINALS {
             return;
         }

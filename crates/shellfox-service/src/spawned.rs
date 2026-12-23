@@ -93,6 +93,10 @@ impl Validate for TerminalRecord {
     }
 }
 
+/// Finished programs whose tab is gone but whose output and exit code can still
+/// be read by ID, for a `wait` or `run` that looks after the exit.
+const KEPT_RESULTS: usize = 16;
+
 /// What the owner remembers about the terminals this module started.
 #[derive(Default)]
 pub(crate) struct Spawned {
@@ -119,13 +123,15 @@ pub(crate) struct Detached {
     pub cwd: String,
     pub profile_id: ProfileId,
     order: u64,
+    /// A session's program that finished: only its result is left, unlisted.
+    result: bool,
 }
 impl Spawned {
     pub(crate) fn is_detached(&self, tab: TabId) -> bool {
         self.detached.contains_key(&tab)
     }
-    /// A finished program, or anything detached, keeps its screen and exit
-    /// code until it is closed. Other tabs go when their shell exits.
+    /// A finished program or detached terminal stays readable by ID. A shell
+    /// tab goes with its shell, exit code and all.
     pub(crate) fn keeps_result(&self, tab: TabId) -> bool {
         self.programs.contains_key(&tab) || self.detached.contains_key(&tab)
     }
@@ -140,6 +146,20 @@ impl Spawned {
         let mut tabs: Vec<_> = self.detached.iter().collect();
         tabs.sort_by_key(|(_, detached)| detached.order);
         tabs.into_iter().map(|(tab, _)| *tab).collect()
+    }
+    /// `by_age` without the results of finished session programs.
+    pub(crate) fn listed(&self) -> Vec<TabId> {
+        let mut tabs = self.by_age();
+        tabs.retain(|tab| !self.detached[tab].result);
+        tabs
+    }
+    /// Marks a detached terminal as a session program's result. Returns the
+    /// oldest result once there are more than `KEPT_RESULTS`.
+    pub(crate) fn keep_result(&mut self, tab: TabId) -> Option<TabId> {
+        self.detached.get_mut(&tab)?.result = true;
+        let mut results = self.by_age();
+        results.retain(|tab| self.detached[tab].result);
+        (results.len() > KEPT_RESULTS).then(|| results[0])
     }
     pub(crate) fn started(&mut self, tab: TabId, program: Option<String>) {
         if let Some(program) = program {
@@ -162,6 +182,7 @@ impl Spawned {
                 cwd,
                 profile_id,
                 order,
+                result: false,
             },
         );
     }
@@ -244,12 +265,27 @@ mod tests {
         assert!(spawned.keeps_result(shell) && spawned.keeps_result(program));
         assert!(!spawned.keeps_result(attached));
         assert_eq!(spawned.by_age(), [shell, program]);
-        // An adopted shell is an ordinary tab; an adopted program keeps its result.
+        // An adopted shell is an ordinary tab; a program's result outlives its tab.
         spawned.adopted(shell);
         spawned.adopted(program);
         assert!(!spawned.keeps_result(shell) && spawned.keeps_result(program));
         spawned.forget(program);
         assert!(!spawned.keeps_result(program));
+    }
+
+    #[test]
+    fn only_the_newest_results_of_session_programs_are_kept_and_none_is_listed() {
+        let mut spawned = Spawned::default();
+        let profile = ProfileId::new("cmd").unwrap();
+        let running = TabId::new();
+        spawned.detach(running, None, "/".into(), profile.clone());
+        let results: Vec<_> = (0..=KEPT_RESULTS).map(|_| TabId::new()).collect();
+        for (index, tab) in results.iter().enumerate() {
+            spawned.detach(*tab, None, "/".into(), profile.clone());
+            let surplus = (index == KEPT_RESULTS).then_some(results[0]);
+            assert_eq!(spawned.keep_result(*tab), surplus);
+        }
+        assert_eq!(spawned.listed(), [running]);
     }
 
     #[test]

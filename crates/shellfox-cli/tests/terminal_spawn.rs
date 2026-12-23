@@ -16,6 +16,7 @@ use shellfox_service::{
     local::LocalClient,
     local_api::{LocalApiRequest, LocalApiResponse},
 };
+use std::time::{Duration, Instant};
 
 /// A program printing `SF_VALUE` and its first argument, then exiting with 7.
 fn printer() -> Vec<&'static str> {
@@ -152,7 +153,7 @@ fn scenario(host: &Fixture) -> Result<()> {
         "{tabs}"
     );
 
-    // A run in a session leaves its tab there with the final screen.
+    // A run in a session takes its tab with it; the result stays readable by ID.
     let shown = host.json(&words(
         &[
             "terminals",
@@ -169,9 +170,16 @@ fn scenario(host: &Fixture) -> Result<()> {
         "{shown}"
     );
     let shown_tab = shown["tabId"].as_str().context("tabId")?;
+    wait_until_gone(host, &session, shown_tab)?;
     let kept = host.json(&["terminals", "read", shown_tab, "--json"])?;
     ensure!(kept["state"] == "closed" && kept["exitCode"] == 7, "{kept}");
-    ensure!(kept["sessionId"] == session, "{kept}");
+    ensure!(kept["sessionId"].is_null(), "{kept}");
+    let waited = host.json(&["terminals", "wait", shown_tab, "--json"])?;
+    ensure!(waited["exitCode"] == 7, "{waited}");
+    ensure!(
+        detached(host)?.iter().all(|t| t["tabId"] != shown_tab),
+        "a finished program is listed"
+    );
 
     opens_in_the_folder_it_belongs_to(host)?;
 
@@ -216,6 +224,67 @@ fn scenario(host: &Fixture) -> Result<()> {
     host.json(&["terminals", "close", &tab, "--yes", "--json"])?;
     ensure!(detached(host)?.is_empty(), "close left the terminal behind");
     Ok(())
+}
+
+/// The host removes an exited program's tab on its own, just after the exit.
+fn wait_until_gone(host: &Fixture, session: &str, tab: &str) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let tabs = host.json(&["terminals", "list", session, "--json"])?;
+        let tabs = tabs.as_array().context("tabs")?;
+        if tabs.iter().all(|t| t["id"] != tab) {
+            return Ok(());
+        }
+        ensure!(Instant::now() < deadline, "{tab} kept its tab");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn finished_subtabs_leave_no_tab_and_only_the_newest_results() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = (|| {
+        let session = host.json(&["session", "create", ".", "--json"])?;
+        let session = session["id"].as_str().context("session id")?.to_owned();
+        let parent = host.json(&["terminals", "start", &session, "--json"])?;
+        let parent = parent["tabId"].as_str().context("tabId")?.to_owned();
+        let quick: &[&str] = if cfg!(windows) {
+            &["cmd.exe", "/c", "exit 5"]
+        } else {
+            &["sh", "-c", "exit 5"]
+        };
+        let mut finished = Vec::new();
+        // One more than the host keeps results for.
+        for _ in 0..17 {
+            let run = host.json(&words(
+                &["terminals", "run", "--parent", &parent, "--json"],
+                quick,
+            ))?;
+            ensure!(run["exitCode"] == 5, "{run}");
+            let tab = run["tabId"].as_str().context("tabId")?.to_owned();
+            wait_until_gone(&host, &session, &tab)?;
+            finished.push(tab);
+        }
+        let (code, oldest) = host.reply(&["terminals", "read", &finished[0], "--json"])?;
+        ensure!(
+            code == 1 && oldest["error"]["code"] == "NOT_FOUND",
+            "{oldest}"
+        );
+        let newest = host.json(&["terminals", "wait", &finished[16], "--json"])?;
+        ensure!(newest["exitCode"] == 5, "{newest}");
+        // The parent outlives its subtabs.
+        let left = host.json(&["terminals", "list", &session, "--json"])?;
+        ensure!(
+            left.as_array()
+                .is_some_and(|tabs| tabs.iter().any(|t| t["id"] == parent)),
+            "{left}"
+        );
+        Ok(())
+    })();
+    let stopped = host.stop();
+    result?;
+    stopped
 }
 
 /// The caller's folder is this package's; a tab in a named session or under a

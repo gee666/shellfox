@@ -237,8 +237,9 @@ impl Service {
         plan: LaunchPlan,
     ) -> Result<()> {
         self.assert_accepting()?;
+        self.evict_finished_detached();
         if self.terminals.len() >= MAX_TERMINALS {
-            bail!("At most 64 live terminals are supported by one host.");
+            bail!("At most {MAX_TERMINALS} terminals are supported by one host.");
         }
         let tab = launch.tab_id;
         let explicit_admin = plan.explicit_admin;
