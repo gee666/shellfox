@@ -1,9 +1,14 @@
-use super::{Files, list::ListingError};
-use crate::{dialogs::directory::completion::Completion, field::Field, root::Root, theme::Palette};
-use gpui::{
-    App, Context, Entity, FocusHandle, ScrollHandle, Subscription, Window, div, prelude::*, px,
+mod view;
+
+use super::list::ListingError;
+use crate::{
+    dialogs::directory::completion::{Accepted, Completion, Query},
+    field::Field,
+    root::Root,
 };
+use gpui::{App, Context, Entity, FocusHandle, ScrollHandle, Subscription, Window};
 use std::{cell::RefCell, time::Duration};
+pub(crate) use view::{completion_key, completion_list};
 
 pub(crate) struct BrowserFocus {
     pub region: FocusHandle,
@@ -52,7 +57,7 @@ impl FileCompletion {
                 .filter(|files| files.location.entity_id() == id)
             {
                 files.completion.state.reset();
-                root.query_file_matches(false, cx);
+                root.query_file_matches(Query::Typed, cx);
             }
         });
         let on_blur = cx.on_blur(&focus, window, move |root, _, cx| {
@@ -96,7 +101,7 @@ impl Root {
             files.listing_error = None;
         }
         files.missing_folder = None;
-        self.query_file_matches(false, cx);
+        self.query_file_matches(Query::Typed, cx);
     }
 
     pub(crate) fn reopen_file_completion(&mut self, cx: &mut Context<Self>) {
@@ -105,7 +110,7 @@ impl Root {
         };
         if files.completion.state.reopen() {
             files.completion.state.reset();
-            self.query_file_matches(false, cx);
+            self.query_file_matches(Query::Typed, cx);
         }
     }
 
@@ -129,10 +134,9 @@ impl Root {
         match key {
             "escape" => files.completion.state.dismiss(),
             "up" | "down" if files.completion.state.move_active(input, key == "up") => {
-                files
-                    .completion
-                    .scroll
-                    .scroll_to_item(files.completion.state.active());
+                if let Some(active) = files.completion.state.active() {
+                    files.completion.scroll.scroll_to_item(active);
+                }
             }
             "tab" if shift && files.backend.is_local() => {
                 files.completion.state.dismiss();
@@ -142,15 +146,15 @@ impl Root {
                 if files.completion.state.dismissed {
                     files.completion.state.reset();
                 }
-                if let Some(value) = files.completion.state.tab() {
-                    accept(files, value, cx);
+                if let Some(accepted) = files.completion.state.tab(input) {
+                    self.accept_file_match(accepted, cx);
                 } else {
-                    self.query_file_matches(true, cx);
+                    self.query_file_matches(Query::Tab, cx);
                 }
             }
             "enter" => {
-                if let Some(value) = files.completion.state.choose(input, None) {
-                    accept(files, value, cx);
+                if let Some(accepted) = files.completion.state.choose(input, None) {
+                    self.accept_file_match(accepted, cx);
                 } else {
                     return false;
                 }
@@ -171,14 +175,14 @@ impl Root {
             return;
         };
         let input = &files.location.read(cx).text;
-        if let Some(value) = files.completion.state.choose(input, Some(index)) {
-            accept(files, value, cx);
+        if let Some(accepted) = files.completion.state.choose(input, Some(index)) {
             files.location.read(cx).focus(window);
+            self.accept_file_match(accepted, cx);
             cx.notify();
         }
     }
 
-    fn query_file_matches(&mut self, cycle: bool, cx: &mut Context<Self>) {
+    fn query_file_matches(&mut self, reason: Query, cx: &mut Context<Self>) {
         if !self.files_source_current() {
             return;
         }
@@ -202,7 +206,7 @@ impl Root {
         let target = path.clone();
         let timer = cx.background_executor().timer(Duration::from_millis(120));
         cx.spawn(async move |root, cx| {
-            if !cycle {
+            if reason == Query::Typed {
                 timer.await;
             }
             // A rejected partial prefix must never be sent to the peer after a later edit or Go.
@@ -234,22 +238,27 @@ impl Root {
                 let Some(files) = &mut root.files.panel else {
                     return;
                 };
+                let tab = reason == Query::Tab;
+                let mut accepted = None;
                 match result {
                     Ok(matches) => {
-                        files.completion.state.arrive(matches);
-                        if cycle {
-                            if let Some(value) = files.completion.state.tab() {
-                                accept(files, value, cx);
-                            } else {
+                        files.completion.state.arrive(matches, reason);
+                        files.completion.scroll.set_offset(Default::default());
+                        if tab {
+                            accepted = files.completion.state.tab(&path);
+                            if accepted.is_none() {
                                 files.listing_error =
                                     Some(ListingError::message("No matching folders"));
                             }
                         }
                     }
-                    Err(error) if cycle => {
+                    Err(error) if tab => {
                         files.listing_error = Some(ListingError::message(error.to_string()));
                     }
                     Err(_) => {}
+                }
+                if let Some(accepted) = accepted {
+                    root.accept_file_match(accepted, cx);
                 }
                 cx.notify();
             });
@@ -257,97 +266,20 @@ impl Root {
         .detach();
         cx.notify();
     }
-}
 
-fn accept(files: &mut Files, value: String, cx: &mut Context<Root>) {
-    files.completion.seen = (value.clone(), false);
-    files
-        .completion
-        .scroll
-        .scroll_to_item(files.completion.state.active());
-    files
-        .location
-        .update(cx, |field, cx| field.set_text(value, cx));
-}
-
-pub(crate) fn completion_key(value: &str) -> String {
-    format!("files/completion/{value}")
-}
-
-pub(crate) fn completion_list(
-    root: &Root,
-    matches: &[String],
-    files: &Files,
-    palette: Palette,
-    window: &Window,
-    cx: &mut Context<Root>,
-) -> impl IntoElement {
-    use crate::accessibility::{Role, SemanticNode};
-    let frame = root.semantics.context.frame();
-    let active = files.completion.state.active();
-    let max_height = (f32::from(window.viewport_size().height) * 0.35).min(240.);
-    div()
-        .id("file-directory-completions")
-        .absolute()
-        .top(px(35.))
-        .left(px(4.))
-        .right(px(4.))
-        .occlude()
-        .on_mouse_down(gpui::MouseButton::Left, |_, window, _| {
-            window.prevent_default()
-        })
-        .track_scroll(&files.completion.scroll)
-        .overflow_y_scroll()
-        .max_h(px(max_height))
-        .p(px(2.))
-        .border_1()
-        .border_color(palette.input_border)
-        .rounded(px(2.))
-        .bg(palette.input_bg)
-        .font_family("Cascadia Code")
-        .text_size(px(12.))
-        .line_height(px(20.))
-        .children(matches.iter().enumerate().map(|(index, value)| {
-            let row = div()
-                .id(("file-match", index))
-                .flex()
-                .items_center()
-                .h(px(26.))
-                .gap(px(6.))
-                .px(px(6.))
-                .border_1()
-                .border_color(gpui::transparent_black())
-                .when(index == active, |style| {
-                    style
-                        .bg(palette.accent.opacity(0.12))
-                        .border_color(palette.accent)
-                })
-                .hover(|style| style.bg(palette.hover))
-                .cursor_pointer()
-                .child(
-                    crate::assets::icon("folder")
-                        .size(px(16.))
-                        .flex_shrink_0()
-                        .text_color(palette.muted),
-                )
-                .child(div().min_w_0().truncate().child(value.clone()))
-                .on_click(cx.listener(move |root, _, window, cx| {
-                    root.choose_file_completion(index, window, cx)
-                }));
-            match (
-                frame.id_for(&completion_key(value)),
-                frame.id_for("root/files"),
-            ) {
-                (Ok(id), Ok(parent)) => {
-                    let mut node = SemanticNode::new(id, Some(parent), Role::Button, value.clone());
-                    node.data.set_selected(index == active);
-                    node.data.add_action(crate::accessibility::Action::Click);
-                    frame.wrap(node, row).into_any_element()
-                }
-                (Err(error), _) | (_, Err(error)) => {
-                    frame.reject(error);
-                    row.into_any_element()
-                }
-            }
-        }))
+    fn accept_file_match(&mut self, accepted: Accepted, cx: &mut Context<Self>) {
+        let Some(files) = &mut self.files.panel else {
+            return;
+        };
+        let Accepted { value, enter } = accepted;
+        files.completion.seen = (value.clone(), false);
+        files
+            .location
+            .update(cx, |field, cx| field.set_text(value, cx));
+        if enter {
+            self.query_file_matches(Query::Inside, cx);
+        } else if let Some(active) = files.completion.state.active() {
+            files.completion.scroll.scroll_to_item(active);
+        }
+    }
 }

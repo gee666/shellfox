@@ -61,10 +61,10 @@ impl Root {
                 if draft.completion.dismissed {
                     draft.completion.reset();
                 }
-                if let Some(value) = draft.completion.tab() {
-                    Self::accept_directory_match(draft, value, cx);
+                if let Some(accepted) = draft.completion.tab(&draft.seen.0) {
+                    self.accept_directory_match(accepted, cx);
                 } else {
-                    self.query_directory_matches(true, cx);
+                    self.query_directory_matches(Query::Tab, cx);
                 }
             }
             "tab" if draft.browse.is_focused(window) => {
@@ -112,7 +112,9 @@ impl Root {
                 if !draft.completion.move_active(&draft.seen.0, key == "up") {
                     return;
                 }
-                draft.scroll.scroll_to_item(draft.active());
+                if let Some(active) = draft.active() {
+                    draft.scroll.scroll_to_item(active);
+                }
             }
             "enter" | "space" if draft.browse.is_focused(window) => {
                 self.browse_directory(window, cx)

@@ -1,4 +1,5 @@
 use crate::{dialogs::Dialog, field::Field, root::Root};
+use completion::{Accepted, Query};
 use gpui::{Context, Entity, FocusHandle, ScrollHandle, Subscription, Window};
 use shellfox_host::SessionId;
 use std::{path::PathBuf, time::Duration};
@@ -51,7 +52,7 @@ impl Draft {
         self.target.as_ref().map(|target| target.name.as_str())
     }
 
-    pub(crate) fn active(&self) -> usize {
+    pub(crate) fn active(&self) -> Option<usize> {
         self.completion.active()
     }
 }
@@ -127,7 +128,7 @@ impl Root {
         self.sidebar.session_menu = None;
         focus.focus(window);
         // The input has not been painted yet, so its first focus event may not fire.
-        self.query_directory_matches(false, cx);
+        self.query_directory_matches(Query::Typed, cx);
         cx.notify();
     }
 
@@ -144,7 +145,7 @@ impl Root {
         draft.seen = seen;
         draft.error = None;
         draft.completion.reset();
-        self.query_directory_matches(false, cx);
+        self.query_directory_matches(Query::Typed, cx);
         cx.notify();
     }
 
@@ -155,11 +156,11 @@ impl Root {
         if !draft.completion.reopen() {
             return;
         }
-        self.query_directory_matches(false, cx);
+        self.query_directory_matches(Query::Typed, cx);
         cx.notify();
     }
 
-    fn query_directory_matches(&mut self, tab: bool, cx: &mut Context<Self>) {
+    fn query_directory_matches(&mut self, reason: Query, cx: &mut Context<Self>) {
         let Some(Dialog::Create(draft)) = &mut self.dialogs.current else {
             return;
         };
@@ -175,7 +176,7 @@ impl Root {
         draft.completion.cancel();
         let (id, ticket) = (draft.id, draft.completion.ticket);
         cx.spawn(async move |root, cx| {
-            if !tab {
+            if reason == Query::Typed {
                 cx.background_executor()
                     .timer(Duration::from_millis(120))
                     .await;
@@ -205,13 +206,14 @@ impl Root {
                 if draft.id != id || draft.completion.ticket != ticket {
                     return;
                 }
+                let tab = reason == Query::Tab;
+                let mut accepted = None;
                 match result {
                     Ok(matches) => {
-                        draft.completion.arrive(matches);
+                        draft.completion.arrive(matches, reason);
                         if tab {
-                            if let Some(value) = draft.completion.tab() {
-                                Self::accept_directory_match(draft, value, cx);
-                            } else {
+                            accepted = draft.completion.tab(&draft.seen.0);
+                            if accepted.is_none() {
                                 draft.error = Some("No matching folders".into());
                             }
                         }
@@ -222,16 +224,26 @@ impl Root {
                 draft
                     .scroll
                     .set_offset(gpui::point(gpui::px(0.), gpui::px(0.)));
+                if let Some(accepted) = accepted {
+                    root.accept_directory_match(accepted, cx);
+                }
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn accept_directory_match(draft: &mut Draft, value: String, cx: &mut Context<Self>) {
+    fn accept_directory_match(&mut self, accepted: Accepted, cx: &mut Context<Self>) {
+        let Some(Dialog::Create(draft)) = &mut self.dialogs.current else {
+            return;
+        };
+        let Accepted { value, enter } = accepted;
         draft.seen = (value.clone(), false);
         draft.error = None;
         draft.path.update(cx, |field, cx| field.set_text(value, cx));
+        if enter {
+            self.query_directory_matches(Query::Inside, cx);
+        }
     }
 
     pub(crate) fn choose_directory_match(
@@ -242,10 +254,10 @@ impl Root {
         let Some(Dialog::Create(draft)) = &mut self.dialogs.current else {
             return false;
         };
-        let Some(value) = draft.completion.choose(&draft.seen.0, index) else {
+        let Some(accepted) = draft.completion.choose(&draft.seen.0, index) else {
             return false;
         };
-        Self::accept_directory_match(draft, value, cx);
+        self.accept_directory_match(accepted, cx);
         cx.notify();
         true
     }

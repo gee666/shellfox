@@ -6,7 +6,7 @@ Sessions use compact title/path rows and the shared desktop status-dot logic. Se
 
 The terminal row has separate system-keyboard and special-key icons. They toggle independently but never remain open together. The special panel provides modifiers, function keys, navigation and editing keys through Ghostty's encoder. The same accessory row presents touch directory suggestions above the keyboard in the session dialog. OK resolves the path first; a missing directory prompts for recursive creation. No returns to the unchanged draft. Tap the tab plus to use the default shell, or hold it to choose a profile.
 
-Both clients show live directory matches. Desktop arrows choose a candidate, the first Enter accepts it, and the next submits the chosen directory. Tab completion remains available. A sole exact match is hidden; ambiguous siblings stay visible. Mobile suggestions select the path without creating a session.
+Both clients show live directory matches. On the desktop, inserting a folder lists the folders inside it at once: Tab does so for a sole match, a fully typed name or one picked with the arrows, and Enter for the highlighted one. Nothing is highlighted in that new list, so the next Enter submits the inserted directory. With several matches, Tab steps through them. Mobile suggestions select the path without creating a session.
 
 ## Subtabs
 

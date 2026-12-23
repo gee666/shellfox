@@ -1,5 +1,5 @@
 use crate::{
-    assets::{ellipsis, icon, icon_button, tooltip},
+    assets::{icon, icon_button, path_ellipsis, tooltip},
     dialogs::{
         dialog_button,
         directory::{Busy, Draft},
@@ -111,7 +111,7 @@ impl Root {
                 .p(px(2.))
                 .when(scrolling, |list| list.mr(px(15.)));
             for (index, value) in options.iter().enumerate() {
-                let selected = index == draft.active();
+                let selected = Some(index) == draft.active();
                 matches = matches.child(
                     div()
                         .id(("directory-match", index))
@@ -138,7 +138,12 @@ impl Root {
                         })
                         .tooltip(tooltip(value.clone(), palette))
                         .child(icon("folder").flex_shrink_0().text_color(palette.muted))
-                        .child(div().flex_1().min_w_0().child(ellipsis(value.clone(), 20.)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(path_ellipsis(value.clone(), 20.)),
+                        )
                         .on_click(cx.listener(move |root, _, _, cx| {
                             root.choose_directory_match(Some(index), cx);
                         })),
