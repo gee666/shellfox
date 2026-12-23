@@ -115,9 +115,10 @@ impl Root {
         let mut changes = cx.try_global::<Updates>()?.0.changes();
         Some(cx.spawn_in(window, async move |root, cx| {
             loop {
-                let shown = root.update(cx, |root, cx| {
+                let shown = root.update_in(cx, |root, window, cx| {
                     if let Some(updates) = cx.try_global::<Updates>() {
-                        let (serial, notice) = updates.0.notice_snapshot();
+                        let updater = updates.0.clone();
+                        let (serial, notice) = updater.notice_snapshot();
                         let held = root
                             .notifications
                             .hold_while(Condition::Update, problem(notice.as_ref()));
@@ -127,6 +128,9 @@ impl Root {
                             || held
                         {
                             cx.notify();
+                        }
+                        if root.host.is_some() && updater.take_install() {
+                            root.close_with_update(window, cx, true);
                         }
                     }
                 });
@@ -266,11 +270,10 @@ impl Root {
                                 button
                                     .cursor_pointer()
                                     .hover(|style| style.text_color(palette.accent))
-                                    .on_click(cx.listener(
-                                        move |root, _, window: &mut Window, cx| {
-                                            root.close_with_update(window, cx, true);
-                                        },
-                                    ))
+                                    .on_click(move |_, _, cx| {
+                                        updater.request_install();
+                                        cx.refresh_windows();
+                                    })
                             }),
                     )
                 }

@@ -8,6 +8,8 @@ The app checks at startup and then every hour. A newer release shows a compact n
 
 With **Automatic updates** on (Settings > General, on by default), the app downloads the update in the background and installs it when you quit. Terminals keep running during the download. With it off, nothing downloads on its own, but the sidebar buttons still work.
 
+The app always goes straight to the latest release, however many versions behind it is. The hourly check keeps running after a download: if a newer release comes out before you restart, the app downloads it in place of the older one. **install and restart** also checks once more, and fetches a newer release first if there is one. If that check fails (for example offline), it installs the download it already has.
+
 **install and restart** opens a confirmation that defaults to Cancel. If shells are open, it says how many will close and that running commands stop. Cancel leaves the download ready and the shells running. External terminals are never closed.
 
 The installer runs only after a clean quit, once the terminal host has stopped, because the update replaces the files the host runs from. A detached helper script checks the download again, waits for the app and its `shellfox-cli --desktop-host` process to exit, then installs. Quitting installs without relaunching; **install and restart** relaunches. If the install fails, the helper shows an error (on Linux only when `zenity` is installed), keeps `install.log` in the temporary `shellfox-update-*` folder, and reopens the old app if you asked for a restart. If the helper can't even start, the app says so and offers the update again.

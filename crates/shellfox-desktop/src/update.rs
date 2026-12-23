@@ -67,6 +67,11 @@ struct State {
     preference: Option<bool>,
     manual_download: bool,
     manual_close: bool,
+    /// "install and restart" was pressed; the worker first makes sure the
+    /// staged update is still the latest release.
+    install_requested: bool,
+    /// The staged update was verified for a requested install.
+    install_ready: bool,
     phase: Option<Notice>,
     prepared: Option<Prepared>,
     final_close: Option<bool>,
@@ -167,8 +172,32 @@ impl Updater {
         self.worker.changes.subscribe()
     }
     pub fn install_pending(&self) -> bool {
-        self.worker
-            .with(|state| state.manual_close || state.final_close.is_some())
+        self.worker.with(|state| {
+            state.manual_close
+                || state.install_requested
+                || state.install_ready
+                || state.final_close.is_some()
+        })
+    }
+    /// Asks the worker to replace the staged update with a newer release, if
+    /// one was published since, before the restart.
+    pub fn request_install(&self) {
+        let accepted = self.worker.with(|state| {
+            let idle = !state.manual_close && !state.install_requested && !state.install_ready;
+            if idle && matches!(state.phase, Some(Notice::Ready)) {
+                state.install_requested = true;
+            }
+            state.install_requested
+        });
+        if accepted {
+            self.worker.wake.notify_one();
+        }
+    }
+    /// True once for a requested install whose staged update is the latest.
+    pub fn take_install(&self) -> bool {
+        self.worker.with(|state| {
+            std::mem::take(&mut state.install_ready) && matches!(state.phase, Some(Notice::Ready))
+        })
     }
     pub fn request_restart(&self) -> Option<RestartRequest> {
         let accepted = self.worker.with(|state| {
@@ -235,5 +264,27 @@ mod tests {
         assert!(updater.request_restart().is_none());
         drop(first);
         assert!(updater.request_restart().is_some());
+    }
+
+    #[test]
+    fn a_requested_install_waits_for_the_worker_and_is_taken_once() {
+        let updater = Updater {
+            worker: Arc::new(Worker::default()),
+            runtime: None,
+            desktop_dir: PathBuf::new(),
+        };
+        updater.request_install();
+        assert!(!updater.install_pending());
+        updater.worker.publish(Some(Notice::Ready), |_| {});
+        updater.request_install();
+        assert!(updater.install_pending());
+        assert!(!updater.take_install());
+        updater.worker.publish(Some(Notice::Ready), |s| {
+            s.install_requested = false;
+            s.install_ready = true;
+        });
+        assert!(updater.take_install());
+        assert!(!updater.take_install());
+        assert!(!updater.install_pending());
     }
 }
