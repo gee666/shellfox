@@ -93,8 +93,7 @@ impl Painter<'_> {
     }
 }
 
-/// Paints `ch` into the cell and returns true, or returns false for text the
-/// font should draw.
+/// Paints `ch`, which `handles` must accept, into the cell.
 pub(super) fn paint(
     ch: char,
     origin: gpui::Point<Pixels>,
@@ -102,10 +101,7 @@ pub(super) fn paint(
     height: f32,
     color: Hsla,
     window: &mut Window,
-) -> bool {
-    if !handles(ch) {
-        return false;
-    }
+) {
     let cell = Cell::new(origin, width, height, window.scale_factor());
     let mut painter = Painter {
         cell,
@@ -118,11 +114,15 @@ pub(super) fn paint(
         0xE0B0..=0xE0B7 => powerline(ch, &mut painter),
         _ => sextant(ch, &mut painter),
     }
-    true
 }
 
 pub(super) fn handles(ch: char) -> bool {
     matches!(ch as u32, 0x2500..=0x259F | 0xE0B0..=0xE0B7 | 0x1FB00..=0x1FB3B)
+}
+
+/// Arcs, diagonals and powerline shapes; the others are rectangles only.
+pub(super) fn uses_paths(ch: char) -> bool {
+    matches!(ch as u32, 0x256D..=0x2573 | 0xE0B0..=0xE0B7)
 }
 
 fn block(ch: char, p: &mut Painter) {

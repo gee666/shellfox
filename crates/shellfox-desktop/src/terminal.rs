@@ -26,7 +26,7 @@ use gpui::{Context, FocusHandle, Render, Window, div, prelude::*, px, rgb};
 use screen::SharedScreen;
 use shellfox_ghostty_vt::{Terminal, ViewportPoint};
 use shellfox_runtime::{Command, Lease, Phase};
-use std::{collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 pub const FIXTURE: &[u8] = b"\x1b[2J\x1b[HShellfox GPUI / libghostty-vt\r\n\x1b[32mFixture mode\x1b[0m. No shell or production data.\r\n\x1b[34mBlue\x1b[0m \x1b[1mBold\x1b[0m \x1b[4mUnderline\x1b[0m\r\n\r\nUse --shell on a verified PTY platform.\r\n";
 
@@ -46,6 +46,7 @@ pub struct TerminalView {
     pub font: gpui::Font,
     pub line_height: f32,
     pub(crate) font_size: f32,
+    pub(crate) glyphs: Rc<RefCell<renderer::GlyphCache>>,
     pub(crate) theme: TerminalTheme,
     colors: runtime::ColorSync,
     bounds: Option<gpui::Bounds<gpui::Pixels>>,

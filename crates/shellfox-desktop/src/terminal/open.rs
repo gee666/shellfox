@@ -164,6 +164,7 @@ impl TerminalView {
                 theme,
                 colors: Default::default(),
                 bounds: None,
+                glyphs: Default::default(),
                 selection_drag: Default::default(),
                 sent_selection: Default::default(),
                 link_press: None,

@@ -23,6 +23,7 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
                     view.cursor_reset_epoch,
                     view.peer_cursor(window.is_window_active() && layout_focus.is_focused(window)),
                     view.local_selection(),
+                    view.glyphs.clone(),
                 )
             });
             let native = state.6.as_ref();
@@ -46,6 +47,7 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
                 _,
                 _,
                 selection,
+                glyphs,
             ),
             visual,
             phase,
@@ -95,8 +97,8 @@ pub fn surface(view: Entity<TerminalView>, focus: FocusHandle) -> impl IntoEleme
                             .map(|cursor| cursor.glyph_color(rgb(theme.background).into()))
                     },
                 },
+                &mut glyphs.borrow_mut(),
                 window,
-                cx,
             );
             if let Err(error) = painted {
                 view.update(cx, |view, cx| {

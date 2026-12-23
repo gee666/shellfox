@@ -3,6 +3,8 @@ mod loading;
 pub(crate) use loading::terminal_loading;
 mod cells;
 pub(crate) use cells::{CellOverlay, CellStyle, paint_cells};
+mod glyphs;
+pub(crate) use glyphs::GlyphCache;
 mod sprites;
 mod surface;
 mod theme;
