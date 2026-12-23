@@ -54,6 +54,7 @@ mod startup_chrome;
 mod startup_dispatch_tests;
 mod subtabs;
 mod system_end;
+mod system_folder;
 mod theme;
 mod ui_font;
 mod update;

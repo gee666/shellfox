@@ -251,7 +251,10 @@ impl Root {
             Item::Environment => self.edit_session_environment(id, window, cx),
             Item::Explorer => {
                 if let Some(cwd) = self.session_by_id(id).map(|session| session.cwd.clone()) {
-                    self.open_session_folder(cwd, cx);
+                    self.open_system_folder(
+                        move || crate::dialogs::directory::validate_session_folder(&cwd),
+                        cx,
+                    );
                 }
             }
             Item::Copy => {
@@ -273,26 +276,5 @@ impl Root {
             }
         }
         cx.notify();
-    }
-
-    fn open_session_folder(&mut self, cwd: String, cx: &mut Context<Self>) {
-        use shellfox_service::system::{NativeSystemOpener, SystemOpenTarget, SystemOpener};
-        let task = cx.background_executor().spawn(async move {
-            let cwd = crate::dialogs::directory::validate_session_folder(&cwd)?;
-            NativeSystemOpener {
-                interactive_session: true,
-            }
-            .open(SystemOpenTarget::Directory(cwd))
-            .map_err(|error| format!("The session folder could not be opened: {}", error.message))
-        });
-        cx.spawn(async move |root, cx| {
-            if let Err(message) = task.await {
-                let _ = root.update(cx, |root, cx| {
-                    root.notifications.error(message);
-                    cx.notify();
-                });
-            }
-        })
-        .detach();
     }
 }

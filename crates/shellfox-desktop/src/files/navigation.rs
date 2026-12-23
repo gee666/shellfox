@@ -212,12 +212,7 @@ impl Root {
                 match result {
                     Ok(stat) => {
                         if stat.kind == EntryKind::Directory {
-                            match url::Url::from_directory_path(&stat.path) {
-                                Ok(uri) => cx.open_url(uri.as_str()),
-                                Err(()) => root.notifications.error(
-                                    "Cannot open this directory in the system explorer.".into(),
-                                ),
-                            }
+                            root.open_system_folder(move || Ok(stat.path.into()), cx);
                         } else if stat.kind == EntryKind::File {
                             cx.reveal_path(std::path::Path::new(&stat.path));
                         } else {
