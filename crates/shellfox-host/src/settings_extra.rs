@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension};
 use shellfox_core::{Result, Settings};
 
 const UPLOAD_DELETE_HOURS: &str = "uploadDeleteHours";
+const MAX_TERMINALS: &str = "maxTerminals";
 const RESOURCE_GUARD: &str = "resourceGuard";
 
 /// Runs at every open, so a store an older build created gains the table too.
@@ -23,6 +24,7 @@ pub(crate) fn write(db: &Connection, settings: &Settings) -> Result<()> {
             UPLOAD_DELETE_HOURS,
             settings.upload_delete_hours.to_string(),
         ),
+        (MAX_TERMINALS, settings.max_terminals.to_string()),
         (RESOURCE_GUARD, guard),
     ] {
         db.execute(
@@ -46,6 +48,9 @@ pub(crate) fn read(db: &Connection, settings: &mut Settings) -> Result<()> {
     };
     if let Some(hours) = value(UPLOAD_DELETE_HOURS)? {
         settings.upload_delete_hours = hours.parse().map_err(storage_error)?;
+    }
+    if let Some(count) = value(MAX_TERMINALS)? {
+        settings.max_terminals = count.parse().map_err(storage_error)?;
     }
     if let Some(guard) = value(RESOURCE_GUARD)? {
         let mut guard: shellfox_core::ResourceGuardSettings =

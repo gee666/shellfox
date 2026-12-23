@@ -227,10 +227,13 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
         return settings;
     };
     fields.entry("pythonPath").or_insert(Value::Null);
-    // The wire omits the default; the CLI record always shows it.
+    // The wire omits these defaults; the CLI record always shows them.
     fields
         .entry("uploadDeleteHours")
         .or_insert(json!(shellfox_core::UPLOAD_DELETE_HOURS));
+    fields
+        .entry("maxTerminals")
+        .or_insert(json!(shellfox_core::MAX_TERMINALS));
     fields
         .entry("resourceGuard")
         .or_insert(json!(shellfox_core::ResourceGuardSettings::default()));
@@ -247,7 +250,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
     if fields.get("terminalProfileId").is_none_or(Value::is_null) {
         fields.insert("terminalProfileId".into(), json!(default_profile));
     }
-    const ORDER: [&str; 16] = [
+    const ORDER: [&str; 17] = [
         "version",
         "terminalEnv",
         "autoUpdate",
@@ -263,6 +266,7 @@ fn settings_record(mut settings: Value, default_profile: &str) -> Value {
         "sessionSettleHours",
         "sessionDeleteHours",
         "uploadDeleteHours",
+        "maxTerminals",
         "resourceGuard",
     ];
     let mut ordered = serde_json::Map::new();

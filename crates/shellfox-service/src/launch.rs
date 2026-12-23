@@ -230,6 +230,10 @@ impl Service {
         };
         self.start_launch(launch, plan)
     }
+    /// Running and retained terminals this host keeps at once.
+    fn max_terminals(&self) -> Result<usize> {
+        Ok(self.host.global_settings()?.max_terminals as usize)
+    }
     /// Starts one terminal without waiting for it; see `start_terminal`.
     pub(crate) fn start_launch(
         &mut self,
@@ -237,9 +241,10 @@ impl Service {
         plan: LaunchPlan,
     ) -> Result<()> {
         self.assert_accepting()?;
-        self.evict_finished_detached();
-        if self.terminals.len() >= MAX_TERMINALS {
-            bail!("At most {MAX_TERMINALS} terminals are supported by one host.");
+        let most = self.max_terminals()?;
+        self.evict_finished_detached(most);
+        if self.terminals.len() >= most {
+            bail!("This host already runs {most} terminals, the maximum set in Settings.");
         }
         let tab = launch.tab_id;
         let explicit_admin = plan.explicit_admin;
@@ -345,9 +350,6 @@ impl Service {
         Ok(())
     }
 }
-
-/// Running and retained terminals one host keeps at once.
-pub(crate) const MAX_TERMINALS: usize = 64;
 
 /// The earliest deadline still in the future.
 fn next_live(deadlines: impl Iterator<Item = Instant>, now: Instant) -> Option<Instant> {

@@ -1,5 +1,5 @@
 //! Subtabs through the CLI on a real host: `--parent`, the tree listing,
-//! a parent shell that exits, and a close that takes the whole subtree.
+//! and a parent that exits or is closed, which takes its whole subtree.
 #![cfg(any(windows, target_os = "macos", target_os = "linux"))]
 #[path = "../../test_dev_helper.rs"]
 mod dev_helper;
@@ -13,7 +13,7 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 
 #[test]
-fn subtabs_list_as_a_tree_outlive_their_parent_shell_and_close_with_it() -> Result<()> {
+fn subtabs_list_as_a_tree_and_go_when_their_parent_exits_or_closes() -> Result<()> {
     let (helper, digest) = dev_helper::helper()?;
     let mut host = Fixture::start(helper, digest)?;
     let result = run(&mut host);
@@ -83,7 +83,7 @@ fn run(host: &mut Fixture) -> Result<()> {
         "--tab listed {subtree}"
     );
 
-    // The middle shell exits: only its tab goes, and leaf moves up to root.
+    // The middle shell exits: leaf goes with it, root and other stay.
     wait("shells open", || {
         Ok(tabs(host, &session)?
             .iter()
@@ -95,17 +95,54 @@ fn run(host: &mut Fixture) -> Result<()> {
     wait("exited tab removed", || {
         Ok(find(&tabs(host, &session)?, &middle).is_none())
     })?;
-    let listed = tabs(host, &session)?;
-    let kept = find(&listed, &leaf).context("leaf was closed")?;
-    ensure!(kept["parentId"] == root.as_str(), "{kept}");
-    ensure!(kept["lifecycle"] == "open", "leaf stopped: {kept}");
+    ensure!(ids(host, &session)? == [root.as_str(), &other]);
 
-    // Closing root closes leaf too and leaves the other top-level tab.
+    // The same for a program: two subtabs, one with its own, go with it.
+    let start = ["terminals", "start", "--parent", &root, "--json", "--"];
+    let program = host.json(&[&start[..], &reads_line()].concat())?;
+    let program = program["tabId"].as_str().context("program")?.to_owned();
+    let first = created(host, &["--parent", &program])?;
+    let below = created(host, &["--parent", &first])?;
+    let second = created(host, &["--parent", &program])?;
+    wait("subtabs open", || {
+        let listed = tabs(host, &session)?;
+        Ok([&first, &below, &second]
+            .iter()
+            .all(|id| find(&listed, id).is_some_and(|tab| tab["lifecycle"] == "open")))
+    })?;
+    host.json(&["terminals", "write", &program, "go\r", "--json"])?;
+    let waited = host.json(&["terminals", "wait", &program, "--timeout", "60", "--json"])?;
+    ensure!(waited["exitCode"] == 3, "{waited}");
+    wait("program tab removed", || {
+        Ok(find(&tabs(host, &session)?, &program).is_none())
+    })?;
+    ensure!(ids(host, &session)? == [root.as_str(), &other]);
+    let (code, gone) = host.reply(&["terminals", "read", &below, "--json"])?;
+    ensure!(
+        code == 1 && gone["error"]["code"] == "NOT_FOUND",
+        "a subtab outlived the program: {gone}"
+    );
+    let late = host.json(&["terminals", "wait", &program, "--json"])?;
+    ensure!(late["exitCode"] == 3, "{late}");
+
+    // Closing root closes its subtab too and leaves the other top-level tab.
+    created(host, &["--parent", &root])?;
     host.json(&["terminals", "close", &root, "--yes", "--json"])?;
-    let left: Vec<_> = tabs(host, &session)?
+    ensure!(ids(host, &session)? == [other]);
+    Ok(())
+}
+fn ids(host: &Fixture, session: &str) -> Result<Vec<String>> {
+    Ok(tabs(host, session)?
         .iter()
         .filter_map(|tab| tab["id"].as_str().map(str::to_owned))
-        .collect();
-    ensure!(left == [other], "{left:?}");
-    Ok(())
+        .collect())
+}
+/// A program that waits for one input line, then exits with 3.
+fn reads_line() -> Vec<&'static str> {
+    if cfg!(windows) {
+        let script = "[Console]::In.ReadLine() | Out-Null; exit 3";
+        vec!["powershell.exe", "-NoProfile", "-Command", script]
+    } else {
+        vec!["sh", "-c", "read line; exit 3"]
+    }
 }

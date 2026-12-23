@@ -371,7 +371,7 @@ impl ServiceHost for RemoteService<'_> {
                     view.activity
                         .report(activity, &private, revision, &mut events);
                 }
-                let quota = 64 / view.terminals.len().max(1);
+                let quota = (64 / view.terminals.len().max(1)).max(1);
                 for (&tab, delivery) in &mut view.terminals {
                     if delivery.poll(self.service, tab, quota, &mut events) {
                         view.waiting.wait(tab, delivery.lease.generation);

@@ -6,6 +6,7 @@ use gpui::{Context, Window};
 pub(crate) enum NumberKind {
     History,
     Hours,
+    Terminals,
     Byte,
     Hue,
     Percent,
@@ -16,6 +17,7 @@ impl NumberKind {
         match self {
             Self::History => (1., 100.),
             Self::Hours => (1., 87_600.),
+            Self::Terminals => (1., f64::from(shellfox_core::MAX_TERMINALS_LIMIT)),
             Self::Byte => (0., 255.),
             Self::Hue => (0., 360.),
             Self::Percent => (0., 100.),
@@ -82,6 +84,8 @@ mod tests {
         assert_eq!(Hours.step("1.5", 1.).as_deref(), Some("2.5"));
         assert_eq!(Hours.step("", -1.).as_deref(), Some("1"));
         assert_eq!(Hours.step("87599.5", 1.).as_deref(), Some("87600"));
+        assert_eq!(Terminals.step("64", 1.).as_deref(), Some("65"));
+        assert_eq!(Terminals.step("256", 1.), None);
         assert_eq!(Byte.step("0", -1.), None);
         assert_eq!(Byte.step("254", 1.).as_deref(), Some("255"));
         assert_eq!(Byte.step("255", 1.), None);

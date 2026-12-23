@@ -144,7 +144,9 @@ impl PrivateOwner {
                     {
                         bail!("Private client identity is unavailable.");
                     }
-                    if self.lifetimes.len() >= 128 && !self.lifetimes.contains_key(&client_id) {
+                    if self.lifetimes.len() >= crate::limits::CLIENTS
+                        && !self.lifetimes.contains_key(&client_id)
+                    {
                         bail!("Private lifetime limit reached.");
                     }
                     if let Some(controller) = controllers.remove(&client_id) {

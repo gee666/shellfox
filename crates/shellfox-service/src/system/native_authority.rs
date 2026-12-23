@@ -27,7 +27,7 @@ impl SystemNativeAdmissions {
         }
         let mut controllers = self.controllers.lock().map_err(|_| denied())?;
         if self.closing.load(Ordering::SeqCst)
-            || !controllers.contains(&controller) && controllers.len() >= 128
+            || !controllers.contains(&controller) && controllers.len() >= crate::limits::CLIENTS
         {
             return Err(denied());
         }

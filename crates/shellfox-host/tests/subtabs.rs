@@ -196,30 +196,6 @@ fn a_terminal_close_checks_the_generation_of_the_subtree_top_only() {
 }
 
 #[test]
-fn an_exited_row_goes_alone_and_its_subtabs_move_up() {
-    let f = fixture();
-    let middle = f.add(Some(f.root));
-    let first = f.add(Some(middle));
-    let second = f.add(Some(middle));
-    let after = f.add(Some(f.root));
-    let exited = f.live(middle);
-    f.host.select_tab(middle).unwrap();
-
-    let prepared = f.host.prepare_close_exited(exited).unwrap();
-    assert_eq!(prepared.tabs, [middle]);
-    f.host.terminal_stopped(exited).unwrap();
-    let closed = f.host.commit_close(prepared.token).unwrap();
-    let tabs = &closed.sessions[0].tabs;
-    assert_eq!(
-        tabs.iter().map(|tab| tab.id).collect::<Vec<_>>(),
-        [f.root, first, second, after]
-    );
-    assert!(tabs[1..].iter().all(|tab| tab.parent_id == Some(f.root)));
-    // The old tree had no earlier sibling, so the next one takes over.
-    assert_eq!(closed.selection.tab_id, Some(after));
-}
-
-#[test]
 fn releasing_a_terminal_promotes_its_subtabs() {
     let f = fixture();
     let middle = f.add(Some(f.root));

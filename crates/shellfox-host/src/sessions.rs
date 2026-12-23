@@ -99,7 +99,7 @@ pub(crate) fn ensure_not_prepared(
     session: Option<SessionId>,
 ) -> Result<()> {
     if registry.pending.values().any(|p| match p.target {
-        CloseTarget::Subtree(_) | CloseTarget::Row(_) => p.tabs.iter().any(|t| tabs.contains(t)),
+        CloseTarget::Subtree(_) => p.tabs.iter().any(|t| tabs.contains(t)),
         CloseTarget::Session(id) => Some(id) == session,
     }) {
         return Err(Error::new(

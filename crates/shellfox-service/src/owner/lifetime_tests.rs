@@ -32,7 +32,7 @@ async fn lifetime_capacity_and_stale_epoch_are_checked_on_actor_dispatch() {
         .private_request_in_epoch(PrivateRequest::LocalApi(LocalApiRequest::Snapshot {}), new)
         .await
         .unwrap();
-    for _ in 1..128 {
+    for _ in 1..crate::limits::CLIENTS {
         owner
             .client(uuid::Uuid::new_v4())
             .open_lifetime(uuid::Uuid::new_v4())

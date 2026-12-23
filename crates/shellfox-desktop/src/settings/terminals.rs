@@ -132,8 +132,10 @@ impl SettingsPanel {
             Action::Environment,
             cx,
         );
+        let limit = self.number_row(Input::MaxTerminals, errors::Field::MaxTerminals, cx);
         let mut page = div()
             .child(default)
+            .child(controls::section(p).child(limit))
             .child(controls::section(p).child(div().flex().child(environment)));
         if let Some(error) = &self.catalog_error {
             page = page.child(controls::hint(error.clone(), p).text_color(gpui::rgb(0xfc8397)));

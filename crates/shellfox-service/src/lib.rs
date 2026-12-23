@@ -16,6 +16,7 @@ pub use folder_profile::{folder_profile, LaunchCandidate};
 mod grant;
 pub mod headless_layout;
 mod launch;
+mod limits;
 pub mod local;
 pub mod local_api;
 pub mod native;
@@ -150,8 +151,8 @@ pub struct Service {
         owner::launching::LaunchReply,
     )>,
     spawned: spawned::Spawned,
-    /// Exited tabs whose removal failed and was reported; it is retried.
-    exit_failures: std::collections::HashSet<TabId>,
+    /// When the removal of an exited tab or its subtab last started.
+    exit_attempts: std::collections::HashMap<TabId, std::time::Instant>,
     /// Off unless enabled in Settings; see resource_guard.rs.
     guard: resource_guard::ResourceGuard,
     // Last: Host/SQLite and every deferred resource owner drop before this guard.

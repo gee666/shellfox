@@ -80,11 +80,6 @@ impl Host {
     pub fn prepare_close_terminal(&self, identity: TerminalIdentity) -> Result<PreparedClose> {
         self.prepare_close(CloseTarget::Subtree(identity.tab_id), Some(identity))
     }
-    /// Removes only the tab of a terminal whose shell exited; its subtabs move
-    /// up to its parent and keep running.
-    pub fn prepare_close_exited(&self, identity: TerminalIdentity) -> Result<PreparedClose> {
-        self.prepare_close(CloseTarget::Row(identity.tab_id), Some(identity))
-    }
     pub fn prepare_delete_session(&self, id: SessionId) -> Result<PreparedClose> {
         self.prepare_close(CloseTarget::Session(id), None)
     }
@@ -178,9 +173,7 @@ impl Host {
                     }
                 }
                 match (target, settlement) {
-                    (CloseTarget::Subtree(_) | CloseTarget::Row(_), None) => {
-                        remove_tabs(data, &tabs)?
-                    }
+                    (CloseTarget::Subtree(_), None) => remove_tabs(data, &tabs)?,
                     (CloseTarget::Session(id), None) => remove_session(data, id),
                     (CloseTarget::Session(id), Some(explicit)) => {
                         last_ms =
@@ -190,7 +183,7 @@ impl Host {
                         activity_store::apply_settlement(session, &mut last_ms, true, explicit)?;
                         data.repair_selection();
                     }
-                    (CloseTarget::Subtree(_) | CloseTarget::Row(_), Some(_)) => {
+                    (CloseTarget::Subtree(_), Some(_)) => {
                         return Err(Error::new(
                             ErrorCode::Conflict,
                             "Settlement requires a session cleanup token.",
@@ -221,7 +214,6 @@ fn close_scope(data: &Data, target: &CloseTarget) -> Result<(Vec<TabId>, Session
             let session = data.session(data.tab(id)?.session_id)?;
             (session.tab_tree().subtree(id), session.id)
         }
-        CloseTarget::Row(id) => (vec![id], data.tab(id)?.session_id),
         CloseTarget::Session(id) => (data.session(id)?.tabs.iter().map(|t| t.id).collect(), id),
     })
 }

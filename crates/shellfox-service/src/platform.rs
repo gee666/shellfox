@@ -122,10 +122,8 @@ fn create_pipe(
     let mut options = tokio::net::windows::named_pipe::ServerOptions::new();
     options
         .first_pipe_instance(first)
-        .reject_remote_clients(true)
-        // The listener separately bounds request and lifetime tasks. A low
-        // kernel instance cap prevented it from rotating the accept pipe.
-        .max_instances(160);
+        // No kernel instance cap: the listener bounds request and lifetime tasks.
+        .reject_remote_clients(true);
     // The descriptor remains alive throughout creation. Tokio passes it directly
     // to CreateNamedPipeW; Windows copies it into the new pipe's kernel object.
     Ok(unsafe {

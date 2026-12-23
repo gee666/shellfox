@@ -156,6 +156,7 @@ fn merge(target: &mut SettingsPatch, patch: SettingsPatch) {
         session_settle_hours,
         session_delete_hours,
         upload_delete_hours,
+        max_terminals,
         auto_update,
         terminal_env,
         resource_guard
@@ -178,6 +179,7 @@ fn preserve_external(
         session_settle_hours,
         session_delete_hours,
         upload_delete_hours,
+        max_terminals,
         auto_update,
         terminal_env,
         resource_guard

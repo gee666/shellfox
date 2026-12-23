@@ -100,27 +100,15 @@ impl SettingsPanel {
             .into_iter()
             .enumerate()
         {
-            let field = self.bind_field(self.forms.fields[&key].clone(), key.label(), None, cx);
-            history = history.child(
-                div()
-                    .max_w(px(400.))
-                    .min_h(px(32.))
-                    .when(index > 0, |style| style.mt(px(4.)))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(12.))
-                    .child(key.label())
-                    .child(div().w(px(86.)).child(field)),
-            );
             let field = match key {
                 Input::History => errors::Field::History,
                 Input::Settle => errors::Field::Settle,
                 _ => errors::Field::Delete,
             };
-            if let Some(error) = self.field_error(field) {
-                history = history.child(controls::error(error));
-            }
+            history = history.child(
+                self.number_row(key, field, cx)
+                    .when(index > 0, |style| style.mt(px(4.))),
+            );
         }
         let mut page = div()
             .child(updates)
@@ -153,6 +141,30 @@ impl SettingsPanel {
             page = page.child(controls::error(error.clone()));
         }
         page.into_any_element()
+    }
+    /// A labelled number input with its error below.
+    pub(super) fn number_row(
+        &mut self,
+        key: Input,
+        field: errors::Field,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let input = self.bind_field(self.forms.fields[&key].clone(), key.label(), None, cx);
+        div()
+            .child(
+                div()
+                    .max_w(px(400.))
+                    .min_h(px(32.))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(key.label())
+                    .child(div().w(px(86.)).child(input)),
+            )
+            .when_some(self.field_error(field), |row, message| {
+                row.child(controls::error(message))
+            })
     }
     fn swatches(
         &mut self,

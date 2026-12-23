@@ -85,7 +85,8 @@ pub struct SessionStats {
 }
 impl Validate for SessionStats {
     fn validate(&self) -> Result<(), ValidationError> {
-        ensure(self.sessions.len() <= 10000 && self.tabs.len() <= 64)?;
+        let most = shellfox_core::MAX_TERMINALS_LIMIT as usize;
+        ensure(self.sessions.len() <= 10000 && self.tabs.len() <= most)?;
         for session in &self.sessions {
             session.validate()?;
             ensure(session.env.is_empty())?;

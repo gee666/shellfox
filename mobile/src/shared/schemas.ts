@@ -185,7 +185,7 @@ export const responseSchemas = {
   writeTerminal: resultSchema(z.object({ written: z.literal(true) }).strict()), resizeTerminal: resultSchema(z.object({ resized: z.literal(true) }).strict()), closeTab: resultSchema(sessionSchema),
   renameTab: resultSchema(sessionSchema), reorderTabs: resultSchema(sessionSchema),
   activateSession: resultSchema(sessionSchema), refreshSessionMembership: resultSchema(sessionSchema), prepareSessionRegistration: resultSchema(registrationGuideSchema),
-  getSessionStats: resultSchema(z.object({ sessions: z.array(sessionSchema.extend({ env: storedEnvVarsSchema.length(0) })).max(10000), tabs: z.array(tabStatSchema).max(64) }).strict()),
+  getSessionStats: resultSchema(z.object({ sessions: z.array(sessionSchema.extend({ env: storedEnvVarsSchema.length(0) })).max(10000), tabs: z.array(tabStatSchema).max(256) }).strict()),
   getTabParents: resultSchema(tabParentsSchema),
   getSnapshot: resultSchema(snapshotSchema), createSession: resultSchema(sessionSchema), addTab: resultSchema(sessionSchema), focusSession: resultSchema(z.object({ focused: z.literal(true) }).strict()), renameSession: resultSchema(sessionSchema), setSessionPinned: resultSchema(sessionSchema), settleSession: resultSchema(sessionSchema), unsettleSession: resultSchema(sessionSchema), deleteSession: resultSchema(z.object({ deleted: z.literal(true) }).strict()), clearSessionError: resultSchema(sessionSchema), retryTab: resultSchema(sessionSchema), saveSettings: resultSchema(settingsSchema), setExplorerIntegration: resultSchema(explorerSchema), chooseDirectory: resultSchema(z.object({ cwd: pathSchema }).strict().nullable()),
 } as const;

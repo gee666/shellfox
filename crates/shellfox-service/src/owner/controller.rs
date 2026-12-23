@@ -12,7 +12,7 @@ pub(super) fn controller_id(
     if let Some(controller) = controllers.get(&id) {
         return Ok(*controller);
     }
-    if controllers.len() >= 128 {
+    if controllers.len() >= crate::limits::CLIENTS {
         bail!("Service client limit reached.");
     }
     let value = service.allocate_viewer_id()?;

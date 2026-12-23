@@ -120,7 +120,7 @@ impl RemoteService<'_> {
             sessions.push(session);
         }
         sessions.sort_by(|a, b| shellfox_core::compare_session_order(&order(a), &order(b)));
-        if tabs.len() > 64 {
+        if tabs.len() > crate::limits::TERMINALS {
             return Err(capability_unavailable("complete statistics inventory exceeds the bounded response; no partial rows were returned"));
         }
         checked(wire::SessionStats { sessions, tabs })

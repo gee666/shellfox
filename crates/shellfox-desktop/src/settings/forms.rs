@@ -6,6 +6,7 @@ pub(super) enum Input {
     History,
     Settle,
     Delete,
+    MaxTerminals,
     Agent,
 }
 impl Input {
@@ -14,6 +15,7 @@ impl Input {
             Self::History => "Sessions per page",
             Self::Settle => "Settle after (hours)",
             Self::Delete => "Delete settled after (hours)",
+            Self::MaxTerminals => "Maximum open terminals",
             Self::Agent => "Add agent",
         }
     }
@@ -25,36 +27,43 @@ pub(super) struct Forms {
 }
 impl Forms {
     pub fn new(cx: &mut App) -> Self {
-        let fields: BTreeMap<_, _> = [Input::History, Input::Settle, Input::Delete, Input::Agent]
-            .into_iter()
-            .map(|key| {
-                let field = Field::settings_input(
-                    match key {
-                        Input::History => Some(crate::field::NumberKind::History),
-                        Input::Settle | Input::Delete => Some(crate::field::NumberKind::Hours),
-                        _ => None,
+        let fields: BTreeMap<_, _> = [
+            Input::History,
+            Input::Settle,
+            Input::Delete,
+            Input::MaxTerminals,
+            Input::Agent,
+        ]
+        .into_iter()
+        .map(|key| {
+            let field = Field::settings_input(
+                match key {
+                    Input::History => Some(crate::field::NumberKind::History),
+                    Input::Settle | Input::Delete => Some(crate::field::NumberKind::Hours),
+                    Input::MaxTerminals => Some(crate::field::NumberKind::Terminals),
+                    Input::Agent => None,
+                },
+                cx,
+            );
+            field.update(cx, |field, cx| {
+                field.configure(
+                    crate::field::FieldOptions {
+                        placeholder: Some(
+                            if key == Input::Agent {
+                                "Process name or absolute executable path"
+                            } else {
+                                ""
+                            }
+                            .into(),
+                        ),
+                        ..Default::default()
                     },
                     cx,
-                );
-                field.update(cx, |field, cx| {
-                    field.configure(
-                        crate::field::FieldOptions {
-                            placeholder: Some(
-                                if key == Input::Agent {
-                                    "Process name or absolute executable path"
-                                } else {
-                                    ""
-                                }
-                                .into(),
-                            ),
-                            ..Default::default()
-                        },
-                        cx,
-                    )
-                });
-                (key, field)
-            })
-            .collect();
+                )
+            });
+            (key, field)
+        })
+        .collect();
         Self {
             fields,
             seen: BTreeMap::new(),
@@ -66,6 +75,7 @@ impl Forms {
             (Input::History, settings.history_page_size.to_string()),
             (Input::Settle, settings.session_settle_hours.to_string()),
             (Input::Delete, settings.session_delete_hours.to_string()),
+            (Input::MaxTerminals, settings.max_terminals.to_string()),
         ] {
             if self.errors.contains_key(&key) {
                 continue;
@@ -76,8 +86,7 @@ impl Forms {
             }
             let current = field.text.clone();
             let equivalent = current == text
-                || matches!(key, Input::History | Input::Settle | Input::Delete)
-                    && current.parse::<f64>().ok() == text.parse::<f64>().ok();
+                || key != Input::Agent && current.parse::<f64>().ok() == text.parse::<f64>().ok();
             if equivalent {
                 self.seen.insert(key, current);
                 continue;
@@ -133,6 +142,14 @@ impl SettingsPanel {
                         }
                     }
                 }),
+            Input::MaxTerminals => text
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (1..=shellfox_core::MAX_TERMINALS_LIMIT).contains(n))
+                .map(|n| SettingsPatch {
+                    max_terminals: Some(n),
+                    ..Default::default()
+                }),
             Input::Agent => None,
         };
         if let Some(patch) = patch {
@@ -140,12 +157,14 @@ impl SettingsPanel {
         } else {
             self.forms.errors.insert(
                 key,
-                if key == Input::History {
-                    "Use a whole number from 1 to 100."
-                } else {
-                    "Use a number from 1 to 87600."
-                }
-                .into(),
+                match key {
+                    Input::History => "Use a whole number from 1 to 100.".into(),
+                    Input::MaxTerminals => format!(
+                        "Use a whole number from 1 to {}.",
+                        shellfox_core::MAX_TERMINALS_LIMIT
+                    ),
+                    _ => "Use a number from 1 to 87600.".into(),
+                },
             );
             cx.notify();
         }

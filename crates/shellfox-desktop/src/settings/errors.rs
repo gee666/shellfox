@@ -5,6 +5,7 @@ pub(super) enum Field {
     Settle,
     Delete,
     Uploads,
+    MaxTerminals,
     Shell,
     Accent,
     Background,
@@ -21,6 +22,8 @@ impl Field {
             Self::Delete
         } else if patch.upload_delete_hours.is_some() {
             Self::Uploads
+        } else if patch.max_terminals.is_some() {
+            Self::MaxTerminals
         } else if patch.terminal_profile_id.is_some() {
             Self::Shell
         } else if patch.accent_color.is_some() {
@@ -38,6 +41,7 @@ impl Field {
             Self::History => Some(Input::History),
             Self::Settle => Some(Input::Settle),
             Self::Delete => Some(Input::Delete),
+            Self::MaxTerminals => Some(Input::MaxTerminals),
             _ => None,
         }
     }
@@ -49,7 +53,7 @@ impl Field {
             | Self::Uploads
             | Self::Accent
             | Self::Background => Category::General,
-            Self::Shell => Category::Terminals,
+            Self::Shell | Self::MaxTerminals => Category::Terminals,
             Self::Agents | Self::ResourceGuard => Category::Agents,
         }
     }
@@ -74,6 +78,7 @@ impl SettingsPanel {
                 Category::General => [Input::History, Input::Settle, Input::Delete]
                     .iter()
                     .any(|field| self.forms.errors.contains_key(field)),
+                Category::Terminals => self.forms.errors.contains_key(&Input::MaxTerminals),
                 _ => false,
             }
     }

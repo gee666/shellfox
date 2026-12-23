@@ -1,4 +1,4 @@
-//! Closing a tab takes its subtabs; a shell that exits takes only its own tab.
+//! Closing a tab takes its subtabs.
 use super::*;
 use crate::tests::scratch;
 use shellfox_core::{AddTab, CreateSession, ProfileId};
@@ -69,26 +69,5 @@ fn closing_a_tab_stops_every_runtime_in_its_subtree() {
         assert!(!service.terminals.contains_key(&tab), "{tab} still runs");
     }
     assert!(service.terminals.contains_key(&other));
-    service.shutdown().unwrap();
-}
-
-#[test]
-fn a_parent_shell_that_exits_leaves_its_subtabs_running() {
-    let data = scratch();
-    let mut service = Service::open_owned(data.path(), &std::env::current_exe().unwrap()).unwrap();
-    let [root, child, grandchild, other] = family(&mut service, &data.path().to_string_lossy());
-
-    // `remove_exited_tabs` closes an exited shell with this target.
-    service
-        .close_now(CloseTarget::Exited(identity(&service, child)))
-        .unwrap();
-    assert_eq!(
-        saved(&service),
-        [(root, None), (grandchild, Some(root)), (other, None)]
-    );
-    assert!(!service.terminals.contains_key(&child));
-    for tab in [root, grandchild, other] {
-        assert!(service.terminals.contains_key(&tab), "{tab} was stopped");
-    }
     service.shutdown().unwrap();
 }

@@ -2,6 +2,7 @@
 //! Device fonts, layout, swatches and last-used directories do not belong here.
 use crate::{
     settings_rules::default_process_rules, validation, EnvVar, Preferences, ProfileId, Result,
+    SettingsPatch,
 };
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,16 @@ fn upload_delete() -> u32 {
 fn is_upload_delete_default(hours: &u32) -> bool {
     *hours == UPLOAD_DELETE_HOURS
 }
+/// Terminals one host runs at once, and the most that can be set. The service
+/// sizes its connection and view caps for the latter.
+pub const MAX_TERMINALS: u32 = 64;
+pub const MAX_TERMINALS_LIMIT: u32 = 256;
+fn max_terminals() -> u32 {
+    MAX_TERMINALS
+}
+fn is_max_terminals_default(count: &u32) -> bool {
+    *count == MAX_TERMINALS
+}
 fn yes() -> bool {
     true
 }
@@ -86,6 +97,12 @@ pub struct Settings {
         skip_serializing_if = "is_upload_delete_default"
     )]
     pub upload_delete_hours: u32,
+    #[serde(
+        default = "max_terminals",
+        deserialize_with = "crate::settings_validation::count",
+        skip_serializing_if = "is_max_terminals_default"
+    )]
+    pub max_terminals: u32,
     #[serde(default = "yes")]
     pub auto_update: bool,
     #[serde(
@@ -138,6 +155,7 @@ impl Default for Settings {
             session_settle_hours: settle(),
             session_delete_hours: delete(),
             upload_delete_hours: upload_delete(),
+            max_terminals: max_terminals(),
             auto_update: true,
             resource_guard: Default::default(),
         }
@@ -168,6 +186,10 @@ impl Settings {
             self.upload_delete_hours <= UPLOAD_DELETE_HOURS_MAX,
             "Invalid terminal upload retention hours.",
         )?;
+        validation::ensure(
+            (1..=MAX_TERMINALS_LIMIT).contains(&self.max_terminals),
+            "Invalid maximum number of terminals.",
+        )?;
         validation::ensure(self.process_rules.len() <= 100, "Too many process rules.")?;
         let mut ids = std::collections::HashSet::new();
         for rule in &self.process_rules {
@@ -186,13 +208,14 @@ impl Settings {
     }
     /// These settings as every 0.10 build reads them. The beta builds parse settings
     /// strictly, so the store and the remote wire carry only these fields, and
-    /// `uploadDeleteHours` and `resourceGuard` travel on their own.
+    /// the ones removed here travel on their own.
     pub fn beta_compatible_json(&self) -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(self).map_err(|_| {
             crate::Error::new(crate::ErrorCode::Internal, "Settings encoding failed.")
         })?;
         if let Some(fields) = value.as_object_mut() {
             fields.remove("uploadDeleteHours");
+            fields.remove("maxTerminals");
             fields.remove("resourceGuard");
         }
         Ok(value)
@@ -233,6 +256,7 @@ impl Settings {
             session_settle_hours,
             session_delete_hours,
             upload_delete_hours,
+            max_terminals,
             auto_update,
             resource_guard
         );
@@ -245,108 +269,4 @@ impl Settings {
         next.validate()?;
         Ok(next)
     }
-}
-
-/// Missing fields preserve the latest committed value. Null is legal only for
-/// shellExecutable and terminalProfileId, where it clears the value.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct SettingsPatch {
-    #[serde(
-        default,
-        deserialize_with = "crate::settings_validation::version_patch",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub version: Option<u8>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub accent_color: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub background_color: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub adapter_id: Option<SettingsAdapter>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub shell_id: Option<SettingsShell>,
-    #[serde(
-        default,
-        deserialize_with = "present_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub shell_executable: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "present_nullable",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub terminal_profile_id: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub process_rules: Option<Vec<crate::SettingsProcessRule>>,
-    #[serde(
-        default,
-        deserialize_with = "crate::settings_validation::count_patch",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub history_page_size: Option<u32>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub session_settle_hours: Option<f64>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub session_delete_hours: Option<f64>,
-    #[serde(
-        default,
-        deserialize_with = "crate::settings_validation::count_patch",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub upload_delete_hours: Option<u32>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub auto_update: Option<bool>,
-    #[serde(
-        default,
-        deserialize_with = "crate::settings_validation::environment_patch",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub terminal_env: Option<Vec<EnvVar>>,
-    #[serde(
-        default,
-        deserialize_with = "not_null",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub resource_guard: Option<crate::ResourceGuardSettings>,
-}
-fn not_null<'de, D, T>(de: D) -> std::result::Result<Option<T>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(de).map(Some)
 }

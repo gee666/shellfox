@@ -249,7 +249,7 @@ impl Validate for LocalApiResponse {
             Self::TerminalRead(read) => read.validate()?,
             Self::Terminal(record) => record.validate()?,
             Self::Terminals(records) => {
-                ensure(records.len() <= crate::launch::MAX_TERMINALS)?;
+                ensure(records.len() <= crate::limits::TERMINALS)?;
                 for record in records {
                     record.validate()?;
                 }

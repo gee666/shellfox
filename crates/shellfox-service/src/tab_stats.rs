@@ -11,8 +11,6 @@ use tokio::sync::oneshot;
 /// Captures in flight at once; more are refused, never queued.
 const MAX_CAPTURES: usize = 2;
 static CAPTURES: AtomicUsize = AtomicUsize::new(0);
-/// The reply bound of `getSessionStats`.
-const MAX_TABS: usize = 64;
 
 pub(crate) enum StatsReply {
     Native(oneshot::Sender<anyhow::Result<crate::native::NativeResponse>>),
@@ -63,7 +61,7 @@ impl Service {
         let tabs: Vec<_> = self
             .terminals
             .iter()
-            .take(MAX_TABS)
+            .take(crate::limits::TERMINALS)
             .map(|(tab, terminal)| (*tab, terminal.runtime.inspection_capability()))
             .collect();
         let wake = self.wake_on_exit();

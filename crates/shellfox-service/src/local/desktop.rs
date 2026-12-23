@@ -283,7 +283,7 @@ impl Validate for DesktopReply {
                 catalog.profiles.validate()
             }
             Self::TabStats(stats) => {
-                ensure(stats.len() <= 64)?;
+                ensure(stats.len() <= crate::limits::TERMINALS)?;
                 stats
                     .iter()
                     .try_for_each(shellfox_protocol::Validate::validate)

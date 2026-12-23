@@ -1,8 +1,8 @@
 use super::*;
+use crate::limits::VIEWS;
 use anyhow::{ensure, Context, Result};
 use shellfox_runtime::{Event, Lease, ObserverLease, ViewFrame};
 use std::collections::HashMap;
-pub(super) const MAX_VIEWS: usize = 128;
 const MAX_CELLS: usize = 2 * 1024 * 1024;
 const MAX_TEXT: usize = 32 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -97,7 +97,7 @@ pub(crate) struct NativeState {
 impl NativeState {
     pub(super) fn admit(&self, key: ViewKey) -> Result<()> {
         ensure!(
-            self.views.contains_key(&key) || self.views.len() < MAX_VIEWS,
+            self.views.contains_key(&key) || self.views.len() < VIEWS,
             "Native view limit reached."
         );
         Ok(())
@@ -146,7 +146,7 @@ impl NativeState {
             .map(|(_, f)| f.text)
             .sum();
         ensure!(
-            (self.frames.contains_key(&key) || self.frames.len() < MAX_VIEWS)
+            (self.frames.contains_key(&key) || self.frames.len() < VIEWS)
                 && other_cells.saturating_add(cells) <= MAX_CELLS
                 && other_text.saturating_add(text) <= MAX_TEXT,
             "Native presentation cache budget refused."

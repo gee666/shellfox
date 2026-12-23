@@ -80,6 +80,7 @@ fn patch_preserves_omissions_and_distinguishes_nullable_clears() {
         "sessionSettleHours",
         "sessionDeleteHours",
         "uploadDeleteHours",
+        "maxTerminals",
         "autoUpdate",
         "terminalEnv",
     ] {
@@ -132,6 +133,23 @@ fn upload_retention_is_written_only_when_changed_and_zero_keeps_uploads() {
     }
 }
 #[test]
+fn the_terminal_limit_defaults_to_64_and_stays_off_the_old_wire() {
+    let defaults = Settings::default();
+    assert_eq!(defaults.max_terminals, 64);
+    let value = serde_json::to_value(&defaults).unwrap();
+    assert!(value.get("maxTerminals").is_none());
+    for count in [1, 256] {
+        let set = defaults
+            .patched(patch(json!({"maxTerminals":count})))
+            .unwrap();
+        let value = serde_json::to_value(&set).unwrap();
+        assert_eq!(value["maxTerminals"], count);
+        assert_eq!(serde_json::from_value::<Settings>(value).unwrap(), set);
+        let old = set.beta_compatible_json().unwrap();
+        assert!(old.get("maxTerminals").is_none());
+    }
+}
+#[test]
 fn validation_rejects_invalid_settings_without_command_execution_fields() {
     let settings = Settings::default();
     for value in [
@@ -143,6 +161,8 @@ fn validation_rejects_invalid_settings_without_command_execution_fields() {
         json!({"sessionSettleHours":0.5}),
         json!({"sessionDeleteHours":87601}),
         json!({"uploadDeleteHours":721}),
+        json!({"maxTerminals":0}),
+        json!({"maxTerminals":257}),
         json!({"terminalProfileId":""}),
         json!({"shellExecutable":"https://bad.test/program"}),
         json!({"terminalEnv":[{"name":"A","value":"a\nb"}]}),

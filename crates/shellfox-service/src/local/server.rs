@@ -18,7 +18,9 @@ impl ServerState {
             orderly: shellfox_protocol::CancellationToken::new(),
             tasks: tokio::task::JoinSet::new(),
             lifetimes: tokio::task::JoinSet::new(),
-            lifetime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(128)),
+            lifetime_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(
+                crate::limits::CLIENTS,
+            )),
             lifetime_cancel: shellfox_protocol::CancellationToken::new(),
         }
     }

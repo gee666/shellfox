@@ -6,8 +6,6 @@ mod server;
 use server::{stop_signal, ServerState};
 mod connection;
 mod long_poll;
-/// Held reads (one per attached terminal view or change feed) plus ordinary requests.
-const MAX_CONNECTIONS: usize = 160;
 mod preparation;
 mod transport_frame;
 use transport_frame::{Frame, LifetimeReply, TRANSPORT_VERSION};
@@ -208,6 +206,8 @@ async fn run_started(
     boot: &mut boot::BootGuard,
     ready: impl FnOnce(crate::OwnerClient),
 ) -> Result<()> {
+    #[cfg(unix)]
+    crate::limits::raise_open_files();
     let remote_control = boot.remote_control.clone();
     let service = boot
         .actor
@@ -276,7 +276,7 @@ async fn run_started(
                     _ => {}
                 }
             },
-            accepted = listener.accept(), if server.tasks.len() < MAX_CONNECTIONS => {
+            accepted = listener.accept(), if server.tasks.len() < crate::limits::CONNECTIONS => {
                 let stream = accepted?;
                 server.tasks.spawn(connection::serve_connection(stream, shared.clone()));
             },

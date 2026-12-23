@@ -48,6 +48,7 @@ fn settings_this_build_saves_still_parse_in_the_beta_builds() {
         let saved = host
             .save_global_settings(SettingsPatch {
                 upload_delete_hours: Some(hours),
+                max_terminals: Some(100),
                 history_page_size: Some(31),
                 resource_guard: Some(guard.clone()),
                 ..Default::default()
@@ -76,6 +77,7 @@ fn settings_this_build_saves_still_parse_in_the_beta_builds() {
     drop(db);
     let host = Host::open(&dir).unwrap();
     assert_eq!(host.global_settings().unwrap().upload_delete_hours, 0);
+    assert_eq!(host.global_settings().unwrap().max_terminals, 100);
     assert_eq!(host.global_settings().unwrap().resource_guard, guard);
     drop(host);
     let _ = std::fs::remove_dir_all(&dir);

@@ -79,8 +79,6 @@ struct Registry {
 enum CloseTarget {
     /// A tab and every subtab below it.
     Subtree(TabId),
-    /// One tab only; its subtabs move up to its parent.
-    Row(TabId),
     Session(SessionId),
 }
 struct PendingClose {

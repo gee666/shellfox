@@ -153,12 +153,13 @@ fn native_controller_registry_is_bounded_and_revocation_releases_only_that_grant
     service
         .install_system_native(fixture.backend(Vec::new(), SystemInstallPolicy::default()))
         .unwrap();
-    for controller in 1..=128 {
+    let most = crate::limits::CLIENTS as u64;
+    for controller in 1..=most {
         service.admit_system_native(controller).unwrap();
     }
-    assert!(service.admit_system_native(129).is_err());
+    assert!(service.admit_system_native(most + 1).is_err());
     service.revoke_system_native(64);
-    service.admit_system_native(129).unwrap();
+    service.admit_system_native(most + 1).unwrap();
     assert_eq!(
         service
             .handle_system_native(

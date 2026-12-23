@@ -60,7 +60,7 @@ impl SettingsPanel {
                             .as_ref()
                             .is_some_and(|draft| draft.value.resource_guard.enabled)
             }
-            Category::Terminals => false,
+            Category::Terminals => self.forms.fields[&Input::MaxTerminals].entity_id() == id,
             Category::RemoteAccess => {
                 let Some(state) = &self.remote.state else {
                     return false;

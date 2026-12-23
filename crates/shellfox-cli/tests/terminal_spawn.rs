@@ -288,6 +288,56 @@ fn finished_subtabs_leave_no_tab_and_only_the_newest_results() -> Result<()> {
 }
 
 #[test]
+fn the_terminal_limit_is_a_setting_and_counts_only_running_terminals() -> Result<()> {
+    let (helper, digest) = dev_helper::helper()?;
+    let host = Fixture::start(helper, digest)?;
+    let result = (|| {
+        let limit = |count: u32| {
+            let input = format!(r#"{{"maxTerminals":{count}}}"#);
+            let saved = host.json(&["settings", "update", "--input", &input, "--json"])?;
+            ensure!(saved["maxTerminals"] == count, "{saved}");
+            Ok(())
+        };
+        let (code, _) = host.reply(&[
+            "settings",
+            "update",
+            "--input",
+            r#"{"maxTerminals":257}"#,
+            "--json",
+        ])?;
+        ensure!(code != 0, "257 terminals were accepted");
+        let start = words(&["terminals", "start", "--json"], &echo_line());
+        let started = |reply: Value| reply["tabId"].as_str().map(str::to_owned).context("tabId");
+        limit(2)?;
+        let first = started(host.json(&start)?)?;
+        started(host.json(&start)?)?;
+        let (code, refused) = host.reply(&start)?;
+        let message = refused["error"]["message"].as_str().unwrap_or_default();
+        ensure!(code == 1 && message.contains("2 terminals"), "{refused}");
+        // A finished one makes room by itself.
+        host.json(&["terminals", "write", &first, "done\r", "--json"])?;
+        host.json(&["terminals", "wait", &first, "--timeout", "60", "--json"])?;
+        started(host.json(&start)?)?;
+        // So does a higher limit, at once. A lower one closes nothing.
+        limit(3)?;
+        started(host.json(&start)?)?;
+        limit(1)?;
+        ensure!(
+            detached(&host)?
+                .iter()
+                .filter(|t| t["state"] == "open")
+                .count()
+                == 3
+        );
+        ensure!(host.reply(&start)?.0 == 1, "a start passed the lower limit");
+        Ok(())
+    })();
+    let stopped = host.stop();
+    result?;
+    stopped
+}
+
+#[test]
 fn a_program_tab_closed_by_hand_leaves_no_exit_code() -> Result<()> {
     let (helper, digest) = dev_helper::helper()?;
     let host = Fixture::start(helper, digest)?;

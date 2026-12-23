@@ -1,7 +1,7 @@
 use super::*;
 use crate::close::{CloseDone, STOP_DEADLINE};
 use crate::{
-    launch::{LaunchPlan, MAX_TERMINALS},
+    launch::LaunchPlan,
     local_api::LocalApiResponse,
     owner::launching::{LaunchAnswer, LaunchFailure},
     Service,
@@ -267,8 +267,8 @@ impl Service {
         self.activity.dirty = true;
         self.terminal_record(tab)
     }
-    /// Removes the tab of a program that exited, as `detach` does: its subtabs
-    /// move up and no client shows it. Its result stays readable by ID.
+    /// Removes the tab of a program that exited, as `detach` does. Its result
+    /// stays readable by ID. The caller has closed its subtabs.
     pub(crate) fn release_finished_program(&mut self, tab: TabId) -> Result<()> {
         if let Some(terminal) = self.terminals.get_mut(&tab) {
             // Still set when everyone waiting for the start left early.
@@ -327,18 +327,19 @@ impl Service {
             }
         }
     }
-    /// Makes room for a new terminal: the oldest finished detached one goes.
-    pub(crate) fn evict_finished_detached(&mut self) {
-        if self.terminals.len() < MAX_TERMINALS {
-            return;
-        }
-        let finished = self.spawned.by_age().into_iter().find(|tab| {
-            self.terminals
-                .get(tab)
-                .is_some_and(|terminal| terminal.runtime.phase() == Phase::Closed)
-        });
-        if let Some(identity) = finished.and_then(|tab| self.registration(tab)) {
-            let _ = self.confirm_stopped(identity);
+    /// Makes room for a new terminal: the oldest finished detached ones go.
+    pub(crate) fn evict_finished_detached(&mut self, most: usize) {
+        for tab in self.spawned.by_age() {
+            if self.terminals.len() < most {
+                return;
+            }
+            let finished = self
+                .terminals
+                .get(&tab)
+                .is_some_and(|terminal| terminal.runtime.phase() == Phase::Closed);
+            if let Some(identity) = self.registration(tab).filter(|_| finished) {
+                let _ = self.confirm_stopped(identity);
+            }
         }
     }
 }

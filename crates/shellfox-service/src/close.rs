@@ -21,8 +21,6 @@ pub(crate) enum CloseTarget {
     Tab(TabId),
     /// A tab and its subtabs, only if this exact generation is still current.
     Terminal(TerminalIdentity),
-    /// Only the tab of a shell that exited; its subtabs move up and keep running.
-    Exited(TerminalIdentity),
     Session(SessionId),
     Settle {
         session: SessionId,
@@ -134,7 +132,6 @@ impl Service {
         let prepared = match target {
             CloseTarget::Tab(id) => self.host.prepare_close_tab(id)?,
             CloseTarget::Terminal(identity) => self.host.prepare_close_terminal(identity)?,
-            CloseTarget::Exited(identity) => self.host.prepare_close_exited(identity)?,
             CloseTarget::Session(id) | CloseTarget::Settle { session: id, .. } => {
                 self.host.prepare_delete_session(id)?
             }

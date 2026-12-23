@@ -215,7 +215,7 @@ fn output_facts_are_isolated_by_control_and_observer_epochs() {
 #[test]
 fn cache_and_views_are_bounded_and_stale_generations_fail_closed() {
     let mut state = NativeState::default();
-    for _ in 0..128 {
+    for _ in 0..crate::limits::VIEWS {
         let id = identity();
         let k = key(id, 1, false);
         state.capture(k, frame(id, 0, k, 1)).unwrap();
@@ -223,7 +223,7 @@ fn cache_and_views_are_bounded_and_stale_generations_fail_closed() {
     let id = identity();
     let k = key(id, 1, false);
     assert!(state.capture(k, frame(id, 0, k, 1)).is_err());
-    for _ in 0..128 {
+    for _ in 0..crate::limits::VIEWS {
         let id = identity();
         state.views.insert(
             key(id, 1, false),

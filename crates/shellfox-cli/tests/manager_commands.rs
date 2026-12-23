@@ -247,10 +247,12 @@ fn run(host: &Fixture) -> Result<()> {
                 "sessionSettleHours",
                 "sessionDeleteHours",
                 "uploadDeleteHours",
+                "maxTerminals",
                 "resourceGuard",
             ]
             && updated["historyPageSize"] == 30
             && updated["uploadDeleteHours"] == 24
+            && updated["maxTerminals"] == 64
             && updated["resourceGuard"] == serde_json::json!({"enabled": false})
             && updated["sessionSettleHours"].is_i64()
             && updated["terminalProfileId"].is_string(),

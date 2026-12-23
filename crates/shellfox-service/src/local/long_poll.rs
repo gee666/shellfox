@@ -3,6 +3,7 @@
 //! waits on the owner's watches here, in its own connection task, then goes
 //! to the owner as usual. A deadline returns the current value.
 use super::{request::PrivateRequest, DesktopRequest};
+use crate::limits::WAITING_READS;
 use crate::{
     desktop_launch::DesktopLaunchRequest,
     native::{NativePresentation, NativeViewAttachment, NativeWatches},
@@ -23,9 +24,6 @@ use tokio::sync::watch;
 const HOLD: Duration = Duration::from_secs(25);
 /// Bounds forgotten clients; a cleared entry only answers its next read at once.
 const MAX_HELD: usize = 1024;
-/// Reads one client may have waiting at once: one per terminal view plus its
-/// change feeds. More are refused instead of piling up connection tasks.
-const MAX_WAITING_PER_CLIENT: usize = 136;
 
 #[derive(Clone, Copy, Hash, PartialEq, Eq)]
 enum Kind {
@@ -224,7 +222,7 @@ impl LongPolls {
         let mut waiting = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
         let count = waiting.entry(client).or_default();
         anyhow::ensure!(
-            *count < MAX_WAITING_PER_CLIENT,
+            *count < WAITING_READS,
             "Too many reads are already waiting."
         );
         *count += 1;
@@ -512,15 +510,15 @@ mod tests {
                 action: NativePresentation::Frame { focused: true },
             }))
         };
-        let tabs: Vec<_> = (0..=MAX_WAITING_PER_CLIENT).map(|_| TabId::new()).collect();
+        let tabs: Vec<_> = (0..=WAITING_READS).map(|_| TabId::new()).collect();
         let mut waiting = tokio::task::JoinSet::new();
-        for tab in &tabs[..MAX_WAITING_PER_CLIENT] {
+        for tab in &tabs[..WAITING_READS] {
             polls.hold(client, &frame(*tab), &stop).await.unwrap();
             let (polls, stop, request) = (polls.clone(), stop.clone(), frame(*tab));
             waiting.spawn(async move { polls.hold(client, &request, &stop).await });
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let over = tabs[MAX_WAITING_PER_CLIENT];
+        let over = tabs[WAITING_READS];
         polls.hold(client, &frame(over), &stop).await.unwrap();
         assert!(polls.hold(client, &frame(over), &stop).await.is_err());
         // Other clients are unaffected.

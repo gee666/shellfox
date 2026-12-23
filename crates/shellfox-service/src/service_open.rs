@@ -46,7 +46,7 @@ impl Service {
             launch_begun: None,
             launch_replies: Vec::new(),
             spawned: Default::default(),
-            exit_failures: Default::default(),
+            exit_attempts: Default::default(),
             guard: Default::default(),
             _root_lifetime: None,
             started_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
