@@ -64,7 +64,7 @@ impl Default for GuardMessages {
             hold_while_user_typing: true,
             retired_repeat_after_minutes: None,
             warn: "{resource} is at {used_pct}% ({free} free). Clean up files and processes of yours you no longer need, then keep working. No reply needed.".into(),
-            killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Check there is room before you rerun it. No reply needed.".into(),
+            killed: "I killed your process {process} (pid {pid}, {freed} freed) because {resource} was critical. Clean up files and processes of yours you no longer need before you rerun it. No reply needed.".into(),
             clear: "{resource} is back to normal ({free} free). No reply needed.".into(),
         }
     }
