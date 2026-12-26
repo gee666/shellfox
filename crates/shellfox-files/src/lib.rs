@@ -11,6 +11,7 @@ mod error;
 pub mod handle;
 mod image_save;
 mod link_search;
+mod listing;
 mod mutations;
 mod paths;
 mod permissions;

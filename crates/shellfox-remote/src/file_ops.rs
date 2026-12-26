@@ -77,12 +77,14 @@ pub fn require_full_account(actor: &Actor, path: &str) -> Result<(), AppError> {
 }
 
 /// Call while Actor::with_authorized holds the owner commit guard.
-pub fn list(actor: &Actor, path: &str) -> Result<serde_json::Value, AppError> {
+pub fn list(actor: &Actor, path: &str, offset: u32) -> Result<serde_json::Value, AppError> {
     let capability = capability(actor, path)?;
     let location = capability
         .browser_existing(&files::Location { path: path.into() })
         .map_err(file_error)?;
-    let result = capability.list(&location).map_err(file_error)?;
+    let result = capability
+        .list_page(&location, offset as usize)
+        .map_err(file_error)?;
     list_value(result)
 }
 

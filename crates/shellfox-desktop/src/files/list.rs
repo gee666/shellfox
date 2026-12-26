@@ -46,18 +46,14 @@ pub(crate) enum ListingView<'a> {
         message: &'a str,
         path: &'a str,
     },
+    /// The tree, below a message if the last request failed.
     Rows {
-        listing: Option<&'a FileList>,
         message: Option<&'a str>,
     },
 }
 
 impl<'a> ListingView<'a> {
-    pub fn new(
-        loading: bool,
-        listing: Option<&'a FileList>,
-        error: Option<&'a ListingError>,
-    ) -> Self {
+    pub fn new(loading: bool, error: Option<&'a ListingError>) -> Self {
         if loading {
             return Self::Loading;
         }
@@ -70,7 +66,6 @@ impl<'a> ListingView<'a> {
             };
         }
         Self::Rows {
-            listing,
             message: error.map(|error| error.message.as_str()),
         }
     }

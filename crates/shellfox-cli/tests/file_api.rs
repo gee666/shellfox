@@ -84,6 +84,33 @@ fn run(host: &Fixture) -> Result<()> {
     )?;
     ensure!(missing.1["error"]["code"] == "NOT_FOUND", "{:?}", missing.1);
 
+    // A folder larger than one reply is read in pages.
+    let large = project.join("large");
+    std::fs::create_dir_all(&large)?;
+    for index in 0..503 {
+        std::fs::write(large.join(format!("file-{index:03}")), "")?;
+    }
+    let first = ok(
+        host,
+        "listFiles",
+        json!({ "sessionId": id, "path": "large" }),
+    )?;
+    let rest = ok(
+        host,
+        "listFiles",
+        json!({ "sessionId": id, "path": "large", "offset": 500 }),
+    )?;
+    ensure!(
+        first["truncated"] == true && first["entries"].as_array().map(Vec::len) == Some(500),
+        "{first}"
+    );
+    ensure!(
+        rest["truncated"] == false
+            && rest["entries"].as_array().map(Vec::len) == Some(3)
+            && rest["entries"][2]["name"] == "file-502",
+        "{rest}"
+    );
+
     // `~` names the host account's home, with or without a session.
     let home = std::fs::canonicalize(std::env::home_dir().context("home")?)?;
     for input in [

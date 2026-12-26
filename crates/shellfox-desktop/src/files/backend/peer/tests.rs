@@ -45,3 +45,65 @@ async fn an_earlier_cancel_never_starts_the_request() {
     assert!(result.is_err());
     assert!(!started.load(Ordering::SeqCst));
 }
+
+fn page(names: &[&str], truncated: bool) -> FileList {
+    FileList {
+        path: "/work".into(),
+        parent_path: Some("/".into()),
+        entries: names
+            .iter()
+            .map(|name| shellfox_files::FileEntry {
+                name: (*name).into(),
+                path: format!("/work/{name}"),
+                kind: shellfox_files::EntryKind::File,
+            })
+            .collect(),
+        truncated,
+    }
+}
+
+fn names(list: &FileList) -> Vec<&str> {
+    list.entries.iter().map(|e| e.name.as_str()).collect()
+}
+
+#[tokio::test]
+async fn later_pages_use_the_resolved_folder_and_the_entries_already_read() {
+    let asked = Mutex::new(Vec::new());
+    let list = collect_pages(".".into(), |path, offset| {
+        asked.lock().unwrap().push((path, offset));
+        async move {
+            Ok(match offset {
+                0 => page(&["b", "c"], true),
+                // "c" moved up when a file appeared between the pages.
+                _ => page(&["c", "a"], false),
+            })
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(names(&list), ["a", "b", "c"]);
+    assert!(!list.truncated);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [(".".to_owned(), 0), ("/work".to_owned(), 2)]
+    );
+}
+
+#[tokio::test]
+async fn a_host_without_paging_keeps_its_first_page_but_a_lost_connection_fails() {
+    let after_first = |error: fn() -> anyhow::Error| {
+        collect_pages("/work".into(), move |_, offset| async move {
+            if offset == 0 {
+                Ok(page(&["b", "a"], true))
+            } else {
+                Err(error())
+            }
+        })
+    };
+    let list = after_first(|| file_error(wire::ErrorCode::Validation, "Invalid request.".into()))
+        .await
+        .unwrap();
+    assert_eq!(names(&list), ["a", "b"]);
+    assert!(list.truncated);
+    assert!(after_first(|| anyhow!("connection lost")).await.is_err());
+}

@@ -67,7 +67,9 @@ impl GuestEditor {
             return Err(bad_payload());
         }
         let reply = match request {
-            Request::List(location) => Reply::List(self.list(&location)?),
+            Request::List(page) => {
+                Reply::List(self.list(&Location { path: page.path }, page.offset)?)
+            }
             Request::Open(location) => {
                 self.opened = None;
                 let (editor, document) = HeldEditor::open(&self.service, &location)?;
@@ -104,7 +106,7 @@ impl GuestEditor {
                 let location = self.service.browser_create_target(&location)?;
                 self.service
                     .create_directory_with_context(&location, None)?;
-                Reply::List(self.list(&location)?)
+                Reply::List(self.list(&location, 0)?)
             }
             Request::Stat(location) => Reply::Stat(
                 self.service
@@ -143,8 +145,9 @@ impl GuestEditor {
         Ok((reply, Vec::new()))
     }
 
-    fn list(&self, location: &Location) -> Result<FileList> {
-        self.service.list(&self.service.browser_existing(location)?)
+    fn list(&self, location: &Location, offset: usize) -> Result<FileList> {
+        self.service
+            .list_page(&self.service.browser_existing(location)?, offset)
     }
 
     fn save_target(&mut self) -> Result<(&mut HeldEditor, &EditorBackend)> {

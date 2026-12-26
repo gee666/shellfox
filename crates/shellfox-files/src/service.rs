@@ -160,68 +160,9 @@ impl FileService {
         })
     }
 
-    fn directory(&self, path: &str) -> Result<(Dir, PathBuf)> {
+    pub(crate) fn directory(&self, path: &str) -> Result<(Dir, PathBuf)> {
         let (base, relative, absolute) = self.base(path)?;
         Ok((paths::descend(base, &relative)?, absolute))
-    }
-
-    pub fn list(&self, input: &Location) -> Result<FileList> {
-        let (dir, path) = self.directory(&input.path)?;
-        let mut entries = Vec::new();
-        let mut bytes = paths::display(&path)?.len() * 12 + 256;
-        let mut truncated = false;
-        for entry in dir.entries()? {
-            let entry = entry?;
-            let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
-                continue;
-            };
-            if paths::validate(&name).is_err() {
-                continue;
-            }
-            let full_path = paths::display(&path.join(&name))?;
-            // Six bytes per UTF-8 byte bounds JSON escaping without materializing JSON.
-            let cost = 6 * (full_path.len() + name.len()) + 128;
-            if entries.len() >= LIST_LIMIT || bytes + cost > LIST_BYTES - 64 {
-                truncated = true;
-                break;
-            }
-            let kind = kind(&entry.metadata()?);
-            entries.push(FileEntry {
-                name,
-                path: full_path,
-                kind,
-            });
-            bytes += cost;
-        }
-        entries.sort_by(|a, b| {
-            (b.kind == EntryKind::Directory)
-                .cmp(&(a.kind == EntryKind::Directory))
-                .then_with(|| a.name.cmp(&b.name))
-        });
-        let parent_path = if self.root_path().is_some_and(|root| root == path)
-            || self.is_private_scope() && path == Path::new(".")
-        {
-            None
-        } else if self.is_private_scope() {
-            path.parent()
-                .map(|parent| {
-                    if parent.as_os_str().is_empty() {
-                        Ok(".".to_owned())
-                    } else {
-                        paths::display(parent)
-                    }
-                })
-                .transpose()?
-        } else {
-            path.parent().map(paths::display).transpose()?
-        };
-        self.authorized(false)?;
-        Ok(FileList {
-            path: paths::display(&path)?,
-            parent_path,
-            entries,
-            truncated,
-        })
     }
 
     pub fn stat(&self, input: &Location) -> Result<FileStat> {

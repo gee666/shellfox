@@ -192,6 +192,7 @@ fn failed_read_fails_only_that_request_but_refused_auth_retires_the_view() {
         session_id: None,
         tab_id: None,
         path: "/tmp".into(),
+        offset: 0,
     };
     for error in [
         TransportError::Deadline,

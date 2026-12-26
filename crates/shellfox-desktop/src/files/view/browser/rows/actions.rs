@@ -78,11 +78,18 @@ impl Root {
                         _ => None,
                     }),
             );
-        for entry in targets.flat_map(|list| &list.entries) {
+        // Only drawn rows are in the accessibility tree, and each has a focus handle.
+        let drawn = files.tree.focus.borrow();
+        for entry in targets
+            .flat_map(|list| &list.entries)
+            .filter(|entry| drawn.contains_key(&entry.path))
+        {
             if entry.kind == EntryKind::Directory
                 && frame.id_for(&enter_key(&entry.path)).ok() == Some(action.target)
             {
-                self.list_files(entry.path.clone(), cx);
+                let path = entry.path.clone();
+                drop(drawn);
+                self.list_files(path, cx);
                 return true;
             }
             if entry.kind != EntryKind::Other
@@ -91,10 +98,13 @@ impl Root {
                 if let Some(focus) = frame.focus_handle(action.target) {
                     window.focus(&focus);
                 }
-                activate(self, entry.kind, entry.path.clone(), cx);
+                let (kind, path) = (entry.kind, entry.path.clone());
+                drop(drawn);
+                activate(self, kind, path, cx);
                 return true;
             }
         }
+        drop(drawn);
         if let Some((path, _)) = files.tree.branches.iter().find(|(path, (_, branch))| {
             matches!(branch, Branch::Failed(_))
                 && frame.id_for(&retry_key(path)).ok() == Some(action.target)

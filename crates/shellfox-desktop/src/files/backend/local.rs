@@ -1,8 +1,11 @@
 use super::*;
+use crate::files::tree::in_display_order;
 
 impl LocalDocumentBackend {
     pub(super) fn list_location(&self, location: &Location) -> shellfox_files::Result<FileList> {
-        self.service.list(&self.service.browser_existing(location)?)
+        self.service
+            .list_all(&self.service.browser_existing(location)?)
+            .map(in_display_order)
     }
 
     pub(super) fn read_document(
@@ -59,8 +62,10 @@ impl LocalDocumentBackend {
                         let path = entry.path.clone();
                         return Ok(Target::File { parent, path });
                     }
-                } else if parent.truncated {
-                    anyhow::bail!("Folder listing is incomplete. Choose the file from its folder.");
+                } else if parent.truncated && initial_error.code == ErrorCode::Validation {
+                    // Confirmed above as a file, past the end of its folder's listing.
+                    let path = parent.child_path(name);
+                    return Ok(Target::File { parent, path });
                 }
             }
             Err(error) if error.code == ErrorCode::NotFound => {}

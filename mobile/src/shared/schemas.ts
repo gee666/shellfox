@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { fileTransferRequestSchemas, fileTransferValueSchemas } from './file-transfer-schemas';
-import { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
+import { fileLocationSchema, fileListRequestSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
 import { sshProfileInputSchema, sshProfileDtoSchema } from './ssh-schemas';
 import { parseWslUnc } from './wsl-path';
 import { tabStatSchema } from './process-stats-schemas';
@@ -91,7 +91,7 @@ const sessionId = z.object({ sessionId: idSchema }).strict();
 export const tabParentsSchema = z.object({ tabs: z.array(z.object({ tabId: idSchema, parentId: idSchema }).strict().refine(link => link.tabId !== link.parentId, 'A tab cannot be its own parent.')).max(10000).refine(links => new Set(links.map(link => link.tabId)).size === links.length, 'Duplicate tab IDs') }).strict();
 export const requestSchemas = {
   ...fileTransferRequestSchemas,
-  listFiles: fileLocationSchema,
+  listFiles: fileListRequestSchema,
   readFile: fileLocationSchema,
   writeFile: fileWriteSchema,
   writeImageFile: fileImageWriteSchema,

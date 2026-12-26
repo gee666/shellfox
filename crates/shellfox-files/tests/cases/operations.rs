@@ -183,6 +183,69 @@ fn listing_is_bounded() {
 }
 
 #[test]
+fn pages_cover_a_large_folder_once_in_a_fixed_order() {
+    let f = Fixture::new();
+    // Long names fill a page's bytes before its entry count.
+    let long = "x".repeat(200);
+    let count = 2 * LIST_LIMIT + 3;
+    for index in 0..count {
+        f.write(&format!("{index:04}-{long}"), "");
+    }
+    f.write("Upper", "");
+    fs::create_dir(f.root.join("zz-folder")).unwrap();
+
+    let mut list = f.service.list(&loc(".")).unwrap();
+    let mut pages = 1;
+    while let Some(offset) = list.next_offset() {
+        let page = f.service.list_page(&loc("."), offset).unwrap();
+        assert!(serde_json::to_vec(&page).unwrap().len() <= LIST_BYTES);
+        assert!(page.entries.len() <= LIST_LIMIT);
+        assert!(list.append(page));
+        pages += 1;
+    }
+    assert!(pages > 2, "{pages}");
+    assert!(!list.truncated);
+    let names: Vec<_> = list.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names.len(), count + 2);
+    assert_eq!(names[0], "zz-folder");
+    assert!(names[1].starts_with("0000-"));
+    assert_eq!(names[count + 1], "Upper");
+
+    let whole = f.service.list_all(&loc(".")).unwrap();
+    assert!(!whole.truncated);
+    let whole: Vec<_> = whole.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(whole, names);
+
+    let past = f.service.list_page(&loc("."), count + 50).unwrap();
+    assert!(past.entries.is_empty() && !past.truncated);
+}
+
+#[test]
+fn collecting_pages_stops_at_the_client_limit_and_at_an_empty_page() {
+    let page = |count: usize, truncated| FileList {
+        path: "/f".into(),
+        parent_path: None,
+        entries: (0..count)
+            .map(|index| FileEntry {
+                name: index.to_string(),
+                path: format!("/f/{index}"),
+                kind: EntryKind::File,
+            })
+            .collect(),
+        truncated,
+    };
+    let mut list = page(LIST_MAX - 1, true);
+    assert_eq!(list.next_offset(), Some(LIST_MAX - 1));
+    assert!(list.append(page(5, false)));
+    assert_eq!(list.entries.len(), LIST_MAX);
+    assert!(list.truncated);
+    assert_eq!(list.next_offset(), None);
+
+    let mut list = page(1, true);
+    assert!(!list.append(page(0, true)));
+}
+
+#[test]
 fn strict_requests_reject_extra_fields_and_runtime_validates_revisions() {
     assert!(serde_json::from_str::<Location>(r#"{"path":".","root":"/"}"#).is_err());
     let f = Fixture::new();

@@ -70,6 +70,13 @@ pub struct ListFiles {
     #[serde(default, deserialize_with = "crate::ids::optional_wire_id")]
     pub tab_id: Option<TabId>,
     pub path: String,
+    /// Entries to skip, for the page after a truncated one. Hosts older than paging reject
+    /// the field, so the first page leaves it out.
+    #[serde(default, skip_serializing_if = "is_first_page")]
+    pub offset: u32,
+}
+fn is_first_page(offset: &u32) -> bool {
+    *offset == 0
 }
 impl Validate for ListFiles {
     fn validate(&self) -> Result<(), ValidationError> {

@@ -59,6 +59,26 @@ it('keeps its view after a guest file permission denial', async () => {
   transport.operation = async () => JSON.stringify(success({ path: '/work', parentPath: '/', entries: [], truncated: false }));
   expect(await client.files.list({ ...location, path: '.' })).toMatchObject({ ok: true });
 });
+it('collects every page of a large folder from the resolved path', async () => {
+  const entry = (name: string) => ({ name, path: `/work/${name}`, kind: 'file' });
+  transport.operation = async body => {
+    const { payload } = JSON.parse(body);
+    // b moved up when a file appeared between the pages.
+    return JSON.stringify(success({ path: '/work', parentPath: '/', entries: payload.offset ? [entry('b'), entry('c')] : [entry('a'), entry('b')], truncated: !payload.offset }));
+  };
+  const listed = await client.files.list({ ...location, path: '.' });
+  expect(listed).toMatchObject({ ok: true, value: { truncated: false } });
+  expect(listed.ok && listed.value.entries.map(({ name }) => name)).toEqual(['a', 'b', 'c']);
+  expect(transport.calls('/v1/request').map(body => JSON.parse(body).payload)).toEqual([{ ...location, path: '.' }, { ...location, path: '/work', offset: 2 }]);
+});
+it('keeps the first page from a host without paging but reports other failures', async () => {
+  let refusal = failure('VALIDATION', 'Invalid request.');
+  transport.operation = async body => JSON.stringify(JSON.parse(body).payload.offset ? refusal
+    : success({ path: '/work', parentPath: '/', entries: [{ name: 'a', path: '/work/a', kind: 'file' }], truncated: true }));
+  expect(await client.files.list(location)).toMatchObject({ ok: true, value: { truncated: true, entries: [{ name: 'a' }] } });
+  refusal = failure('NOT_FOUND', 'The folder is gone.');
+  expect(await client.files.list(location)).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+});
 it('resolves terminal links through the host and keeps its view when one is denied', async () => {
   const request = { ...location, path: 'audio.mp3', context: ['Directory: out/render/'] };
   transport.operation = async () => JSON.stringify(success({ kind: 'found', path: '/work/out/render/audio.mp3' }));

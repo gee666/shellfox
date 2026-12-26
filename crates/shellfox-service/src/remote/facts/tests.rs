@@ -342,6 +342,7 @@ async fn a_file_request_collects_again_when_the_snapshot_changes_underneath() {
             session_id: Some(id),
             tab_id: None,
             path: ".".into(),
+            offset: 0,
         }),
     };
     let finished = AtomicBool::new(false);

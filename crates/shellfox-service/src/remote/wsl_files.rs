@@ -5,7 +5,7 @@ use crate::wsl_files_worker::Worker;
 use shellfox_core::{SessionId, TabId, WslLaunchAccount};
 use shellfox_files::{
     self as files,
-    wsl_files_ipc::{Reply, Request},
+    wsl_files_ipc::{ListPage, Reply, Request},
     WslBrowserScope,
 };
 use shellfox_protocol::{self as wire, RemoteCommand, Validate};
@@ -178,7 +178,10 @@ fn inline(
     use RemoteCommand::*;
     let mut payload = Vec::new();
     let request = match command {
-        ListFiles(_) => Request::List(location),
+        ListFiles(input) => Request::List(ListPage {
+            path: location.path,
+            offset: input.offset as usize,
+        }),
         ReadFile(_) => Request::ReadInline(location),
         CreateDirectory(_) => Request::CreateDirectory(location),
         WriteFile(input) => {
@@ -331,6 +334,7 @@ mod tests {
                 session_id: None,
                 tab_id: None,
                 path: path.into(),
+                offset: 0,
             })
         };
         for path in [

@@ -1,7 +1,9 @@
 use crate::root::Root;
-use gpui::{Context, FocusHandle, ScrollHandle};
+use gpui::{App, Context, FocusHandle, ScrollHandle};
 use shellfox_files::{EntryKind, FileEntry, FileList};
 use std::{cell::RefCell, cmp::Ordering, collections::HashMap};
+
+pub(crate) mod rows;
 
 pub(crate) enum Branch {
     Loading,
@@ -15,7 +17,6 @@ pub(crate) struct Tree {
     pub scroll: ScrollHandle,
     pub scrollbar: super::scrollbar::Scrollbar,
     pub keyboard_focus: bool,
-    pub first_row: RefCell<Option<(usize, FocusHandle)>>,
     pub loading: bool,
     next_request: u64,
 }
@@ -28,7 +29,6 @@ impl Tree {
             scroll: ScrollHandle::new(),
             scrollbar: Default::default(),
             keyboard_focus: false,
-            first_row: RefCell::default(),
             loading: false,
             next_request: 0,
         }
@@ -48,11 +48,19 @@ impl Tree {
     pub fn reset(&mut self, preserve_scroll: bool) {
         self.branches.clear();
         self.focus.get_mut().clear();
-        self.first_row.get_mut().take();
         if !preserve_scroll {
             self.scroll = ScrollHandle::new();
             self.scrollbar = Default::default();
         }
+    }
+
+    /// The row's focus handle, created when the row is first drawn or reached by keyboard.
+    pub fn focus_handle(&self, path: &str, cx: &App) -> FocusHandle {
+        self.focus
+            .borrow_mut()
+            .entry(path.to_owned())
+            .or_insert_with(|| cx.focus_handle())
+            .clone()
     }
 
     fn load(&mut self, path: String) -> u64 {
@@ -138,10 +146,19 @@ impl Root {
     }
 }
 
-pub(crate) fn compare_entries(a: &FileEntry, b: &FileEntry) -> Ordering {
+/// Sorts a collected listing once, for every later draw. A folder that changed between
+/// pages can repeat an entry, which is dropped here.
+pub(crate) fn in_display_order(mut listing: FileList) -> FileList {
+    listing.entries.sort_by(compare_entries);
+    listing.entries.dedup_by(|a, b| a.path == b.path);
+    listing
+}
+
+fn compare_entries(a: &FileEntry, b: &FileEntry) -> Ordering {
     (b.kind == EntryKind::Directory)
         .cmp(&(a.kind == EntryKind::Directory))
         .then_with(|| natural_cmp(&a.name, &b.name))
+        .then_with(|| a.name.cmp(&b.name))
 }
 
 fn natural_cmp(a: &str, b: &str) -> Ordering {
@@ -178,6 +195,29 @@ mod tests {
             natural_cmp("item9999999999999999999999", "item10000000000000000000000"),
             Ordering::Less
         );
+    }
+    #[test]
+    fn display_order_puts_folders_first_and_drops_entries_repeated_between_pages() {
+        let entry = |name: &str, kind| FileEntry {
+            name: name.into(),
+            path: format!("/folder/{name}"),
+            kind,
+        };
+        let listing = in_display_order(FileList {
+            path: "/folder".into(),
+            parent_path: Some("/".into()),
+            entries: vec![
+                entry("file10", EntryKind::File),
+                entry("A", EntryKind::File),
+                entry("file2", EntryKind::File),
+                entry("a", EntryKind::File),
+                entry("A", EntryKind::File),
+                entry("src", EntryKind::Directory),
+            ],
+            truncated: false,
+        });
+        let names: Vec<_> = listing.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["src", "A", "a", "file2", "file10"]);
     }
     #[test]
     fn reload_drops_expanded_branches_and_invalidates_pending_reads() {

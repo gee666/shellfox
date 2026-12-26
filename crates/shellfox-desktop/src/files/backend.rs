@@ -211,10 +211,15 @@ impl DocumentBackend {
                                     parent,
                                 });
                             }
-                        } else if parent.truncated {
-                            anyhow::bail!(
-                                "Folder listing is incomplete. Choose the file from its folder."
-                            );
+                        } else if parent.truncated
+                            && error
+                                .downcast_ref::<shellfox_files::FileError>()
+                                .is_some_and(|e| e.code == ErrorCode::Validation)
+                        {
+                            // The path exists but is no folder, and it lies past the end
+                            // of its folder's listing. Opening it reports anything else.
+                            let path = parent.child_path(name);
+                            return Ok(Target::File { parent, path });
                         }
                     }
                     Err(parent_error)

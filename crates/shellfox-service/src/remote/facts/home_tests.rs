@@ -84,6 +84,7 @@ async fn a_sessionless_home_listing_collects_and_opens_the_host_home() {
                 session_id: None,
                 tab_id: None,
                 path: path.into(),
+                offset: 0,
             }),
         };
         let finished = AtomicBool::new(false);

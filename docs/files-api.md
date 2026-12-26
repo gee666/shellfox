@@ -4,6 +4,8 @@
 
 The folder icon opens or hides Files. It starts in the selected session's working directory, or the host's home directory. File requests may name `~` or `~/…`; the host resolves them to its own account home, so a phone or CLI never needs to know that path first. Terminal file links open in the same panel, including source positions such as `#L12C3` and `:12:3`. The path entry is shared with the new-session folder picker.
 
+A folder shows up to 10,000 entries, with a note above them when there are more. A file outside that limit still opens by its path.
+
 ### Finding a linked file
 
 Agents often print a file name relative to some other folder, as in `Directory: out/render/` followed by `a.png, b.mp3`. A relative link is looked for on the host in this order, and the first file that exists opens:
@@ -49,12 +51,14 @@ Every save carries the SHA-256 revision the editor read. The host writes a priva
 | Transfer chunk | 192 KiB |
 | Open transfers | 2 per owner, 8 per host |
 | Idle transfer | 5 minutes |
-| Directory listing | 500 entries or 256 KiB |
+| Directory listing, per reply | 500 entries or 256 KiB |
+| Directory listing, per folder in the apps | 10,000 entries |
 
 ## Wire API
 
 The host serves `list`, `read`, `write`, `writeImage` and `readAsset`, plus streaming transfers and link lookup:
 
+- `list({path, offset?})` returns one page of a folder: folders first, then by name. If `truncated` is true, ask for the next page with `offset` set to the number of entries read so far and `path` set to the returned one. Leave `offset` out of the first request: a host older than paging refuses it, and the apps then show only its first page.
 - `beginRead({path, assetPath?})` returns metadata and a `transferId`.
 - `readChunk({transferId, offset})` returns data, the next offset and EOF.
 - `beginWrite({path, size, mode, revision?, content, mimeType?})` opens a staged create or a revision-checked replace.

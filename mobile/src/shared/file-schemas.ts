@@ -10,10 +10,15 @@ export const FILE_IMAGE_WRITE_BYTES = FILE_IMAGE_BYTES;
 export const FILE_INLINE_TEXT_BYTES = 128 * 1024;
 export const FILE_INLINE_PREVIEW_BYTES = 2 * 1024 * 1024;
 export const FILE_INLINE_IMAGE_WRITE_BYTES = 512 * 1024;
+/** One reply's share of a folder listing. */
 export const FILE_LIST_LIMIT = 500;
 export const FILE_LIST_BYTES = 256 * 1024;
+/** The most entries of one folder a client collects, over as many replies as needed. */
+export const FILE_LIST_MAX = 10_000;
 export const filePathSchema = z.string().min(1).max(32767).refine(value => !/[\x00-\x1f\x7f]/.test(value) && !value.includes('://') && !/^[a-z][a-z0-9+.-]+:/i.test(value));
 export const fileLocationSchema = z.object({ sessionId: z.string().uuid().optional(), tabId: z.string().uuid().optional(), path: filePathSchema }).strict().refine(value => !value.tabId || !!value.sessionId, 'A tab requires its session identity.');
+/** offset skips entries, for the page after a truncated one. Hosts older than paging reject it, so the first page omits it. */
+export const fileListRequestSchema = fileLocationSchema.safeExtend({ offset: z.number().int().positive().max(0xffffffff).optional() });
 // The visible text around a terminal link, nearest line first. The host ranks matches by the folders it names.
 export const FILE_LINK_CONTEXT_LINES = 64;
 export const FILE_LINK_CONTEXT_BYTES = 8 * 1024;

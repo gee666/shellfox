@@ -205,10 +205,8 @@ fn filter(files: &Files, palette: Palette, cx: &mut Context<Root>) -> impl IntoE
                         let Some(files) = &mut root.files.panel else {
                             return;
                         };
-                        if let Some((index, focus)) = files.tree.first_row.borrow().as_ref() {
+                        if files.focus_first_row(window, cx) {
                             files.tree.keyboard_focus = true;
-                            window.focus(focus);
-                            files.tree.scroll.scroll_to_item(*index);
                             cx.notify();
                         }
                     }

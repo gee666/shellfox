@@ -12,7 +12,7 @@ use crate::{
 use gpui::{AnyElement, Context, Window, div, prelude::*, px};
 pub(super) mod new_file;
 mod rows;
-use rows::{Rows, message, retry_message};
+use rows::{TreeView, message, retry_message};
 
 impl Root {
     pub(super) fn file_browser(
@@ -128,34 +128,23 @@ impl Root {
                 !files.backend.is_local() && files.document_path.is_none(),
                 |line| line.child(super::transfer_view::inline(self, files, true, palette, cx)),
             );
-        let mut tree = Rows::new(self, files, palette);
-        match ListingView::new(
-            loading,
-            files.listing.as_ref(),
-            files.listing_error.as_ref(),
-        ) {
-            ListingView::Loading => tree.push(message("Loading folder…", palette)),
+        let tree = match ListingView::new(loading, files.listing_error.as_ref()) {
+            ListingView::Loading => vec![notice(message("Loading folder…", palette))],
             ListingView::Retry { message, path } => {
                 let path = path.to_owned();
-                tree.push(retry_message(
+                vec![notice(retry_message(
                     message.to_owned(),
                     palette,
                     "retry-directory",
                     cx.listener(move |root, _, _, cx| root.list_files(path.clone(), cx)),
-                ));
+                ))]
             }
-            ListingView::Rows {
-                listing,
-                message: notice,
-            } => {
-                if let Some(notice) = notice {
-                    tree.push(message(notice.to_owned(), palette));
-                }
-                if let Some(listing) = listing {
-                    tree.listing(listing, 0, cx);
-                }
-            }
-        }
+            ListingView::Rows { message: text } => text
+                .map(|text| notice(message(text.to_owned(), palette)))
+                .into_iter()
+                .chain([TreeView::new(self, files, palette).render(window, cx)])
+                .collect(),
+        };
         div()
             .flex()
             .flex_col()
@@ -195,7 +184,7 @@ impl Root {
                     .when(files.missing_folder.is_some(), |browser| {
                         browser.child(missing_folder(files, palette, window, cx))
                     })
-                    .child(tree.render())
+                    .children(tree)
                     .when(
                         completion_focused
                             && !busy
@@ -218,6 +207,11 @@ impl Root {
             })
             .into_any_element()
     }
+}
+
+/// A message above the tree, or in its place.
+fn notice(content: impl IntoElement) -> AnyElement {
+    div().flex_shrink_0().child(content).into_any_element()
 }
 
 fn set_keyboard_focus(root: &mut Root, visible: bool, cx: &mut Context<Root>) {

@@ -138,7 +138,7 @@ pub fn list(
         input.tab_id,
         &mut input.path,
     )?;
-    file_ops::list(actor, &input.path)
+    file_ops::list(actor, &input.path, input.offset)
 }
 pub fn read(
     service: &Service,

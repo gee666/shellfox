@@ -1,12 +1,32 @@
 import { failure, success, type Result } from './contracts';
-import type { FileApi, FileRead, FileWriteResult, FileLocation, FileAsset } from './file-contracts';
+import type { FileApi, FileList, FileListRequest, FileRead, FileWriteResult, FileLocation, FileAsset } from './file-contracts';
 import type { FileTransferApi, FileTransferInput } from './file-transfer-contracts';
 import { decodeFileUtf8, isWellFormedFileText } from './file-utf8';
 import { FILE_CHUNK_BYTES } from './file-transfer-schemas';
-import { FILE_IMAGE_BYTES, FILE_TEXT_BYTES, fileReadSchema, fileAssetSchema, fileLocationSchema, fileEditorWriteSchema, fileEditorImageWriteSchema, fileAssetRequestSchema } from './file-schemas';
+import { FILE_IMAGE_BYTES, FILE_LIST_MAX, FILE_TEXT_BYTES, fileReadSchema, fileAssetSchema, fileLocationSchema, fileEditorWriteSchema, fileEditorImageWriteSchema, fileAssetRequestSchema } from './file-schemas';
 import { previewImageProblem } from './file-image-check';
 
-export interface FileWire extends FileTransferApi, Pick<FileApi, 'list' | 'resolveLink'> {}
+export interface FileWire extends FileTransferApi, Pick<FileApi, 'resolveLink'> {
+  /** One page of a folder. */
+  list(input: FileListRequest): Promise<Result<FileList>>;
+}
+/** Reads a folder page by page. A refused later page, as from a host older than paging, leaves the listing truncated. */
+async function listFolder(wire: Pick<FileWire, 'list'>, location: FileLocation): Promise<Result<FileList>> {
+  const first = await wire.list(location); if (!first.ok) return first;
+  const { path, parentPath } = first.value;
+  // By path: a folder that changes between pages can repeat an entry.
+  const entries = new Map(first.value.entries.map(entry => [entry.path, entry]));
+  let { truncated } = first.value, offset = first.value.entries.length;
+  while (truncated && offset && offset < FILE_LIST_MAX) {
+    // The resolved path: a relative one could follow the tab to another folder.
+    const page = await wire.list({ ...location, path, offset });
+    if (!page.ok && (page.error.code !== 'VALIDATION' || page.error.retryable)) return page;
+    if (!page.ok || !page.value.entries.length) break;
+    for (const entry of page.value.entries) entries.set(entry.path, entry);
+    offset += page.value.entries.length; truncated = page.value.truncated;
+  }
+  return success({ path, parentPath, entries: [...entries.values()], truncated });
+}
 export function encodeFileChunk(bytes: Uint8Array): string {
   let text = ''; for (let offset = 0; offset < bytes.length; offset += 16384) text += String.fromCharCode(...bytes.subarray(offset, offset + 16384));
   return btoa(text);
@@ -80,6 +100,7 @@ export function createFileApi(wire: FileWire): FileApi & FileTransferApi {
   }
   const api: FileApi & FileTransferApi = {
     ...wire,
+    list: input => listFolder(wire, input),
     read: async input => { const result = await read(input); if (!result.ok) return result; const parsed = fileReadSchema.safeParse(result.value); return parsed.success ? success(parsed.data) : failure('INTERNAL', 'Invalid file preview.'); },
     readAsset: async input => { const checked = fileAssetRequestSchema.safeParse(input); if (!checked.success) return failure('VALIDATION', 'Invalid preview asset location.'); const { assetPath, ...location } = checked.data, result = await read(location, assetPath); if (!result.ok) return result; const parsed = fileAssetSchema.safeParse(result.value); return parsed.success ? success(parsed.data) : failure('INTERNAL', 'Invalid preview asset.'); },
     write: async input => {

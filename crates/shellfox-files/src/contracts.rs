@@ -2,8 +2,11 @@ use serde::{Deserialize, Serialize};
 
 pub const TEXT_BYTES: usize = 128 * 1024;
 pub const PREVIEW_BYTES: usize = 2 * 1024 * 1024;
+/// One reply's share of a folder listing.
 pub const LIST_LIMIT: usize = 500;
 pub const LIST_BYTES: usize = 256 * 1024;
+/// The most entries of one folder a client collects, over as many replies as needed.
+pub const LIST_MAX: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {

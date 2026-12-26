@@ -128,7 +128,9 @@ impl Local<'_> {
         let (files, location) = self
             .existing(input.session_id, input.tab_id, input.path)
             .await?;
-        let list = files.list(&location).map_err(file_failure)?;
+        let list = files
+            .list_page(&location, input.offset as usize)
+            .map_err(file_failure)?;
         file_ops::list_value(list).map_err(CliError::app)
     }
 

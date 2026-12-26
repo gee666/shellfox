@@ -7,9 +7,16 @@ use crate::{
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
-pub const VERSION: u8 = 3;
+pub const VERSION: u8 = 4;
 const META_BYTES: usize = LIST_BYTES + 4096;
 const BODY_BYTES: usize = TRANSFER_IMAGE_BYTES as usize;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListPage {
+    pub path: String,
+    pub offset: usize,
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(
@@ -19,7 +26,7 @@ const BODY_BYTES: usize = TRANSFER_IMAGE_BYTES as usize;
     deny_unknown_fields
 )]
 pub enum Request {
-    List(Location),
+    List(ListPage),
     Open(Location),
     Save(WriteText),
     SaveImage(ImageWrite),

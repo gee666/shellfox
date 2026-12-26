@@ -1,9 +1,10 @@
 import type { z } from 'zod';
 import type { FileTransferApi } from './file-transfer-contracts';
 import type { Result } from './contracts';
-import type { fileLocationSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
+import type { fileLocationSchema, fileListRequestSchema, fileWriteSchema, fileImageWriteSchema, fileAssetRequestSchema, fileListSchema, fileReadSchema, fileWriteResultSchema, fileAssetSchema, fileLinkRequestSchema, fileLinkResolutionSchema } from './file-schemas';
 
 export type FileLocation = z.infer<typeof fileLocationSchema>;
+export type FileListRequest = z.infer<typeof fileListRequestSchema>;
 export type FileImageWriteInput = z.infer<typeof fileImageWriteSchema>;
 export type FileWriteInput = z.infer<typeof fileWriteSchema>;
 export type FileAssetInput = z.infer<typeof fileAssetRequestSchema>;

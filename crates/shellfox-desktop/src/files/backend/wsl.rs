@@ -1,10 +1,11 @@
 use super::{DocumentBackend, Target};
+use crate::files::tree::in_display_order;
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use shellfox_core::{TabId, WslLaunchAccount};
 use shellfox_files::{
     EditorCancellation, EntryKind, ErrorCode, FileAsset, FileError, FileList, ImageWrite, Location,
     ReadResult, WriteResult, WriteText, WslBrowserScope,
-    wsl_files_ipc::{Reply, Request},
+    wsl_files_ipc::{ListPage, Reply, Request},
 };
 use shellfox_service::wsl_files_worker::Worker;
 use std::sync::{
@@ -70,11 +71,28 @@ impl WslBackend {
     }
 
     pub(super) fn list(&self, path: &str) -> Result<FileList> {
-        self.list_reply(self.call(Request::List(self.location(path)?))?)
+        self.list_with(&self.start()?, self.location(path)?)
     }
 
     pub(super) fn create_directory(&self, path: &str) -> Result<FileList> {
         self.list_reply(self.call(Request::CreateDirectory(self.location(path)?))?)
+    }
+
+    /// Every page comes from one worker, since each start boots a guest process.
+    fn list_with(&self, worker: &Worker, location: Location) -> Result<FileList> {
+        let page = |path: String, offset: usize| {
+            let request = Request::List(ListPage { path, offset });
+            self.list_reply(Self::without_payload(
+                worker.exchange(request, Vec::new())?,
+            )?)
+        };
+        let mut list = page(location.path, 0)?;
+        while let Some(offset) = list.next_offset() {
+            if !list.append(page(list.path.clone(), offset)?) {
+                break;
+            }
+        }
+        Ok(in_display_order(list))
     }
 
     fn list_reply(&self, reply: Reply) -> Result<FileList> {
@@ -112,7 +130,8 @@ impl WslBackend {
         let location = self.location(path)?;
         let worker = self.start()?;
         let call = |request| Self::without_payload(worker.exchange(request, Vec::new())?);
-        match call(Request::List(location.clone())).and_then(|reply| self.list_reply(reply)) {
+        let mut is_file = false;
+        match self.list_with(&worker, location.clone()) {
             Ok(list) => return Ok(Target::Directory(list)),
             Err(error) if missing(&error) => {}
             Err(error) if file_error(&error, ErrorCode::Validation) => {
@@ -120,6 +139,7 @@ impl WslBackend {
                 {
                     return Err(error);
                 }
+                is_file = true;
             }
             Err(error) => return Err(error),
         }
@@ -129,15 +149,16 @@ impl WslBackend {
         let parent = Location {
             path: if parent.is_empty() { "/" } else { parent }.into(),
         };
-        match call(Request::List(parent)).and_then(|reply| self.list_reply(reply)) {
+        match self.list_with(&worker, parent) {
             Ok(parent) => {
                 if let Some(file) = parent.entries.iter().find(|entry| entry.name == name) {
                     if matches!(file.kind, EntryKind::File | EntryKind::Symlink) {
                         let path = file.path.clone();
                         return Ok(Target::File { parent, path });
                     }
-                } else if parent.truncated {
-                    bail!("Folder listing is incomplete. Choose the file from its folder.");
+                } else if parent.truncated && is_file {
+                    let path = parent.child_path(name);
+                    return Ok(Target::File { parent, path });
                 }
             }
             Err(error) if missing(&error) => {}

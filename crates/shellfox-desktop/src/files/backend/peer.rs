@@ -1,5 +1,5 @@
 //! Peer-only document I/O, bound to the V1 connection it was opened on.
-use crate::host_client::peer_v1::V1Binding;
+use crate::{files::tree::in_display_order, host_client::peer_v1::V1Binding};
 use anyhow::{Result, anyhow, ensure};
 use shellfox_files::{
     EditorCancellation, FileList, ImageWrite, ReadResult, WriteResult, WriteText,
@@ -134,14 +134,18 @@ impl PeerDocumentBackend {
         })
     }
     pub async fn list(&self, path: &str) -> Result<FileList> {
+        let path = self.host_path(path).await?;
+        wire::files::path(&path).map_err(|_| anyhow!("Invalid peer folder path."))?;
+        collect_pages(path, |path, offset| self.list_page(path, offset)).await
+    }
+    async fn list_page(&self, path: String, offset: u32) -> Result<FileList> {
         let (session_id, tab_id) = self.ids();
-        let path = &self.host_path(path).await?;
-        wire::files::path(path).map_err(|_| anyhow!("Invalid peer folder path."))?;
         let list = self
             .execute(&wire::ListFiles {
                 session_id,
                 tab_id,
-                path: path.into(),
+                path,
+                offset,
             })
             .await?;
         let entries = list
@@ -230,6 +234,31 @@ impl PeerDocumentBackend {
         }
         Ok(())
     }
+}
+fn refused(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<shellfox_files::FileError>()
+        .is_some_and(|error| error.code == shellfox_files::ErrorCode::Validation)
+}
+/// Reads a folder page by page. A host that refuses a later page, as one older than
+/// paging does, leaves the listing truncated; any other failure is returned.
+async fn collect_pages<F: std::future::Future<Output = Result<FileList>>>(
+    path: String,
+    page: impl Fn(String, u32) -> F,
+) -> Result<FileList> {
+    let mut list = page(path, 0).await?;
+    while let Some(offset) = list.next_offset() {
+        // The resolved path: a relative one could follow the tab to another folder.
+        let next = match page(list.path.clone(), u32::try_from(offset)?).await {
+            Ok(next) => next,
+            Err(error) if refused(&error) => break,
+            Err(error) => return Err(error),
+        };
+        if !list.append(next) {
+            break;
+        }
+    }
+    Ok(in_display_order(list))
 }
 /// Drops `work` as soon as `cancel` fires.
 async fn until_cancelled<T>(

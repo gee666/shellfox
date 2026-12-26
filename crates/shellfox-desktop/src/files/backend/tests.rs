@@ -120,3 +120,65 @@ fn relative_terminal_links_open_the_file_the_nearby_text_names() {
     assert!(matches!(lookup("none.txt", &[]),
         Target::Missing(path) if Path::new(&path) == root.join("none.txt")));
 }
+
+#[test]
+fn a_large_folder_lists_every_file() {
+    let owned = scratch();
+    let root = owned.path();
+    for index in 0..shellfox_files::LIST_LIMIT + 5 {
+        fs::write(root.join(format!("file-{index}")), "").unwrap();
+    }
+    fs::write(root.join("HANDOFF.md"), "x").unwrap();
+    let Target::File { parent, .. } = lookup_local(&root.join("HANDOFF.md")) else {
+        panic!("an existing file opens by its path");
+    };
+    assert!(!parent.truncated);
+    assert_eq!(parent.entries.len(), shellfox_files::LIST_LIMIT + 6);
+    assert!(
+        parent
+            .entries
+            .iter()
+            .any(|entry| entry.name == "HANDOFF.md")
+    );
+}
+
+/// Unix only: creating this many files takes too long on Windows runners.
+#[cfg(unix)]
+#[test]
+fn a_file_past_the_end_of_its_folder_listing_still_opens_by_path() {
+    let owned = scratch();
+    let root = owned.path();
+    for index in 0..shellfox_files::LIST_MAX {
+        fs::write(root.join(format!("a-{index}")), "").unwrap();
+    }
+    let last = root.join("z-last.md");
+    fs::write(&last, "x").unwrap();
+    let Target::File { parent, path } = lookup_local(&last) else {
+        panic!("an existing file opens by its path");
+    };
+    assert!(parent.truncated);
+    assert!(!parent.entries.iter().any(|entry| entry.name == "z-last.md"));
+    assert_eq!(Path::new(&path), last);
+    assert!(matches!(
+        lookup_local(&root.join("z-absent.md")),
+        Target::Missing(_)
+    ));
+}
+
+fn scratch() -> tempfile::TempDir {
+    let tmp = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmp")
+        .canonicalize()
+        .unwrap();
+    tempfile::tempdir_in(tmp.to_str().unwrap().trim_start_matches("\\\\?\\")).unwrap()
+}
+
+fn lookup_local(path: &Path) -> Target {
+    let service = Arc::new(FileService::local_desktop(Access::ReadWrite));
+    let backend = EditorBackend::new(service).unwrap();
+    let local = LocalDocumentBackend {
+        service: backend.capability(),
+        session: backend.session(),
+    };
+    local.lookup_path(path.to_str().unwrap()).unwrap()
+}
