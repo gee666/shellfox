@@ -8,7 +8,7 @@ use reopen::without_tabs;
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Scratch(PathBuf);
@@ -104,6 +104,31 @@ fn a_journaled_write_answers_while_the_disk_fails_and_lands_once_it_recovers() {
         Host::open(&scratch.0).unwrap().snapshot().unwrap(),
         without_tabs(second)
     );
+}
+
+#[test]
+fn a_flush_outlasts_a_busy_disk_but_gives_up_early_on_a_failing_one() {
+    let scratch = Scratch::new();
+    let host = Host::open(&scratch.0).unwrap();
+    host.start_journal(Seen::default().hooks()).unwrap();
+    // Another writer holds the file: the disk write waits without an error.
+    let busy = scratch.db();
+    busy.execute_batch("BEGIN IMMEDIATE").unwrap();
+    session(&host, "busy");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1500));
+        busy.execute_batch("COMMIT").unwrap();
+    });
+    host.flush(Duration::from_secs(60)).unwrap();
+    release.join().unwrap();
+
+    scratch.block_disk();
+    session(&host, "refused");
+    let started = Instant::now();
+    assert!(host.flush(Duration::from_secs(60)).is_err());
+    assert!(started.elapsed() < Duration::from_secs(30));
+    scratch.unblock_disk();
+    host.flush(Duration::from_secs(60)).unwrap();
 }
 
 #[test]

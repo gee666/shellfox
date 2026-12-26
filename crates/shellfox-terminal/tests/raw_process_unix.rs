@@ -277,8 +277,7 @@ fn raw_path_search_and_exec_failures_do_not_fallback_to_a_shell() {
     let error = RawProcess::spawn(&fixture.helper, command).unwrap_err();
     assert!(error.take_process().is_none(), "{error:#}");
     let script = fixture.directory.join("explicit-shebang");
-    std::fs::write(&script, b"#!/bin/sh\nprintf explicit-interpreter\n").unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+    shellfox_test_support::write_script(&script, "#!/bin/sh\nprintf explicit-interpreter\n");
     let mut command = fixture.command(&[]);
     command.executable = script.to_str().unwrap().into();
     let mut process = RawProcess::spawn(&fixture.helper, command).unwrap();

@@ -36,6 +36,8 @@ pub struct JournalHooks {
 /// A disk write that keeps failing is logged again after this long.
 const LOG_EVERY: Duration = Duration::from_secs(30);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(2);
+/// How long `flush` waits once the disk refuses a write: enough for one more try.
+const FAILING_WAIT: Duration = Duration::from_secs(3);
 struct Progress {
     durable: u64,
     /// The disk error the writer is retrying, while it fails.
@@ -134,12 +136,18 @@ impl Journal {
         };
         Ok(())
     }
-    /// Waits until everything written is on disk, at most `timeout`.
+    /// Waits until everything written is on disk, at most `timeout`. A busy disk gets
+    /// all of it; one that refuses the write gets `FAILING_WAIT` to recover.
     pub fn flush(&self, timeout: Duration) -> Result<()> {
-        let deadline = Instant::now() + timeout;
+        let mut deadline = Instant::now() + timeout;
+        let mut failing = false;
         let mut progress = self.shared.progress();
         while progress.durable < self.written {
             let now = Instant::now();
+            if progress.failure.is_some() && !failing {
+                failing = true;
+                deadline = deadline.min(now + FAILING_WAIT);
+            }
             if now >= deadline {
                 let cause = progress.failure.as_deref().unwrap_or("the disk is slow");
                 return Err(Error::new(
@@ -254,6 +262,7 @@ fn write_loop(
             };
             failing = Some((since, logged));
             shared.progress().failure = Some(error.to_string());
+            shared.changed.notify_all();
             std::thread::sleep(delay);
             delay = (delay * 2).min(MAX_RETRY_DELAY);
         }

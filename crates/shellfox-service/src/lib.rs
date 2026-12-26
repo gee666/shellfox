@@ -103,9 +103,10 @@ mod windows_profiles;
 
 pub(crate) use shellfox_terminal::elevated::ADMINISTRATOR_PROFILE_ID as ADMIN_POWERSHELL_PROFILE;
 
-/// How long one shutdown attempt waits for the metadata journal. Cleanup
+/// How long one shutdown attempt waits for the metadata journal on a busy disk,
+/// so that a stop isn't reported as failed just before it succeeds. Cleanup
 /// retries until it is on disk.
-const METADATA_FLUSH_WAIT: Duration = Duration::from_secs(1);
+const METADATA_FLUSH_WAIT: Duration = Duration::from_secs(8);
 
 pub struct Service {
     host: Host,

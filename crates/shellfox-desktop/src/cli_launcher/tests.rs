@@ -89,12 +89,7 @@ fn wsl_folders_reach_windows_as_wsl_paths() {
     std::fs::create_dir_all(work.join("sub")).unwrap();
     let script = |name: &str, body: &str| {
         let path = bin.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        shellfox_test_support::write_script(&path, &format!("#!/bin/sh\n{body}"));
         path
     };
     let log = root.path().join("desktop.log");

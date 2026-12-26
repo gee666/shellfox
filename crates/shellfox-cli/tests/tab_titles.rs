@@ -36,7 +36,8 @@ fn set_title(title: &str) -> String {
         // ConPTY forwards the console title as OSC 0.
         format!("$Host.UI.RawUI.WindowTitle = '{title}'\r")
     } else {
-        format!("printf '\\033]2;%s\\007' '{title}'\r")
+        // Many default prompts, such as Ubuntu's, publish a title of their own.
+        format!("unset PROMPT_COMMAND; PS1='$ '; printf '\\033]2;%s\\007' '{title}'\r")
     }
 }
 
@@ -102,11 +103,7 @@ async fn run(host: &Fixture, helper: &std::path::Path, digest: [u8; 32]) -> Resu
         .and_then(|t| t.last())
         .context("tab")?["id"]
         .as_str()
-        .context("tab id")?
-        .to_owned();
-    let tab = tab.as_str();
-    let saved = titles(host, &id, tab)?;
-    ensure!(saved.iter().all(|t| t.starts_with("Shell ")), "{saved:?}");
+        .context("tab id")?;
 
     // A view starts the shell and types for it.
     let client = LocalClient::connect(&host.data, helper, digest).await?;

@@ -34,6 +34,10 @@ With `SHELLFOX_TEST_NO_FOCUS=1`, and always in the desktop's unit tests, the des
 
 Rust code starts console helpers with `shellfox_terminal::process::hidden_command` and tests with `shellfox_test_support::hidden_command`. Both set `CREATE_NO_WINDOW` on Windows. Scripts and tests import `scripts/child-process.mjs` instead of `node:child_process`; it sets `windowsHide: true` unless a call passes `windowsHide: false`. `tests/unit/hidden-spawn-sites.test.ts` fails on a new direct `Command::new` or `node:child_process` import. Add a deliberate exception to its allowlist with the reason.
 
+## Scripts that tests run
+
+Create them with `shellfox_test_support::write_script`. A script the test process writes itself can fail to run with "Text file busy" on Unix, because another test thread that forks at that moment still holds the file open for writing.
+
 ## One firewall prompt for Go tests
 
 Windows Firewall asks once per executable path. The embedded Tailscale test in `native/tailscale/nethealth` binds UDP on all interfaces, and a plain `go test` builds a new binary in a new temporary folder on every run. Run Go tests through `pnpm test:tailscale` or `pnpm test:mobile:native`: `scripts/go-test.mjs` builds each package to one fixed path under `tmp/dev-helper/gotest/`, so the prompt appears once. On Windows that test skips when it runs from any other path. The desktop and headless hosts run their helper from `%LOCALAPPDATA%\Shellfox\helpers\<arch>\` and development from `tmp/dev-helper/`, both fixed across updates and rebuilds.

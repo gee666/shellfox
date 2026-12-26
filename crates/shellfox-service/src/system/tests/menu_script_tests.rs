@@ -26,12 +26,8 @@ fn menu_scripts_need_only_sh_and_quote_the_launcher() {
 #[cfg(target_os = "linux")]
 #[test]
 fn menu_scripts_open_the_viewed_or_selected_local_folder() {
-    use std::{
-        ffi::OsStr,
-        fs,
-        os::unix::{ffi::OsStrExt, fs::PermissionsExt},
-        process::Command,
-    };
+    use shellfox_test_support::write_script;
+    use std::{ffi::OsStr, fs, os::unix::ffi::OsStrExt, process::Command};
     let project = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .nth(2)
@@ -44,11 +40,9 @@ fn menu_scripts_open_the_viewed_or_selected_local_folder() {
     let root = temp.path();
     let out = root.join("out");
     let launcher = root.join("launcher");
-    fs::write(&launcher, "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$OUT\"\n").unwrap();
-    fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&launcher, "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"$OUT\"\n");
     let entry = root.join("Open in Shellfox");
-    fs::write(&entry, script(&launcher, false).unwrap()).unwrap();
-    fs::set_permissions(&entry, fs::Permissions::from_mode(0o755)).unwrap();
+    write_script(&entry, &script(&launcher, false).unwrap());
     let odd = OsStr::from_bytes(b"caf\xe9 dir");
     fs::create_dir_all(root.join("with space").join(odd)).unwrap();
     // sh reports the physical working directory.

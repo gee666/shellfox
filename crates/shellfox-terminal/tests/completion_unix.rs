@@ -37,9 +37,7 @@ impl Tab {
         let (home, cli) = (root.join("home"), root.join("cli"));
         std::fs::create_dir(&home).unwrap();
         std::fs::create_dir(&cli).unwrap();
-        std::fs::write(cli.join("shellfox"), FAKE_CLI).unwrap();
-        std::fs::set_permissions(cli.join("shellfox"), std::fs::Permissions::from_mode(0o755))
-            .unwrap();
+        shellfox_test_support::write_script(&cli.join("shellfox"), FAKE_CLI);
         let mut config = PtyConfig::user(&root);
         config.supervisor = Some(PathBuf::from(env!(
             "CARGO_BIN_EXE_shellfox-unix-test-supervisor"

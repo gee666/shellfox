@@ -158,8 +158,11 @@ mod tests {
             &path
         )));
         drop(listener);
-        assert!(linux::refused(std::os::unix::net::UnixStream::connect(
-            &path
-        )));
+        // A child that another test forked holds a copy of the listener until it execs.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !linux::refused(std::os::unix::net::UnixStream::connect(&path)) {
+            assert!(std::time::Instant::now() < deadline, "still accepting");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 }

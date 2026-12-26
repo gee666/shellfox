@@ -161,19 +161,20 @@ fn portable_launcher_routes_desktop_verbs_and_cli_commands() {
     let portable = Portable::new();
     let out = portable.root.join("out");
     for (name, tag) in [("shellfox", "desktop"), ("shellfox-cli", "cli")] {
-        let path = portable.app.join(name);
-        fs::write(
-            &path,
-            format!(
+        shellfox_test_support::write_script(
+            &portable.app.join(name),
+            &format!(
                 "#!/bin/sh\nprintf '{tag}:%s\\n' \"$@\" > \"$OUT.tmp-{tag}\"\nmv \"$OUT.tmp-{tag}\" \"$OUT.{tag}\"\n"
             ),
-        )
-        .unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        );
     }
     portable.services().ensure_cli().unwrap();
+    let mode = fs::metadata(portable.launcher()).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o111, 0o111);
     let run = |args: &[&str]| {
-        let status = shellfox_test_support::hidden_command(portable.launcher())
+        // Through sh: this process wrote the launcher (see `write_script`).
+        let status = shellfox_test_support::hidden_command("/bin/sh")
+            .arg(portable.launcher())
             .args(args)
             .env("OUT", &out)
             .status()
