@@ -7,7 +7,7 @@
 ))]
 use shellfox_terminal::{PtyCommand, PtyConfig, PtyOutput, PtySession, ShellProfileId};
 use std::{
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
